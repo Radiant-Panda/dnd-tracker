@@ -134,7 +134,7 @@ const { launch, openApp } = require('./browser');
     // 11. Conditions set in the tracker show on the character sheet
     ({ pc } = setup()); openConditionPicker(1); toggleCondition(1, 'Poisoned'); closeModal();
     currentCharId = pc.id; currentView = 'character'; renderApp();
-    const combatPanel = [...document.querySelectorAll('.sheet-panel')].find(p => p.querySelector('.cs-section-label')?.textContent.trim() === 'Combat');
+    const combatPanel = [...document.querySelectorAll('.sheet-panel')].find(p => p.querySelector('.cs-section-label')?.textContent.trim() === 'Conditions');
     check('tracker conditions show on the character sheet', /Poisoned/.test(combatPanel?.textContent || ''), null);
     currentView = 'campaign';
 

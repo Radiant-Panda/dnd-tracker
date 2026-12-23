@@ -59,8 +59,8 @@ const { launch, openApp } = require('./browser');
     check('removing an attuned item frees its slot', ch.attunedItems.length === 0, ch.attunedItems);
 
     // 5. Damage and healing around 0 HP
-    const dmg = n => { document.getElementById('dmg-inline').value = n; applyDamageInline(); };
-    const heal = n => { document.getElementById('heal-inline').value = n; applyHealInline(); };
+    const dmg = n => { document.getElementById('hp-amount').value = n; applyDamageInline(); };
+    const heal = n => { document.getElementById('hp-amount').value = n; applyHealInline(); };
     ch = mk('Fighter', 1); ch.combat.maxHP = 10; ch.combat.currentHP = 0; renderApp();
     dmg(3);
     check('damage at 0 HP is a failed death save', ch.deathSaves.failures === 1, ch.deathSaves);
@@ -93,7 +93,7 @@ const { launch, openApp } = require('./browser');
     check('2024 exhaustion 2 takes 4 off attack rolls (11 + 5 − 4)', /<strong>12<\/strong>/.test(toast), toast);
 
     // 8. Combat panel spell DC matches the Spells panel
-    const combatDC = () => [...document.querySelectorAll('.cs-combat-duo .stat-box')].map(e => e.textContent.replace(/\s+/g, ' ').trim()).join(' | ');
+    const combatDC = () => [...document.querySelectorAll('.cs-combat-duo .stat-box')].map(e => e.querySelector('.stat-label').textContent + e.querySelector('.emblem-num').textContent).join(' | ');
     ch = mk('Wizard', 5); ch.abilities.int = 16; ch.spellBonus = { dc: 1, atk: 1 }; renderApp();
     check('combat spell DC includes the item bonus', /DC.*15/.test(combatDC()) && /\+7/.test(combatDC()), combatDC());
     ch = mk('Cleric', 1); ch.abilities.wis = 18; ch.abilities.int = 8; addCharClass(); chClassField(1, 'class', 'Wizard'); renderApp();
@@ -155,6 +155,7 @@ const { launch, openApp } = require('./browser');
     check('drag/lift/push limit is shown', /300 lb/.test(enc()), enc());
     const eqWeights = [...document.querySelectorAll('.eq-item .eq-weight')].map(e => e.textContent.trim());
     check('equipment rows show their weight', eqWeights.includes('3 lb') && eqWeights.includes('1 lb'), eqWeights);
+    showSheetTab('bag');
     const gp = document.querySelectorAll('.currency-cell input')[3]; gp.focus(); type(gp, '600');
     check('typing coins updates the total straight away', /\b16 \/ 150 lb/.test(enc()), enc());
     check('…without losing focus', document.activeElement === gp, document.activeElement?.outerHTML?.slice(0, 80));

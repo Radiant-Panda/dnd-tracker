@@ -1,1 +1,24 @@
-{}
+{
+ "sheet | #dmg-inline": "One amount box, #hp-amount, now serves damage and healing",
+ "sheet player | #dmg-inline": "One amount box, #hp-amount, now serves damage and healing",
+ "sheet | #heal-inline": "One amount box, #hp-amount, now serves damage and healing",
+ "sheet player | #heal-inline": "One amount box, #hp-amount, now serves damage and healing",
+ "sheet | if(event.key==='#')applyHealInline()": "Enter in the shared amount box means damage; healing has its own button",
+ "sheet player | if(event.key==='#')applyHealInline()": "Enter in the shared amount box means damage; healing has its own button",
+ "sheet | openEditHP('maxHP')": "Maximum HP is typed straight into the number under the portrait (setHP)",
+ "sheet player | openEditHP('maxHP')": "Maximum HP is typed straight into the number under the portrait (setHP)",
+ "sheet | removePortrait()": "Moved into the Adjust picture window",
+ "sheet player | removePortrait()": "Moved into the Adjust picture window",
+ "campaigns | toggleThemeDropdown(event)": "Themes are always listed inside the Menu",
+ "campaign | toggleThemeDropdown(event)": "Themes are always listed inside the Menu",
+ "sheet | toggleThemeDropdown(event)": "Themes are always listed inside the Menu",
+ "sheet player | toggleThemeDropdown(event)": "Themes are always listed inside the Menu",
+ "combat | toggleThemeDropdown(event)": "Themes are always listed inside the Menu",
+ "combat player | toggleThemeDropdown(event)": "Themes are always listed inside the Menu",
+ "npc | toggleThemeDropdown(event)": "Themes are always listed inside the Menu",
+ "function | toggleThemeDropdown": "Themes are always listed inside the Menu",
+ "function | openEditHP": "Maximum HP is typed straight into the number under the portrait (setHP)",
+ "window edit max hp | #edit-hp-val": "The window is gone: maximum HP is typed in place",
+ "window edit max hp | closeModal()": "The window is gone: maximum HP is typed in place",
+ "window edit max hp | combatField('maxHP',+document.getElementById('#').value);closeModal();saveData(db);renderApp()": "The window is gone: maximum HP is typed in place"
+}

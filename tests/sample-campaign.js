@@ -113,7 +113,7 @@ async function installSample(page) {
       win('magic initiate', pc1, () => openMagicInitiatePicker({ ..._featByName('Magic Initiate') })),
       win('fey touched', pc1, () => openSpellFeatPicker({ ..._featByName('Fey Touched') })),
       win('magic item browser', pc1, () => openMagicItemBrowser()), win('new resource', pc1, () => openResourceEditModal(-1)),
-      win('edit resource', pc1, () => openResourceEditModal(0)), win('edit max hp', pc1, () => openEditHP('maxHP')),
+      win('edit resource', pc1, () => openResourceEditModal(0)),
       win('short rest', pc1, () => openShortRestDialog()), win('weapon picker', pc1, () => openWeaponPicker()),
       win('cantrip picker', pc1, () => openCantripPicker()), win('level up', pc1, () => openLevelModal()),
       win('multiclass skill', pc1, () => openMulticlassSkillModal('pc1', 'Bard', { count: 1 })),
