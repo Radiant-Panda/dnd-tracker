@@ -1,6 +1,6 @@
 // ── Data Layer ────────────────────────────────────────────────────────────────
-const STORAGE_KEY = 'dnd_tracker_v1';
-const STORAGE_KEY_BACKUP = 'dnd_tracker_v1_backup';
+const STORAGE_KEY = practiceKey('dnd_tracker_v1');
+const STORAGE_KEY_BACKUP = practiceKey('dnd_tracker_v1_backup');
 
 // Firebase configuration — replace placeholder values with your project's config
 const FIREBASE_CONFIG = {
@@ -1175,6 +1175,7 @@ function renderCampaignDetail() {
 
 // ── Player Setup Link (GM-side) ──────────────────────────────────────────────
 function openSetupLinkModal() {
+  if (PRACTICE_MODE) { showToast('Setup links are switched off in the practice copy.'); return; }
   const camp = db.campaigns.find(c => c.id === currentCampaignId);
   if (!camp) return;
   const hasToken = !!camp.setupToken;
@@ -5078,8 +5079,8 @@ const SCHOOL_COLORS = {
   Enchantment:'#c084fc', Evocation:'#e87070', Illusion:'#7b9dd4',
   Necromancy:'#9c7bc4', Transmutation:'#7bbdb8'
 };
-const SPELL_ALL_KEY    = 'dnd_spells_local_v1';
-const CUSTOM_SPELLS_KEY = 'dnd_custom_spells_v1';
+const SPELL_ALL_KEY    = practiceKey('dnd_spells_local_v1');
+const CUSTOM_SPELLS_KEY = practiceKey('dnd_custom_spells_v1');
 
 const _SPELL_SRC_DISPLAY = { "Player's Handbook (2024)":{abbr:'PHB24',color:'#c084fc'}, "Xanathar's Guide to Everything":{abbr:'XGE',color:'#3b82f6'}, "Tasha's Cauldron of Everything":{abbr:'TCE',color:'#14b8a6'}, "Explorer's Guide to Wildemount":{abbr:'EGW',color:'#f59e0b'}, "Free Basic Rules (2024)":{abbr:'BR24',color:'#9b6dff'}, "Free Basic Rules (2014)":{abbr:'BR14',color:'#9b6dff'}, "Player's Handbook":{abbr:'PHB14',color:'#6d7b9b'} };
 
@@ -11606,7 +11607,7 @@ const THEMES = {
   },
 };
 
-const THEME_STORAGE_KEY = 'dnd_theme_v1';
+const THEME_STORAGE_KEY = practiceKey('dnd_theme_v1');
 
 // Convert hex (#rrggbb) to RGB object
 function _hexToRgb(hex) {
