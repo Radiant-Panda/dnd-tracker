@@ -17,6 +17,8 @@ Live at https://dungeons-and-dragons-edd42.web.app. It used to be called "D&D tr
 - Browser tests: `cd tests && node run-browser-tests.js`. They use puppeteer-core with Chrome and open `index.html` from disk, so no server is needed.
 - Firestore rules tests (`tests/rules/`) need the Firestore emulator and Java 21+. This PC has Java 8, so use a portable Temurin 21 (download the Adoptium zip into the scratchpad; in Git Bash put its `bin` on PATH with a `cygpath -u` path, or firebase-tools still finds Java 8). Run: `cd tests/rules && npx firebase emulators:exec --only firestore --project demo-dnd "node combat-requests.rules.test.js && node companions.rules.test.js"`.
 - Browser test gotchas: `await fetchAllSpells()` before casting (spells load lazily); `closeModal` only hides the modal (clear `#modal-content` yourself); `showConfirm` needs its `.btn-danger` clicked.
+- Practice mode: `http://localhost:5173/?practice=1` runs without the database and with its own storage (`practice.js`). Use it for trying the redesign; plain localhost signs in to the REAL data.
+- `inventory.browser.test.js` compares every action, field and saved-data path with `tests/inventory-baseline.json`. Never re-write the baseline to hide a loss: list intended moves in `tests/inventory-moved.json` with a reason. New windows go in `tests/sample-campaign.js`.
 - Use TDD for new rules logic: put it in a `*-rules.js` module with a node test.
 
 ## 5e rules reference

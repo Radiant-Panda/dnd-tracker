@@ -31,10 +31,10 @@
 
 **Interfaces:** Produces `isPracticeUrl(hostname: string, search: string): boolean`, global `PRACTICE_MODE: boolean`, `practiceKey(key: string): string`, `practiceBanner(): void`.
 
-- [ ] Unit test: true for `('localhost','?practice=1')`, `('127.0.0.1','?a=b&practice=1')`; false for the live host, `practice=0`, no query, `localhost.evil.com`. Run, see it fail.
-- [ ] Write `practice.js`; unit test passes.
-- [ ] Browser test over a local http server: `typeof firebase === 'undefined'`, `_fireDb === null`, no request to `googleapis.com`, "Practice copy" visible, an edit saves only under `practice_` keys, a normal key set beforehand is unchanged, reload keeps the edit, a bad file keeps the data; without the flag the banner is absent. Run, see it fail.
-- [ ] Wire into `app.js` and `index.html`; test passes; commit.
+- [x] Unit test: true for `('localhost','?practice=1')`, `('127.0.0.1','?a=b&practice=1')`; false for the live host, `practice=0`, no query, `localhost.evil.com`. Run, see it fail.
+- [x] Write `practice.js`; unit test passes.
+- [x] Browser test over a local http server: `typeof firebase === 'undefined'`, `_fireDb === null`, no request to `googleapis.com`, "Practice copy" visible, an edit saves only under `practice_` keys, a normal key set beforehand is unchanged, reload keeps the edit, a bad file keeps the data; without the flag the banner is absent. Run, see it fail.
+- [x] Wire into `app.js` and `index.html`; test passes; commit.
 
 ### Task 2: Feature inventory
 
@@ -42,16 +42,16 @@
 
 **Interfaces:** Produces `installSample(page): Promise<void>` (adds in-page `sample.build()`, `sample.screens: [name, open()][]`), and in-page `collect(root): string[]`, returning entries such as `ch_field('name')` and `#dmg-inline`, with ids and numbers replaced by `#`.
 
-- [ ] Sample campaign: a Druid/Wizard multiclass, Warlock, Fighter, Monk and 2014 Cleric with items, attunement, feats, conditions, companions; NPC with stat block; linked companion; fight with legendary actions, requests, undo; journal.
-- [ ] Walk every view and window as GM, and the player view; an opener that throws, or a screen with no entries, fails.
-- [ ] `node inventory.browser.test.js --write` saves the baseline; a normal run fails on anything missing that is not in `inventory-moved.json`.
-- [ ] Prove it works: with one button removed in memory, the test reports exactly that entry; commit.
+- [x] Sample campaign: a Druid/Wizard multiclass, Warlock, Fighter, Monk and 2014 Cleric with items, attunement, feats, conditions, companions; NPC with stat block; linked companion; fight with legendary actions, requests, undo; journal.
+- [x] Walk every view and window as GM, and the player view; an opener that throws, or a screen with no entries, fails.
+- [x] `node inventory.browser.test.js --write` saves the baseline; a normal run fails on anything missing that is not in `inventory-moved.json`.
+- [x] Prove it works: with one button removed in memory, the test reports exactly that entry; commit.
 
 ### Task 3: Unchanged data
 
 **Files:** Modify `tests/inventory.browser.test.js`, `tests/inventory-baseline.json`.
 
-- [ ] After one settling walk, a second walk leaves `JSON.stringify(db)` identical.
-- [ ] The set of saved field paths matches the baseline; a missing path fails.
-- [ ] Editing name, gold and HP each changes only that field; commit.
-- [ ] Run all unit, browser and rules-independent tests; all pass.
+- [x] After one settling walk, a second walk leaves `JSON.stringify(db)` identical.
+- [x] The set of saved field paths matches the baseline; a missing path fails.
+- [x] Editing name, gold and HP each changes only that field; commit.
+- [x] Run all unit, browser and rules-independent tests; all pass.
