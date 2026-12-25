@@ -114,6 +114,17 @@ header { background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 88%
 .tab { font: 700 1.25rem var(--display); padding: 0.3rem 0.9rem 0.6rem; }
 .tab.active { color: #fff; }
 .initiative-row { animation: none !important; }
+/* These start with the row or window name so they beat the general number-box rule */
+.init-order { width: 46px; height: 46px; border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
+.init-order:focus-within { border-color: var(--gold-lt); box-shadow: 0 0 0 2px var(--gold-lt); }
+.initiative-row .init-order-input { width: 36px; padding: 0 0 4px; border: 0; background: none; box-shadow: none; color: inherit; font: 700 1.15rem/1.2 var(--label); }
+.btn-reroll-init { margin: 0; right: -9px; bottom: -7px; } .btn-reroll-init:focus-visible { opacity: 1; }
+.init-stats { font-size: 1rem; }
+.init-ac { --r: 6px; --fill: var(--bg); display: inline-flex; align-items: baseline; gap: 0.45rem; padding: 0.15rem 0.85rem 0.35rem; font: 600 0.95rem/1.4 var(--label); color: var(--gold-lt); }
+.init-stats .init-ac strong { font-size: 1.15rem; color: #fff; }
+.condition-picker { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.condition-option { font-size: 1rem; min-height: 44px; }
+.condition-option .cond-dur-input { width: 3.4rem; padding: 0.15rem 0.25rem 0.25rem; font-size: 0.95rem; text-align: center; }
 .panel-title { font-size: 1.25rem; color: var(--gold-lt); }
 .card-actions { flex-wrap: wrap; } .card .btn-sm { padding-inline: 0.75rem; }
 #app > .companion-sheet { margin: 1rem auto; }
@@ -155,6 +166,9 @@ body[data-view="character"] #app { max-width: none; padding: 0; }
 .cs-sheet .cs-header-name input:focus, .cs-sheet .hp-numbers input:focus, .cs-sheet .plaque-score:focus, .cs-sheet .emblem input:focus { background: #0007 !important; outline: 1px solid var(--gold); outline-offset: 1px; box-shadow: none; }
 .cs-subrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.7rem; margin-top: 0.3rem; }
 .cs-level { font-size: 1.1rem; text-shadow: 0 0 10px var(--bg), 0 0 3px var(--bg); margin-right: 0.3rem; }
+.cs-sheet .cs-inspiration-toggle { width: auto; height: auto; gap: 0.4rem; padding: 0.15rem 0.9rem 0.25rem; font: 600 1rem var(--label); color: #f3f0ea; background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); border-radius: 99px; box-shadow: none; }
+.cs-sheet .cs-inspiration-toggle:hover { border-color: var(--gold-lt); }
+.cs-sheet .cs-inspiration-toggle.active { color: var(--bg); background: var(--gold-lt); border-color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold-lt) 35%, transparent); }
 .mc-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .mc-pill { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.8rem 0.25rem; font: 600 1rem var(--label); color: #f3f0ea; background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); border-radius: 2px 11px; cursor: pointer; }
 .mc-pill:hover, .mc-pill.active { border-color: var(--gold-lt); background: color-mix(in srgb, var(--accent) 30%, var(--surface)); }
@@ -226,8 +240,8 @@ body[data-view="character"] #app { max-width: none; padding: 0; }
 .skill-list .skill-mod { font: 700 1.08rem var(--label); color: #fff; position: relative; top: -2px; }
 .cs-core-row { font-size: 1rem; border: 0; }
 .cs-core-val { font-family: var(--label); color: #fff; }
-.ex-pips-row { display: flex; gap: 9px; }
-.ex-pip { width: 14px; height: 14px; padding: 0; border-radius: 0; transform: rotate(45deg); border: 1.5px solid #d9857c; background: none; cursor: pointer; }
+.ex-pips-row { display: flex; gap: 13px; padding: 4px; }
+.ex-pip { width: 15px; height: 15px; padding: 0; border-radius: 0; transform: rotate(45deg); border: 1.5px solid #d9857c; background: none; cursor: pointer; }
 .ex-pip.filled { background: #e8665b; border-color: #e8665b; }
 .ex-effect-text { color: var(--hurt); font-size: 0.95rem; }
 

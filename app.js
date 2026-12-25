@@ -2575,7 +2575,7 @@ function renderInitiativeTracker(campaign) {
               ${defeated?'<span class="defeated-tag">Defeated</span>':''}
             </div>
             <div class="init-stats">
-              <span>AC <strong>${esc(cb.ac)}</strong></span>
+              <span class="init-ac framed"><span>AC</span><strong>${esc(cb.ac)}</strong></span>
               ${IS_PLAYER_VIEW
                 ? (hideNumbers ? `<span class="hp-status hp-status-${health.toLowerCase()}">${health}</span>`
                   : `<span>HP <strong>${cb.hp}</strong> / ${cb.maxHP}${cb.tempHP > 0 ? ` (<span class="temp-hp-display">+${cb.tempHP} temp</span>)` : ''}</span>`)
@@ -3532,9 +3532,9 @@ function openConditionPicker(i) {
         return `<div class="condition-option cond-exhaustion ${lvl ? 'active' : ''}">
           <span>${getConditionEmoji(cond)} Exhaustion</span>
           <span class="cond-option-right">
-            <button class="btn btn-sm" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},-1)" title="Lower exhaustion">&minus;</button>
+            <button class="stat-step-btn" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},-1)" title="Lower exhaustion" aria-label="Lower exhaustion">&minus;</button>
             <span class="cond-exhaustion-level">${lvl}</span>
-            <button class="btn btn-sm" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},1)" title="Raise exhaustion">+</button>
+            <button class="stat-step-btn" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},1)" title="Raise exhaustion" aria-label="Raise exhaustion">+</button>
             <span class="condition-info-btn" onclick="event.stopPropagation();openConditionRef('${cond}',null)" title="View rules">ⓘ</span>
           </span>
         </div>`;
@@ -4629,9 +4629,6 @@ function renderCoreStats(ch, pb) {
   return `<div class="sheet-panel" style="margin-top:0.6rem">
     <div class="cs-section-label">Core Stats</div>
     <div class="cs-core-row"><span>Proficiency Bonus</span><span class="text-gold cs-core-val">+${pb}</span></div>
-    <div class="cs-core-row"><span>Inspiration</span>
-      <button class="cs-inspiration-toggle ${ch.inspiration?'active':''}" onclick="toggleInspiration()" title="Inspiration">&#9733;</button>
-    </div>
     <div class="cs-core-row" style="border:none;flex-wrap:wrap;gap:0.25rem">
       <span>Exhaustion</span>
       <div class="ex-pips-row">${exPips}</div>
@@ -9100,6 +9097,7 @@ function renderSheetTop(ch) {
       <div class="cs-subrow">
         <div class="mc-pills">${_classPillsHtml(ch)}</div>
         <span class="cs-level">Level ${ch.level}, proficiency +${profBonus(ch.level)}</span>
+        <button class="cs-inspiration-toggle ${ch.inspiration ? 'active' : ''}" onclick="toggleInspiration()" aria-pressed="${!!ch.inspiration}" title="Lit up means you have Inspiration to spend. Press to switch it."><span aria-hidden="true">&#9733;</span> Inspiration</button>
         <button class="btn btn-sm" onclick="openLevelModal()">Level up</button>
         ${ch.portrait ? '<button class="btn btn-sm" onclick="_portraitTarget=null;openPortraitFramer(null)">Adjust picture</button>' : ''}
         <button class="btn btn-sm btn-primary" id="save-btn" onclick="saveCharSheet()">Save</button>
@@ -9619,7 +9617,7 @@ function toggleInspiration() {
   const ch = db.characters[currentCharId]; ch.inspiration = !ch.inspiration;
   saveData(db);
   const btn = document.querySelector('.cs-inspiration-toggle');
-  if (btn) btn.classList.toggle('active', ch.inspiration);
+  if (btn) { btn.classList.toggle('active', ch.inspiration); btn.setAttribute('aria-pressed', ch.inspiration); }
 }
 function clearConcentration() {
   const ch = db.characters[currentCharId]; if (!ch) return;

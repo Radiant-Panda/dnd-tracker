@@ -19,7 +19,7 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
     const t = await pg.evaluate(() => {
       open_('pc1'); const at = s => { const e = $(s); return e ? (e.closest('.sheet-tab-panel')?.dataset.sheetPanel || (e.closest('#cs-top') ? 'top' : e.closest('.cs-side') ? 'side' : '?')) : 'missing'; };
       const want = { '.cs-header-name input': 'top', '#save-btn': 'top', '#hp-now': 'top', '#hp-amount': 'top', '#temp-hp-val': 'top', '.hp-long-btn': 'top', '.hp-short-btn': 'top', '.conc-tracker': 'top', '.combat-stat-card': 'top', '.cs-combat-duo': 'top', '#cs-portrait': 'top',
-        '#ab-str': 'side', '.skill-list': 'side', '.ex-pip': 'side', '.cs-inspiration-toggle': 'side',
+        '#ab-str': 'side', '.skill-list': 'side', '.ex-pip': 'side', '.cs-inspiration-toggle': 'top',
         '.attack-input': 'actions', '.res-panel': 'actions', '.own-companions-panel': 'actions', '.survival-panel .hd-val': 'actions', '.conditions-panel': 'actions',
         '#spell-tab-content': 'spells', '.spell-bubble': 'spells', '#spell-bonus-dc': 'spells',
         '#eq-input': 'bag', '.attune-slot': 'bag', '.currency-grid': 'bag', '#encumbrance-panel': 'bag',
@@ -106,6 +106,30 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
     check('bad picture numbers are cleaned, not run', por.clamped === 'rotate(180deg)' && por.safe, por);
     check('no tilt means nothing extra is saved, and Remove clears it', !por.reset && !por.removed && por.shade && !hp.before, por);
     check('companions get tilt later, with their own screens', !por.comp);
+
+    // Inspiration sits at the top, where it isn't forgotten
+    const insp = await pg.evaluate(() => {
+      const ch = open_('pc1'), b = () => $('.cs-inspiration-toggle'), r = { count: document.querySelectorAll('.cs-inspiration-toggle').length, text: b().textContent };
+      ch.inspiration = false; renderApp(); r.off = b().getAttribute('aria-pressed'); b().click(); r.on = [ch.inspiration, b().getAttribute('aria-pressed'), b().classList.contains('active')].join(); updateHPDisplay(); r.kept = b().getAttribute('aria-pressed'); return r;
+    });
+    check('Inspiration is named, at the top, and switches on', insp.count === 1 && insp.text.includes('Inspiration') && insp.off === 'false' && insp.on === 'true,true,true' && insp.kept === 'true', insp);
+
+    // Combat rows and the Conditions window: everything stays inside its own box
+    for (const w of [1600, 390]) {
+      await pg.setViewport({ width: w, height: 900 });
+      const c = await pg.evaluate(() => {
+        const out = [], box = e => e.getBoundingClientRect(), inside = (a, b) => { a = box(a); b = box(b); return a.left >= b.left - .5 && a.right <= b.right + .5 && a.top >= b.top - .5 && a.bottom <= b.bottom + .5; };
+        db.characters.pc1.exhaustionLevel = 2; showCampaign('c1', 'initiative');
+        document.querySelectorAll('.init-order').forEach(o => { const r = box(o); if (Math.abs(r.width - r.height) > .5) out.push('circle ' + r.width + 'x' + r.height); if (!inside(o.querySelector('.init-order-input'), o)) out.push('initiative number leaves its circle'); });
+        document.querySelectorAll('.initiative-row').forEach(r => { const a = r.querySelector('.init-ac'); if (!a) return out.push('AC has no box'); if (parseFloat(getComputedStyle(a).paddingLeft) < 6) out.push('AC is cramped'); if (box(a.querySelector('strong')).left - box(a.querySelector('span')).right < 3) out.push('AC touches its number'); });
+        openConditionPicker(getInitiative().combatants.findIndex(x => x.charId === 'pc1'));
+        const ex = $('.cond-exhaustion'); if (!ex) out.push('no exhaustion');
+        document.querySelectorAll('.condition-option').forEach(o => o.querySelectorAll('span, button, input').forEach(e => { if (!inside(e, o)) out.push(o.textContent.trim().split(/\s+/)[1] + ' spills out'); }));
+        ex.querySelectorAll('button')[1].click(); if (db.characters.pc1.exhaustionLevel !== 3 || $('.cond-exhaustion-level').textContent !== '3') out.push('+ does not raise exhaustion');
+        closeModal(); return [...new Set(out)];
+      });
+      check(`combat rows and conditions keep inside their boxes at ${w}`, !c.length, c);
+    }
 
     // Fit
     const over = [];
