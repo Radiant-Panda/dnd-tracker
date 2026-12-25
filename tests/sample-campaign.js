@@ -58,7 +58,7 @@ async function installSample(page) {
         const mon = (id, name, src, init, o = {}) => ({ id, name, initiative: init, ac: 14, hp: 22, maxHP: 22, type: 'monster', conditions: [], notes: '', tempHP: 0, statBlock: block(src).statBlock, ...o });
         db.campaigns.push({ id: 'c1', name: 'The Hollow Wood', description: 'A dark wood', characters: all.map(c => c.id), npcs: ['npc1', 'npc2', 'npc3'],
           journal: [{ id: 'j1', date: '2026-01-02', title: 'The mill', body: 'We found it.', createdAt: 1 }], campaignTab: 'characters',
-          initiative: { round: 2, currentIndex: 1, combatId: 'fight1', autoApply: false, log: [{ text: 'Round 2', ts: 1, undoId: 'u1' }],
+          initiative: { round: 2, currentIndex: 1, combatId: 'fight1', autoApply: false, log: [...['Dire Wolf added', 'Fern added', 'Dragon added', 'Pip added', 'Dead Rat added'].map(text => ({ round: 1, text, ts: 1 })), { round: 2, text: 'Fireball', ts: 1, undoId: 'u1' }],
             undo: [{ id: 'u1', text: 'Fireball', snapshots: [{ cbId: 'cb1', name: 'Dire Wolf', hp: 22, tempHP: 0, conditions: [] }] }],
             combatants: [ mon('cb1', 'Dire Wolf', 'Dire Wolf', 19, { conditions: ['Prone', { name: 'Restrained', duration: 2 }], notes: 'Hungry' }),
               { id: 'cb2', charId: 'pc1', name: 'Fern', initiative: 17, ac: 15, hp: 31, maxHP: 40, type: 'player', conditions: [], notes: '', tempHP: 4, _concCheck: { dc: 10, spell: 'Moonbeam' } },
@@ -88,8 +88,10 @@ async function installSample(page) {
     S.push(['sheet player', 'companion tab', () => { player('pc1'); pvShowTab('comp1'); }]);
     const req = () => { _reqCampaign = 'c1'; _reqList = [{ id: 'r1', fromName: 'Wren', note: 'Fireball', kind: 'damage', save: { ability: 'DEX', dc: 15, onSave: 'half' }, targets: [{ cbId: 'cb1', parts: [{ amount: 28, type: 'fire' }] }, { cbId: 'cb3', parts: [{ amount: 28, type: 'fire' }] }] }]; };
     S.push(['combat', 'fight', () => { tab('initiative')(); req(); renderApp(); }]);
-    S.push(['combat', 'open rows', () => { tab('initiative')(); _combatLogOpen = true; I()[0]._hpOpen = true; I()[0]._notesOpen = true; renderApp(); }]);
-    S.push(['combat', 'closed rows', () => { _combatLogOpen = false; delete I()[0]._hpOpen; delete I()[0]._notesOpen; tab('initiative')(); }]);
+    S.push(['combat', 'open rows', () => { tab('initiative')(); _combatLogOpen = true; _combatStatOpen = true; _combatSel = I()[0].id; renderApp(); }]);
+    [0, 1, 2, 3, 4, 5].forEach(i => S.push(['combat', 'side panel ' + i, () => { tab('initiative')(); selectCombatant(i); }]));
+    S.push(['combat', 'what players see', () => { tab('initiative')(); toggleCombatPreview(); }]);
+    S.push(['combat', 'closed rows', () => { _combatLogOpen = _combatStatOpen = false; _combatSel = null; tab('initiative')(); }]);
     S.push(['combat player', 'fight', () => { player('pc1'); _pvReqs = [{ id: 'r2', combatId: 'fight1', note: 'Dagger', kind: 'damage', targets: [{ cbId: 'cb1' }] }]; showCampaign('c1', 'initiative'); }]);
     ['npc1', 'npc2', 'npc3'].forEach(id => S.push(['npc', id, () => { gm(); showNpc(id); }]));
     const fight = tab('initiative'), pc1 = sheet('pc1'), pc2 = sheet('pc2'), pc3 = sheet('pc3');
@@ -101,7 +103,7 @@ async function installSample(page) {
       win('add combatant', fight, () => openAddCombatantModal()), win('quick add', fight, () => quickAddCombatant('pc2', 'player')),
       win('monster search', fight, () => openMonsterSearchModal()), win('area damage', fight, () => openAoeDamageModal()),
       win('condition picker', fight, () => openConditionPicker(0)), win('condition rules', fight, () => openConditionRef('Prone', 0)),
-      win('exhaustion rules', fight, () => openConditionRef('Exhausted', 0)), win('temp hp', fight, () => openTempHPInput(0)),
+      win('exhaustion rules', fight, () => openConditionRef('Exhausted', 0)),
       win('send request', () => { player('pc1'); showCampaign('c1', 'initiative'); }, () => openSendRequestModal()),
       win('own companion', pc1, () => openOwnCompanionModal('pc1', 'own1')), win('add companion', pc1, () => openAddOwnCompanionModal('pc1')),
       win('picture framer', pc1, () => openPortraitFramer()), win('picture crop', pc1, () => openPortraitCropModal(pic)),

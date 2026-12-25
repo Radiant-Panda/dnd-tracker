@@ -120,8 +120,8 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
       const c = await pg.evaluate(() => {
         const out = [], box = e => e.getBoundingClientRect(), inside = (a, b) => { a = box(a); b = box(b); return a.left >= b.left - .5 && a.right <= b.right + .5 && a.top >= b.top - .5 && a.bottom <= b.bottom + .5; };
         db.characters.pc1.exhaustionLevel = 2; showCampaign('c1', 'initiative');
-        document.querySelectorAll('.init-order').forEach(o => { const r = box(o); if (Math.abs(r.width - r.height) > .5) out.push('circle ' + r.width + 'x' + r.height); if (!inside(o.querySelector('.init-order-input'), o)) out.push('initiative number leaves its circle'); });
-        document.querySelectorAll('.initiative-row').forEach(r => { const a = r.querySelector('.init-ac'); if (!a) return out.push('AC has no box'); if (parseFloat(getComputedStyle(a).paddingLeft) < 6) out.push('AC is cramped'); if (box(a.querySelector('strong')).left - box(a.querySelector('span')).right < 3) out.push('AC touches its number'); });
+        document.querySelectorAll('.init-order:not(.is-branch)').forEach(o => { const r = box(o); if (Math.abs(r.width - r.height) > .5) out.push('circle ' + r.width + 'x' + r.height); if (!inside(o.querySelector('.init-order-input'), o)) out.push('initiative number leaves its circle'); });
+        document.querySelectorAll('.initiative-row').forEach(r => { const a = r.querySelector('.init-ac'); if (!a) return out.push('AC has no box'); const s = a.querySelector('strong'); if (!a.querySelector('.emblem-art') || !inside(s, a) || box(s).left - box(a).left < 6) out.push('AC is cramped in its shield'); if (box(s).top < box(a.querySelector('small')).bottom - 1) out.push('AC touches its number'); });
         openConditionPicker(getInitiative().combatants.findIndex(x => x.charId === 'pc1'));
         const ex = $('.cond-exhaustion'); if (!ex) out.push('no exhaustion');
         document.querySelectorAll('.condition-option').forEach(o => o.querySelectorAll('span, button, input').forEach(e => { if (!inside(e, o)) out.push(o.textContent.trim().split(/\s+/)[1] + ' spills out'); }));

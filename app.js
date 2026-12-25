@@ -1009,6 +1009,7 @@ function showCampaigns() {
   renderBreadcrumb(); renderApp();
 }
 function showCampaign(id, tab) {
+  _combatPreview = false;
   currentView = 'campaign'; currentCampaignId = id; currentCharId = null; currentNpcId = null;
   if (tab) { const c = db.campaigns.find(c => c.id === id); if (c) c.campaignTab = tab; }
   renderBreadcrumb(); renderApp();
@@ -1050,10 +1051,10 @@ function renderApp() {
   const listScrollTop = document.querySelector('.spell-api-list')?.scrollTop || 0;
   const app = appEl;
   if      (currentView === 'campaigns')  app.innerHTML = renderCampaignList();
-  else if (currentView === 'campaign')   app.innerHTML = renderCampaignDetail();
+  else if (currentView === 'campaign')   _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); });
   else if (currentView === 'character')  app.innerHTML = IS_PLAYER_VIEW ? _pvCharacterViewHtml() : renderCharacterSheet();
   else if (currentView === 'npc')        app.innerHTML = renderNpcSheet();
-  document.body.dataset.view = currentView;
+  document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top') ? 'combat' : currentView;
   if (currentView === 'character') {
     window.scrollTo(0, scrollY);
     if (appEl) appEl.scrollTop = appScrollTop;
@@ -1154,13 +1155,12 @@ function renderCampaignDetail() {
       <div class="flex gap-1 flex-wrap">
         ${!IS_PLAYER_VIEW && tab==='characters'?`<button class="btn btn-primary" onclick="openNewCharModal()">+ Add Character</button>`:''}
         ${!IS_PLAYER_VIEW && tab==='npcs'?`<button class="btn btn-primary" onclick="openNewNpcModal()">+ Add NPC</button>`:''}
-        ${!IS_PLAYER_VIEW && tab==='initiative'?`<button class="btn btn-primary" onclick="openAddCombatantModal()">+ Add Combatant</button><button class="btn btn-sm" onclick="nextTurn()">Next Turn &#8594;</button><button class="btn btn-sm btn-danger" onclick="clearInitiative()">End Combat</button>`:''}
         ${!IS_PLAYER_VIEW && tab==='journal'?`<button class="btn btn-primary" onclick="addJournalEntry()">+ New Entry</button>`:''}
         ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openMagicItemRandomizer()">🎲 Magic Items</button>` : ''}
         ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openSetupLinkModal()" title="Generate a link players can use to create their own characters">✦ Player Setup Link</button>` : ''}
       </div>
     </div>
-    ${campaign.description?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}
+    ${campaign.description && tab !== 'initiative' ?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}
     <div class="tabs">
       <div class="tab ${tab==='characters'?'active':''}" onclick="showCampaign('${campaign.id}','characters')">Characters</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='npcs'?'active':''}" onclick="showCampaign('${campaign.id}','npcs')">NPCs</div>` : ''}
@@ -2513,129 +2513,6 @@ function combatLog(text, extra) {
   const panel = document.getElementById('combat-log-entries');
   if (panel) panel.innerHTML = _renderCombatLogEntries(init);
 }
-function _renderCombatLogEntries(init) {
-  const log = [...(init.log||[])].reverse();
-  if (!log.length) return `<p style="color:var(--text-dim);font-size:0.78rem;text-align:center;padding:0.4rem">No events yet.</p>`;
-  return log.map(e =>
-    `<div style="display:flex;align-items:baseline;gap:0.4rem;padding:0.15rem 0">
-      <span style="font-size:0.6rem;background:rgba(var(--accent-rgb),0.25);color:#c4b5fd;border:1px solid rgba(var(--accent-rgb),0.35);border-radius:99px;padding:1px 5px;flex-shrink:0;white-space:nowrap">R${e.round}</span>
-      <span style="font-size:0.75rem;color:var(--text-dim)">${esc(e.text)}${_undoLinkHtml(init, e.undoId)}</span>
-    </div>`
-  ).join('');
-}
-
-function renderInitiativeTracker(campaign) {
-  const init = campaign.initiative || {round:1,currentIndex:0,combatants:[]};
-  if (_ensureCombatIds(init)) setTimeout(() => saveData(db));
-  _syncLinkedCombatants(init);
-  const combatants = init.combatants || [];
-  if (combatants.length === 0) return IS_PLAYER_VIEW
-    ? `<div class="empty-frame"><div class="empty-frame-header">✦ ───── ✾ ───── ✦</div><div class="empty"><div class="empty-icon">&#9876;</div><p>No active combat.</p></div></div>`
-    : `<div class="empty-frame"><div class="empty-frame-header">✦ ───── ✾ ───── ✦</div><div class="empty"><div class="empty-icon">&#9876;</div><p>No combatants yet.</p>
-      <div style="margin-top:1rem;display:flex;gap:0.5rem;justify-content:center;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="openAddCombatantModal()">+ Add Combatant</button>
-        <button class="btn" onclick="openMonsterSearchModal()">&#128269; Monster Search</button>
-        <button class="btn" onclick="addAllPcsToInitiative()">Add All PCs</button>
-      </div>
-    </div></div>`;
-  return `
-    <div class="initiative-header">
-      <span class="round-badge">Round ${init.round}</span>
-      ${!IS_PLAYER_VIEW ? `<div class="flex gap-1">
-        <button class="btn btn-sm" onclick="openMonsterSearchModal()">&#128269; Monster Search</button>
-        <button class="btn btn-sm" onclick="openAoeDamageModal()">&#128165; AoE Damage</button>
-        <button class="btn btn-sm" onclick="addAllPcsToInitiative()">Add All PCs</button>
-        <button class="btn btn-sm" onclick="sortInitiative()">Sort &#8595;</button>
-        <button class="btn btn-sm${_combatLogOpen?' btn-primary':''}" onclick="toggleCombatLog()">📜 Log${(init.log||[]).length>0?` (${init.log.length})`:''}</button>
-        <label class="req-auto" title="Apply players' damage and healing as soon as it arrives. Save effects still wait for you to mark saves."><input type="checkbox" id="req-auto-toggle" ${init.autoApply ? 'checked' : ''} onchange="toggleAutoApply()"> Auto-apply</label>
-      </div>` : ''}
-    </div>
-    ${IS_PLAYER_VIEW ? _pvRequestBarHtml(init) : _renderRequestsPanel(init)}
-    <div class="initiative-list">
-      ${combatants.map((cb,i) => {
-        const isActive = i===(init.currentIndex%combatants.length);
-        const hpPct = cb.maxHP>0?Math.round((cb.hp/cb.maxHP)*100):100;
-        const defeated = _isDefeated(cb);
-        // Players see how a monster is doing, not its numbers
-        const hideNumbers = IS_PLAYER_VIEW && !cb.charId && !cb.companionId && !cb.ownCompanion && cb.type !== 'player';
-        const ownRow = _ownForRow(cb), follower = ownRow?.oc.turnMode === 'afterOwner';
-        const cbComp = cb.companionId && (db.companions || {})[cb.companionId];
-        const health = defeated ? 'Defeated' : (cb.maxHP > 0 && cb.hp / cb.maxHP <= 0.5 ? 'Bloodied' : 'Healthy');
-        return `<div class="initiative-row ${isActive?'active':''}${defeated?' defeated':''}${follower?' init-follower':''}">
-          <div class="init-order">${IS_PLAYER_VIEW ? `<span class="init-order-input" style="text-align:center">${cb.initiative}</span>` : `<input type="number" class="init-order-input" value="${cb.initiative}" min="1" max="30" title="Click to edit initiative" oninput="updateCombatantInitiative(${i},+this.value)"><button class="btn-reroll-init" onclick="rerollCombatantInitiative(${i})" title="Re-roll initiative">🎲</button>`}</div>
-          <div class="init-body">
-            <div class="init-top">
-              <span class="init-name">${esc(cb.name)}</span>
-              <span class="init-type ${cb.type}">${cb.type}</span>
-              ${cb.companionId ? `<span class="companion-tag">Companion · ${esc(cbComp ? _companionOwnerName(cbComp) : 'party')}</span>` : ''}
-              ${(cb.companionId || ownRow) && cb.hp <= 0 ? '<span class="defeated-tag">Down</span>' : ''}
-              ${ownRow ? `<span class="companion-tag init-owner-tag">${esc(ownRow.ch.name)}'s</span>${!IS_PLAYER_VIEW ? `<button class="btn btn-sm own-turn-toggle" onclick="toggleOwnTurnMode(${i})" title="Switch between acting right after its owner and rolling its own initiative">${follower ? 'Acts after owner' : 'Own turn'}</button>` : ''}` : ''}
-              ${(()=>{ const cs = _getConcentrationSpell(cb); const canClear = !IS_PLAYER_VIEW || cb.charId === _PV_PLAYER; return cs ? `<span class="conc-badge" title="Concentrating on ${esc(cs)}">C: ${esc(cs)}</span>${canClear ? `<button class="btn btn-sm conc-clear-combat" onclick="clearConcentrationForCombatant('${cb.charId}')" title="End concentration" style="font-size:0.6rem;padding:0.1rem 0.3rem;margin-left:0.25rem;opacity:0.7">&times;</button>` : ''}` : ''; })()}
-              ${isActive?'<span class="active-arrow">&#9654; Active</span>':''}
-              ${defeated?'<span class="defeated-tag">Defeated</span>':''}
-            </div>
-            <div class="init-stats">
-              <span class="init-ac framed"><span>AC</span><strong>${esc(cb.ac)}</strong></span>
-              ${IS_PLAYER_VIEW
-                ? (hideNumbers ? `<span class="hp-status hp-status-${health.toLowerCase()}">${health}</span>`
-                  : `<span>HP <strong>${cb.hp}</strong> / ${cb.maxHP}${cb.tempHP > 0 ? ` (<span class="temp-hp-display">+${cb.tempHP} temp</span>)` : ''}</span>`)
-                : `<span>HP <input type="number" class="hp-input" value="${cb.hp}" min="0" max="${cb.maxHP}" onchange="updateCombatantHP(${i},+this.value)" onkeydown="if(event.key==='Enter')this.blur()"> / ${cb.maxHP}${cb.tempHP > 0 ? ` (<span class="temp-hp-display">+${cb.tempHP} temp</span>)` : ''}<button class="btn btn-sm" style="padding:0.2rem 0.35rem; font-size:0.75rem; margin-left:0.3rem;" onclick="openTempHPInput(${i})" title="Add temp HP">+T</button></span>
-              <span><button class="btn btn-sm" onclick="toggleCombatantHP(${i})" title="Apply damage or healing">HP</button></span>`}
-            </div>
-            ${hideNumbers ? '' : `<div class="hp-bar-wrap" style="position:relative; overflow:hidden;"><div class="hp-bar ${hpPct<=25?'low':hpPct<=50?'mid':''}" style="width:${hpPct}%; position:relative; z-index:2;"></div>${cb.tempHP > 0 && cb.maxHP > 0 ? '<div class="hp-bar-temp" style="width:'+Math.min(100, Math.round(((cb.hp + cb.tempHP) / cb.maxHP) * 100))+'%; position:absolute; top:0; left:0; z-index:1;"></div>' : ''}</div>`}
-            ${cb._hpOpen ? `<div class="cb-hp-popover" tabindex="-1" onfocusout="if(!this.contains(event.relatedTarget))closeCombatantHP(${i})">
-              <div class="cb-hp-popover-row">
-                <input type="number" class="cb-hp-input cb-hp-dmg" id="cb-hp-dmg-${i}" placeholder="0" min="1"
-                  onkeydown="if(event.key==='Enter'){applyCombatantDamage(${i})}else if(event.key==='Escape'){closeCombatantHP(${i})}">
-                <button class="btn btn-sm btn-danger" onclick="applyCombatantDamage(${i})">Damage</button>
-                <input type="number" class="cb-hp-input cb-hp-heal" id="cb-hp-heal-${i}" placeholder="0" min="1"
-                  onkeydown="if(event.key==='Enter'){applyCombatantHeal(${i})}else if(event.key==='Escape'){closeCombatantHP(${i})}">
-                <button class="btn btn-sm cb-hp-heal-btn" onclick="applyCombatantHeal(${i})">Heal</button>
-              </div>
-            </div>` : ''}
-            ${cb._concCheck ? `<div class="conc-warning">&#9888; Concentration check required — DC ${cb._concCheck.dc} (${esc(cb._concCheck.spell)})<button class="conc-dismiss" onclick="dismissConcCheck(${i})">&times;</button></div>` : ''}
-            ${cb.legendaryMax ? `<div class="legendary-pips" id="leg-pips-${i}" title="Legendary Actions — reset at the start of this creature's turn">
-              ${Array.from({length: cb.legendaryMax}, (_,j) => {
-                const available = j >= (cb.legendaryUsed||0);
-                return `<button class="leg-pip ${available?'available':'spent'}" onclick="spendLegendary(${i},${j})">${available?'◆':'◇'}</button>`;
-              }).join('')}
-              <button class="btn btn-sm leg-reset-btn" onclick="resetLegendary(${i})">Reset</button>
-            </div>` : ''}
-            <div class="condition-row">
-              ${_conditionRowHtml(i, cb.conditions, _condOpts(cb))}
-            </div>
-            ${cb.notes && !IS_PLAYER_VIEW ? `<div class="combatant-notes-collapsed">📝 <span class="notes-preview">${esc(cb.notes)}</span></div>` : ''}
-            ${cb._notesOpen && !IS_PLAYER_VIEW ? `<div class="combatant-notes-expanded">
-              <input type="text" class="notes-input" value="${esc(cb.notes||'')}" placeholder="Add notes (bloodied, hiding, etc.)"
-                oninput="setCombatantNotes(${i},this.value)" onblur="closeCombatantNotes(${i})">
-            </div>` : ''}
-            ${cb.statBlock && !IS_PLAYER_VIEW?`<button class="btn btn-sm stat-block-toggle" onclick="toggleStatBlock(${i})">&#128214; Stat Block</button>
-            <div class="stat-block-panel" id="stat-block-${i}">${renderCombatantStatBlock(cb.statBlock, i)}</div>`:''}
-          </div>
-          ${!IS_PLAYER_VIEW ? `<div class="combatant-actions">
-            <button class="btn btn-icon note-btn ${cb.notes ? 'has-notes' : ''}" onclick="toggleCombatantNotes(${i})" title="Notes">${cb.notes ? '●' : ''}📝</button>
-            <button class="btn btn-icon btn-danger" onclick="removeCombatant(${i})">&times;</button>
-          </div>` : ''}
-        </div>`;
-      }).join('')}
-    </div>
-    ${_combatLogOpen ? `<div id="combat-log-panel" style="margin-top:0.75rem;background:rgba(0,0,0,0.25);border:1px solid rgba(var(--accent-rgb),0.25);border-radius:6px;padding:0.5rem 0.6rem">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem">
-        <span style="font-size:0.72rem;font-weight:700;color:#c4b5fd;letter-spacing:0.05em">COMBAT LOG</span>
-        <div style="display:flex;gap:0.3rem">
-          <button class="btn btn-sm" onclick="copyCombatLog()" title="Copy to clipboard">📋 Copy</button>
-          <button class="btn btn-sm btn-danger" onclick="clearCombatLog()" style="padding:0.15rem 0.4rem;font-size:0.72rem">Clear</button>
-        </div>
-      </div>
-      <div id="combat-log-entries" style="max-height:200px;overflow-y:auto">${_renderCombatLogEntries(init)}</div>
-    </div>` : ''}
-    ${!IS_PLAYER_VIEW ? `<div style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap">
-      <button class="btn btn-primary" onclick="nextTurn()">Next Turn &#8594;</button>
-      <button class="btn btn-sm" onclick="openAddCombatantModal()">+ Add Combatant</button>
-      <button class="btn btn-sm btn-danger" onclick="clearInitiative()">End Combat</button>
-    </div>` : ''}`;
-}
-
 function openAddCombatantModal() {
   const campaign = getCampaign();
   const pcs = (campaign.characters||[]).map(id=>db.characters[id]).filter(Boolean);
@@ -2786,16 +2663,6 @@ function dismissConcCheck(i) {
   if (cb) { delete cb._concCheck; saveData(db); renderApp(); }
 }
 
-function toggleCombatantNotes(i) {
-  const cb = getInitiative().combatants[i];
-  if (cb) {
-    cb._notesOpen = !cb._notesOpen;
-    saveData(db);
-    renderApp();
-    if (cb._notesOpen) setTimeout(() => document.querySelector(`.notes-input`)?.focus(), 50);
-  }
-}
-
 function setCombatantNotes(i, text) {
   const cb = getInitiative().combatants[i];
   if (cb) {
@@ -2804,39 +2671,70 @@ function setCombatantNotes(i, text) {
   }
 }
 
-function closeCombatantNotes(i) {
-  const cb = getInitiative().combatants[i];
-  if (cb) {
-    cb._notesOpen = false;
-    saveData(db);
-    renderApp();
-  }
+function _combatAmount() {
+  const box = document.getElementById('cb-amount'), n = parseInt(box?.value) || 0;
+  if (n > 0) box.value = '';
+  else { box?.focus(); showToast('Type an amount first, or use the − and + in the turn order.'); }
+  return n;
 }
+function applyCombatantDamage(i) { const n = _combatAmount(); if (n > 0) damageCombatant(i, n); }
+function applyCombatantHeal(i) { const n = _combatAmount(); if (n > 0) healCombatant(i, n); }
 
-function toggleCombatantHP(i) {
+// Runs a change the GM can take back. The first new log line gets the Undo link.
+function _undoable(rows, act, text) {
+  const log = getInitiative().log, at = log.length, snapshots = rows.filter(Boolean).map(_snapshotRow);
+  act();
+  const init = getInitiative(), entry = init.log[at]; if (!entry) return null;
+  return _addUndo(init, entry, text || entry.text, snapshots);
+}
+function _addUndo(init, entry, text, snapshots) {
+  const undo = { id: uid(), text, snapshots };
+  entry.undoId = undo.id;
+  init.undo = [undo, ...(init.undo || [])].slice(0, 10);
+  return undo;
+}
+// − and + on a row: a quick correction, so temporary HP goes first and it never counts as a failed death save.
+// Quick presses on the same creature share one log line and one undo.
+let _stepRun = null;
+function stepCombatantHP(cbId, delta) {
+  const init = getInitiative(), cb = init.combatants.find(c => c.id === cbId); if (!cb) return;
+  const ch = cb.charId && db.characters[cb.charId], from = { hp: cb.hp, temp: cb.tempHP || 0 }, snapshot = _snapshotRow(cb);
+  if (delta < 0) { if (from.temp > 0) cb.tempHP = from.temp - 1; else cb.hp = Math.max(0, cb.hp - 1); }
+  else cb.hp = Math.max(cb.hp, Math.min(cb.maxHP, cb.hp + 1));
+  const change = cb.hp + (cb.tempHP || 0) - from.hp - from.temp; if (!change) return;
+  if (ch) { if (from.hp <= 0 && cb.hp > 0) ch.deathSaves = { successes: 0, failures: 0 }; ch.combat.currentHP = cb.hp; ch.combat.tempHP = cb.tempHP; }
+  else _pushLinked(cb);
+  let run = _stepRun;
+  if (!run || run.cbId !== cbId || Date.now() - run.ts > 4000 || init.log.at(-1) !== run.entry || init.undo?.[0] !== run.undo) run = _stepRun = { cbId, from };
+  const parts = []; if (run.from.temp !== (cb.tempHP || 0)) parts.push(`temporary HP ${run.from.temp}→${cb.tempHP || 0}`); if (run.from.hp !== cb.hp) parts.push(`HP ${run.from.hp}→${cb.hp}`);
+  const text = `${cb.name}: ${parts.join(', ') || 'HP unchanged'}`;
+  if (run.entry) run.entry.text = run.undo.text = text;
+  else { combatLog(text); run.entry = getInitiative().log.at(-1); run.undo = _addUndo(getInitiative(), run.entry, text, [snapshot]); }
+  run.ts = Date.now();
+  saveData(db); renderApp(); _combatFx(cbId, change);
+}
+function _combatFx(cbId, change) {
   const init = getInitiative();
-  init.combatants.forEach((cb, idx) => { if (idx !== i) cb._hpOpen = false; });
-  const cb = init.combatants[i];
-  if (cb) {
-    cb._hpOpen = !cb._hpOpen;
+  _rowFx(cbId, change);
+  if (init.combatants[init.currentIndex || 0]?.id === cbId) _hpFx(change);
+}
+// Maximum HP and armor typed in the side panel go to the sheet or card the row belongs to
+function setCombatantStat(i, field, value) {
+  const cb = getInitiative().combatants[i], n = parseInt(value);
+  if (cb && !cb.ownCompanion && Number.isFinite(n) && ['maxHP', 'ac'].includes(field)) {
+    const v = Math.max(field === 'maxHP' ? 1 : 0, Math.min(9999, n)), ch = db.characters[cb.charId];
+    const home = ch ? ch.combat : (db.companions || {})[cb.companionId] || db.npcs[cb.npcId];
+    cb[field] = v; if (home) home[field] = v;
     saveData(db);
-    renderApp();
-    if (cb._hpOpen) setTimeout(() => document.getElementById(`cb-hp-dmg-${i}`)?.focus(), 50);
   }
+  renderApp();
 }
-function closeCombatantHP(i) {
-  const cb = getInitiative().combatants[i];
-  if (cb) { cb._hpOpen = false; saveData(db); renderApp(); }
-}
-function applyCombatantDamage(i) {
-  const val = parseInt(document.getElementById(`cb-hp-dmg-${i}`)?.value) || 0;
-  if (val > 0) damageCombatant(i, val);
-  closeCombatantHP(i);
-}
-function applyCombatantHeal(i) {
-  const val = parseInt(document.getElementById(`cb-hp-heal-${i}`)?.value) || 0;
-  if (val > 0) healCombatant(i, val);
-  closeCombatantHP(i);
+function loseConcentration(i) {
+  const cb = getInitiative().combatants[i]; if (!cb) return;
+  const spell = cb._concCheck?.spell;
+  delete cb._concCheck;
+  if (spell) combatLog(`${cb.name} lost concentration on ${spell}`);
+  if (cb.charId) clearConcentrationForCombatant(cb.charId); else { saveData(db); renderApp(); }
 }
 
 function sortInitiative() {
@@ -2848,6 +2746,7 @@ function sortInitiative() {
 }
 function nextTurn() {
   const init=getInitiative(); if(!init.combatants.length) return;
+  _combatSel = null; _combatStatOpen = false;   // the side panel follows the turn
   // Clear concentration warnings from all combatants at turn change
   init.combatants.forEach(cb => delete cb._concCheck);
   // Decrement timed conditions on the combatant whose turn just ended
@@ -2887,6 +2786,8 @@ function nextTurn() {
     if (pips) { pips.classList.add('flash'); setTimeout(() => pips.classList.remove('flash'), 800); }
     delete active._legFlash;
   }
+  const pic = document.querySelector('.cbt-top .portrait-frame')?.getBoundingClientRect();
+  if (pic) Look.burst(pic.x + pic.width / 2, pic.y + pic.height / 2, getComputedStyle(document.documentElement).getPropertyValue('--gold-lt').trim() || '#fffbe8', 0, 40);
 }
 
 function rerollCombatantInitiative(i) {
@@ -2925,8 +2826,9 @@ function rerollCombatantInitiative(i) {
 
 function updateCombatantHP(i,val) {
   const cb=getInitiative().combatants[i];
-  const oldHP = cb ? cb.hp : 0;
-  const newHP = +val;
+  const oldHP = cb ? cb.hp : 0, typed = parseInt(val);
+  if (!cb || !Number.isFinite(typed)) { renderApp(); return; }   // an emptied box changes nothing
+  const newHP = Math.max(0, Math.min(cb.maxHP, typed)), snapshot = _snapshotRow(cb), logAt = getInitiative().log.length;
   const ch = cb?.charId && db.characters[cb.charId];
   if (ch && oldHP <= 0 && newHP > 0) ch.deathSaves = { successes: 0, failures: 0 };
   CharacterStore.updateInitiativeHP(currentCampaignId,i,newHP,cb.tempHP);
@@ -2939,6 +2841,7 @@ function updateCombatantHP(i,val) {
     } else {
       combatLog(`${cb.name} healed ${diff} HP (HP ${oldHP}→${newHP})`);
     }
+    const cur = getInitiative(), entry = cur.log[logAt]; if (entry) _addUndo(cur, entry, entry.text, [snapshot]);
   }
   saveData(db); renderApp();
 }
@@ -2963,8 +2866,9 @@ function _damageCombatant(i, amt, log = true) {
   if (at >= 0) _checkConcentration(at, amt);
 }
 function damageCombatant(i,amt) {
-  _damageCombatant(i, amt);
-  saveData(db); renderApp();
+  const cb = getInitiative().combatants[i], before = cb ? cb.hp + (cb.tempHP || 0) : 0;
+  _undoable([cb], () => _damageCombatant(i, amt));
+  saveData(db); renderApp(); if (cb) _combatFx(cb.id, cb.hp + (cb.tempHP || 0) - before);
 }
 function _healCombatant(i, amt, log = true) {
   const init=getInitiative(), cb=init.combatants[i];
@@ -2977,28 +2881,14 @@ function _healCombatant(i, amt, log = true) {
   if (log) combatLog(`${cb.name} healed ${amt} HP (HP ${oldHP}→${cb.hp})`);
 }
 function healCombatant(i,amt) {
-  _healCombatant(i, amt);
-  saveData(db); renderApp();
-}
-function openTempHPInput(i) {
-  openModal(`<h2>Add Temp HP</h2>
-    <div class="form-group">
-      <label>Temp HP Amount</label>
-      <input type="number" id="temp-hp-input" placeholder="0" min="0" max="999" autofocus>
-    </div>
-    <div class="form-actions">
-      <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="setCombatantTempHP(${i},+document.getElementById('temp-hp-input').value);closeModal()">Add</button>
-    </div>`);
-  document.getElementById('temp-hp-input').focus();
+  const cb = getInitiative().combatants[i], before = cb ? cb.hp : 0;
+  _undoable([cb], () => _healCombatant(i, amt));
+  saveData(db); renderApp(); if (cb) _combatFx(cb.id, cb.hp - before);
 }
 function setCombatantTempHP(i, amount) {
-  const cb=getInitiative().combatants[i];
-  if (cb) {
-    cb.tempHP = Math.max(0, amount);
-    CharacterStore.updateInitiativeHP(currentCampaignId,i,cb.hp,cb.tempHP);
-    renderApp();
-  }
+  const cb=getInitiative().combatants[i], n = parseInt(amount);
+  if (cb && Number.isFinite(n)) CharacterStore.updateInitiativeHP(currentCampaignId, i, cb.hp, Math.max(0, Math.min(999, n)));
+  renderApp();
 }
 function removeCombatant(i) { const init=getInitiative(); const name=init.combatants[i]?.name||'Unknown'; init.combatants.splice(i,1); if(i<(init.currentIndex||0)) init.currentIndex--; if(init.currentIndex>=init.combatants.length) init.currentIndex=0; combatLog(`${name} removed from combat`); saveData(db); renderApp(); }
 function spendLegendary(i, pipIdx) {
@@ -3166,7 +3056,7 @@ function _restoreRow(init, s) {
   if (ch?.combat && s.char) {
     ch.combat.currentHP = s.char.currentHP; ch.combat.tempHP = s.char.tempHP; ch.deathSaves = s.char.deathSaves;
   }
-  cb.hp = s.hp; cb.tempHP = s.tempHP; cb.conditions = s.conditions;
+  cb.hp = s.hp; cb.tempHP = s.tempHP; cb.conditions = s.conditions; delete cb._concCheck;
   if (!ch) _pushLinked(cb);
   return true;
 }
@@ -3218,7 +3108,11 @@ function undoCombatRequest(undoId) {
   saveData(db); renderApp();
 }
 function _undoLinkHtml(init, undoId) {
-  if (IS_PLAYER_VIEW || !undoId || !(init.undo || []).some(u => u.id === undoId)) return '';
+  const list = init.undo || [], at = undoId ? list.findIndex(u => u.id === undoId) : -1;
+  if (IS_PLAYER_VIEW || at < 0) return '';
+  // Undo puts HP back to what it was, so newer changes to the same creature have to be undone first
+  const rows = new Set(list[at].snapshots.map(s => s.cbId));
+  if (list.slice(0, at).some(u => u.snapshots.some(s => rows.has(s.cbId)))) return '';
   return ` <button class="btn-link req-undo" onclick="undoCombatRequest('${esc(undoId)}')">Undo</button>`;
 }
 
@@ -3231,10 +3125,12 @@ function _reqSaveText(save) {
   const what = [save.ability, 'save', save.dc ? `DC ${save.dc}` : ''].filter(Boolean).join(' ');
   return `${what} · ${save.onSave === 'half' ? 'half' : 'no damage'} on a success`;
 }
-function _renderRequestsPanel(init) {
+function _lastAppliedHtml(init) {
   const last = (init.undo || [])[0];
-  const lastLine = last ? `<div class="req-last">Last applied: ${esc(last.text)}${_undoLinkHtml(init, last.id)}</div>` : '';
-  if (_reqCampaign !== currentCampaignId || !_reqList.length) return lastLine ? `<div class="req-panel req-panel-quiet">${lastLine}</div>` : '';
+  return last ? `<div class="req-last">Last applied: ${esc(last.text)}${_undoLinkHtml(init, last.id)}</div>` : '';
+}
+function _renderRequestsPanel(init) {
+  if (_reqCampaign !== currentCampaignId || !_reqList.length) return '';
   const cards = _reqList.map(req => {
     const rows = _reqTargetRows(req, init);
     const warnings = rows.filter(r => !r.gone).flatMap(r => r.res.warnings.map(w => `${esc(r.cb.name)} ${esc(w)}`));
@@ -3259,7 +3155,7 @@ function _renderRequestsPanel(init) {
   }).join('');
   return `<div class="req-panel">
     <div class="req-panel-title">Requests <span class="spell-count">${_reqList.length}</span></div>
-    ${cards}${lastLine}
+    ${cards}
   </div>`;
 }
 
@@ -3483,6 +3379,7 @@ function applyAoeDamage() {
   if (baseDmg <= 0) return;
   const combatants = getInitiative().combatants.slice();   // rows by their index when the modal opened
   let totalHit = 0, fullCount = 0, halfCount = 0, halfDmg = 0;
+  const snapshots = [], logAt = getInitiative().log.length;
 
   document.querySelectorAll('.aoe-row').forEach(row => {
     const checkbox = row.querySelector('input[type=checkbox]');
@@ -3497,8 +3394,10 @@ function applyAoeDamage() {
     totalHit++;
     // Summons that vanish at 0 HP leave the list, so find each target again by identity
     const at = getInitiative().combatants.indexOf(combatants[idx]);
-    if (at >= 0) _damageCombatant(at, dmg);
+    if (at >= 0) { snapshots.push(_snapshotRow(combatants[idx])); _damageCombatant(at, dmg); }
   });
+  const cur = getInitiative();
+  if (snapshots.length && cur.log[logAt]) _addUndo(cur, cur.log.at(-1), `Area damage (${baseDmg}) to ${snapshots.map(s => s.name).join(', ')}`, snapshots);
   saveData(db); renderApp();
 
   const parts = [];
@@ -3577,8 +3476,7 @@ function toggleCondition(i, cond) {
     const name = el.querySelector('span')?.textContent?.trim().replace(/^[^\s]+\s/,'') || el.textContent.trim();
     if(name===cond) el.classList.toggle('active', isActive);
   });
-  const row=document.querySelectorAll('.initiative-row')[i];
-  if(row) { const cr=row.querySelector('.condition-row'); if(cr) cr.innerHTML=_conditionRowHtml(i, cb.conditions, _condOpts(cb)); }
+  renderApp();
 }
 // Exhaustion for a linked character is its sheet's exhaustion level (0–6)
 function setCombatantExhaustion(i, level) {
@@ -3591,8 +3489,7 @@ function setCombatantExhaustion(i, level) {
   saveData(db);
   const lvlEl = document.querySelector('.cond-exhaustion-level');
   if (lvlEl) { lvlEl.textContent = next; lvlEl.closest('.condition-option')?.classList.toggle('active', next > 0); }
-  const row = document.querySelectorAll('.initiative-row')[i];
-  const cr = row?.querySelector('.condition-row'); if (cr) cr.innerHTML = _conditionRowHtml(i, cb.conditions, _condOpts(cb));
+  renderApp();
 }
 function _stepCombatantExhaustion(i, delta) {
   const cb = getInitiative().combatants[i];
@@ -3612,14 +3509,12 @@ function setConditionDuration(i, cond, dur) {
     db.characters[cb.charId].combat.conditions = [...cb.conditions];
   }
   if (cb.companionId || cb.ownCompanion) _pushLinked(cb);
-  saveData(db);
-  const row=document.querySelectorAll('.initiative-row')[i];
-  if(row) { const cr=row.querySelector('.condition-row'); if(cr) cr.innerHTML=_conditionRowHtml(i, cb.conditions, _condOpts(cb)); }
+  saveData(db); renderApp();
 }
 // readOnly: the player view can look conditions up but not change them.
 // exhaustion: a linked character's exhaustion level, which lives on the character sheet.
 function _condOpts(cb) {
-  return { readOnly: IS_PLAYER_VIEW, exhaustion: (cb.charId && db.characters[cb.charId]?.exhaustionLevel) || 0 };
+  return { readOnly: _asPlayer(), exhaustion: (cb.charId && db.characters[cb.charId]?.exhaustionLevel) || 0 };
 }
 function _conditionRowHtml(i, conditions, opts = {}) {
   const ref = opts.readOnly ? 'null' : i;
@@ -3630,7 +3525,7 @@ function _conditionRowHtml(i, conditions, opts = {}) {
     return `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(name))}',${ref})" title="${dur ? esc(dur)+' round'+(dur!==1?'s':'')+' remaining' : 'Click to view rules'}">${getConditionEmoji(c)} ${esc(name)}${durBadge}</span>`;
   }).join('');
   const exhaustion = opts.exhaustion ? `<span class="condition-tag" onclick="openConditionRef('Exhausted',null)" title="Exhaustion level — set here or on the character sheet">${getConditionEmoji('Exhausted')} Exhaustion ${opts.exhaustion}</span>` : '';
-  return `${tags}${exhaustion}${opts.readOnly ? '' : `<button class="btn btn-sm" onclick="openConditionPicker(${i})">+ Condition</button>`}`;
+  return `${tags}${exhaustion}${opts.readOnly || opts.noAdd ? '' : `<button class="btn btn-sm" onclick="openConditionPicker(${i})">+ Condition</button>`}`;
 }
 function removeCondition(i,cond) {
   const init=getInitiative(); const cb=init.combatants[i];
@@ -3912,11 +3807,6 @@ function addMonsterToCombat(m) {
   saveData(db); closeModal(); showCampaign(currentCampaignId, 'initiative');
 }
 
-function toggleStatBlock(i) {
-  const el = document.getElementById('stat-block-'+i);
-  if (el) el.classList.toggle('open');
-}
-
 function parseAttackInfo(desc) {
   const hitMatch = desc.match(/([+-]\d+)\s+to hit/i);
   const dmgMatch = desc.match(/(\d+d\d+(?:\s*[+-]\s*\d+)?)\)?\s+(\w+)\s+damage/i);
@@ -3993,10 +3883,8 @@ function rollActionDamage(btnEl, diceStr) {
   setTimeout(() => resultEl.classList.remove('dice-flash'), 400);
 }
 
-function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
-  const abilityMod = s => { const mod=Math.floor((s-10)/2); return (mod>=0?'+':'')+mod; };
-
-  // Quick-reference action buttons
+// Quick-reference action buttons
+function _actionQuickBar(sb, combatantIdx, opts = {}) {
   const allActions = [];
   (sb.actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'action'}));
   (sb.bonus_actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'bonus'}));
@@ -4004,7 +3892,7 @@ function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
   (sb.legendary_actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'legendary'}));
 
   let html = '';
-  if (allActions.length && opts.quickBar !== false) {
+  if (allActions.length) {
     html += `<div class="action-quick-bar">`;
     allActions.forEach(a => {
       const atk = parseAttackInfo(a.desc||'');
@@ -4012,8 +3900,14 @@ function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
       const src = opts.source ? `'${opts.source}'` : combatantIdx;
       html += `<button class="btn btn-sm action-quick-btn" id="action-btn-${opts.source || combatantIdx}-${a.type}-${a.idx}" onclick="showActionPopover(${src},${a.idx},'${a.type}')">${esc(cleanAbilityName(a.name))}${badge}</button>`;
     });
-    html += `</div><hr class="stat-block-divider">`;
+    html += `</div>`;
   }
+  return html;
+}
+function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
+  const abilityMod = s => { const mod=Math.floor((s-10)/2); return (mod>=0?'+':'')+mod; };
+  const bar = opts.quickBar === false ? '' : _actionQuickBar(sb, combatantIdx, opts);
+  let html = bar ? bar + `<hr class="stat-block-divider">` : '';
 
   html += `<div class="stat-block-meta">${esc(sb.size)} ${esc(sb.type)}, ${esc(sb.alignment)}</div>`;
   html += `<hr class="stat-block-divider">`;
@@ -9774,7 +9668,7 @@ function setHP(field, value) {
 let _holdTimer = 0, _holdRan = false;
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest?.('[data-hold]'); if (!b || e.button !== 0) return;
-  const d = +b.dataset.hold, again = () => { _holdRan = true; stepHP(d); _holdTimer = setTimeout(again, 110); };
+  const d = +b.dataset.hold, row = b.dataset.holdRow, again = () => { _holdRan = true; if (row) stepCombatantHP(row, d); else stepHP(d); _holdTimer = setTimeout(again, 110); };
   _holdRan = false; clearTimeout(_holdTimer); _holdTimer = setTimeout(again, 450);
 });
 ['pointerup', 'pointercancel', 'blur'].forEach(t => window.addEventListener(t, () => clearTimeout(_holdTimer)));
@@ -10322,8 +10216,8 @@ function addCantripAttack(name) {
   saveData(db); renderApp();
 }
 
-function rollAttack(i) {
-  const ch = db.characters[currentCharId];
+function rollAttack(i, charId = currentCharId) {
+  const ch = db.characters[charId];
   const atk = ch?.attacks?.[i];
   if (!atk) return;
   _syncAutoAttacks(ch);
@@ -10346,8 +10240,8 @@ function rollAttack(i) {
   }
   showToast(html, duration);
 }
-function rollDamage(i) {
-  const ch = db.characters[currentCharId];
+function rollDamage(i, charId = currentCharId) {
+  const ch = db.characters[charId];
   const atk = ch?.attacks?.[i];
   if (ch) _syncAutoAttacks(ch);
   if (!atk?.damage) { showToast('No damage dice set.'); return; }

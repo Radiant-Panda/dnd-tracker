@@ -44,6 +44,7 @@ Check rules questions against these instead of answering from memory. Both cover
 
 - Look: `look.css` loads after `style.css` and wins; `look.js` (global `Look`) paints the forest for each theme, the drifting lights, sparks, the HP ring and emblems. No endless CSS animations and no large blurs or masks: a pulsing glow once locked up the owner's PC in Firefox, and `look.browser.test.js` fails on any infinite animation. Fonts are in `fonts/`.
 - Character sheet: the top (`renderSheetTop`), the side (abilities, saves, skills) and five tabs (`SHEET_TABS`, `showSheetTab`). After an HP change call `updateHPDisplay()`, which redraws only the top and hit dice. The open tab is kept per browser, never in campaign data.
+- Combat screen: drawn by `combat-view.js` (view state in memory only: `_combatSel`, `_combatPreview`, `_combatStatOpen`); the rules stay in `app.js`. Use `_asPlayer()` for what players may see, so "See what players see" stays honest. HP changes go through `_addUndo`/`_undoable`. Undo is offered only while nothing newer touched the same creature.
 - Portraits: `portraitX/Y/Zoom/Tilt` go through `_portraitPose`, which cleans the numbers. Companions and NPCs have no tilt yet.
 - `migrateCampaign(c)` and `migrateCharacter(ch)` handle data migrations. `migrateCharacter` must stay side-effect free: a `saveData` call inside it once wiped data on load.
 - Resources: `syncClassResources(ch)` runs on every render and never refills `current`.
