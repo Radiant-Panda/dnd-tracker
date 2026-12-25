@@ -241,6 +241,7 @@ function sanitizeOwnCompanion(raw, conditionNames) {
     overrides,
     portrait: typeof raw.portrait === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]*$/.test(raw.portrait) ? raw.portrait : null,
     portraitZoom: num(raw.portraitZoom, 100), portraitX: num(raw.portraitX, 50), portraitY: num(raw.portraitY, 50),
+    ...(num(raw.portraitTilt, 0) ? { portraitTilt: Math.min(180, num(raw.portraitTilt, 0, -180)) } : {}),
     turnMode: raw.turnMode === 'afterOwner' ? 'afterOwner' : 'own', createdAt: num(raw.createdAt, 0),
   };
 }

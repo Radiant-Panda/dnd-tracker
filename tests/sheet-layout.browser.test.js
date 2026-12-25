@@ -105,7 +105,7 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
     check('tilt shows at once, is saved, and shows on the sheet', por.live === 'rotate(30deg)' && por.saved[0] === 30 && por.saved[1] === drag && por.saved[2] === 106 && por.sheet === 'rotate(30deg)', por);
     check('bad picture numbers are cleaned, not run', por.clamped === 'rotate(180deg)' && por.safe, por);
     check('no tilt means nothing extra is saved, and Remove clears it', !por.reset && !por.removed && por.shade && !hp.before, por);
-    check('companions get tilt later, with their own screens', !por.comp);
+    check('companions can be tilted too', por.comp);
 
     // Inspiration sits at the top, where it isn't forgotten
     const insp = await pg.evaluate(() => {

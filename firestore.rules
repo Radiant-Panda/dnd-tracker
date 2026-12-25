@@ -80,7 +80,7 @@ service cloud.firestore {
     // Links (owner, NPC, campaign), the share token and playerAccess itself are GM-only.
     match /users/{gmId}/companions/{companionId} {
       function playFields() {
-        return ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY'];
+        return ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY', 'portraitTilt'];
       }
       function fullFields() {
         return playFields().concat(['name', 'role', 'race', 'location', 'ac', 'maxHP', 'initBonus',
@@ -94,6 +94,7 @@ service cloud.firestore {
         return d.hp is number && d.maxHP is number && d.hp >= 0 && d.hp <= d.maxHP
           && d.tempHP is number && d.tempHP >= 0
           && d.ac is number && d.get('initBonus', 0) is number && d.get('legendaryMax', 0) is number
+          && d.get('portraitTilt', 0) is number && d.get('portraitTilt', 0) >= -180 && d.get('portraitTilt', 0) <= 180
           && shortText(d, 'name') && shortText(d, 'role') && shortText(d, 'race')
           && shortText(d, 'location') && shortText(d, 'statSource')
           && (d.get('statBlock', null) == null || d.get('statBlock', null) is map)

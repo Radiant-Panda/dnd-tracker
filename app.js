@@ -722,9 +722,9 @@ function openShareModal(charId) {
   const url = `${base}?campaign=${encodeURIComponent(currentCampaignId)}&player=${encodeURIComponent(charId)}&token=${encodeURIComponent(ch.shareToken)}&gm=${encodeURIComponent(_FS_USER)}`;
   openModal(`<div style="text-align:center">
     <h3 style="margin:0 0 0.75rem;color:var(--gold)">Share Character</h3>
-    <p style="color:var(--muted);font-size:0.85rem;margin:0 0 1rem">Share this link with your player. They'll see their character sheet and the combat tracker.</p>
+    <p style="color:var(--muted);font-size:0.9rem;margin:0 0 1rem">Share this link with your player. They'll see their character sheet and the combat tracker.</p>
     <input type="text" id="share-url-input" value="${esc(url)}" readonly
-      style="width:100%;padding:0.5rem;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;margin-bottom:0.75rem"
+      style="width:100%;padding:0.5rem;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.9rem;margin-bottom:0.75rem"
       onclick="this.select()">
     <div class="form-actions" style="justify-content:center">
       <button class="btn" onclick="closeModal()">Close</button>
@@ -1088,13 +1088,13 @@ function renderCampaignList() {
       <button class="btn btn-primary" onclick="openNewCampaignModal()">+ New Campaign</button>
     </div>
     ${db.campaigns.length === 0 ? `<div class="empty"><div class="empty-icon">&#9876;</div><p>No campaigns yet. Create one to get started!</p></div>` : `
-    <div class="card-grid">
+    <div class="card-grid is-campaigns">
       ${db.campaigns.map(c => {
         const charCount = (c.characters||[]).length, npcCount = (c.npcs||[]).length;
         return `<div class="card" onclick="showCampaign('${c.id}')">
-          <div class="badge">${charCount} PC${charCount!==1?'s':''} &bull; ${npcCount} NPC${npcCount!==1?'s':''}</div>
           <div class="card-title">${esc(c.name)}</div>
           ${c.description?`<div class="card-sub">${esc(c.description)}</div>`:''}
+          <div class="badge">${charCount} character${charCount!==1?'s':''}, ${npcCount} NPC${npcCount!==1?'s':''}</div>
           <div class="card-actions" onclick="event.stopPropagation()">
             <button class="btn btn-sm" onclick="openEditCampaignModal('${c.id}')">Edit</button>
             <button class="btn btn-sm btn-danger" onclick="deleteCampaign('${c.id}')">Delete</button>
@@ -1191,7 +1191,7 @@ function openSetupLinkModal() {
       Characters they create will appear in this campaign automatically.
     </p>
     ${hasToken ? `
-      <div style="margin:1rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.85rem">
+      <div style="margin:1rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.9rem">
         ${esc(link)}
       </div>
       <button class="btn btn-primary" onclick="navigator.clipboard.writeText('${safeLink}').then(()=>showToast('Link copied!'))">Copy Link</button>
@@ -1225,21 +1225,30 @@ function _revokeSetupToken() {
 function renderCharacterCards(campaign) {
   const chars = (campaign.characters||[]).map(id => db.characters[id]).filter(Boolean);
   if (chars.length === 0) return `<div class="empty"><div class="empty-icon">&#9876;</div><p>No characters yet.</p></div>`;
-  return `<div class="card-grid">${chars.map(ch => {
-    const pct = ch.combat.maxHP>0?Math.round((ch.combat.currentHP/ch.combat.maxHP)*100):100;
-    return `<div class="card" onclick="showCharacter('${ch.id}')">
-      <div class="card-title">${esc(ch.name||'Unnamed')}</div>
-      <div class="card-sub">Level ${ch.level} ${esc(ch.race)} ${formatClassLine(ch)}</div>
-      <div style="margin-top:0.6rem;font-size:0.8rem;color:var(--text-dim)">HP ${ch.combat.currentHP}/${ch.combat.maxHP}</div>
-      ${(() => { const names = (ch.companionIds || []).map(id => (db.companions || {})[id]?.name).filter(Boolean); return names.length ? `<div class="card-sub">Companions: ${names.map(esc).join(', ')}</div>` : ''; })()}
-      <div class="hp-bar-wrap"><div class="hp-bar ${pct<=25?'low':pct<=50?'mid':''}" style="width:${pct}%"></div></div>
-      <div class="card-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-sm" onclick="showCharacter('${ch.id}')">Open</button>
-        ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openShareModal('${ch.id}')" title="Share with player">Share</button>` : ''}
-        ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm btn-danger" onclick="deleteCharacter('${ch.id}')">Delete</button>` : ''}
+  return `<div class="card-grid is-party">${chars.map(ch => {
+    const { currentHP: hp, maxHP: max } = ch.combat, companions = (ch.companionIds || []).map(id => (db.companions || {})[id]?.name).filter(Boolean);
+    return `<div class="card who-card${hp <= 0 ? ' is-down' : ''}" onclick="showCharacter('${ch.id}')">
+      ${_whoPic(ch.portrait ? portraitImgHtml(ch.portrait, _portraitPose(ch)) : Look.shade(), hp, max, `<span class="who-hp">${hp}/${max}</span>`)}
+      <div class="who-text">
+        <div class="card-title">${esc(ch.name||'Unnamed')}</div>
+        <div class="card-sub">Level ${ch.level} ${esc(ch.race)} ${formatClassLine(ch)}</div>
+        ${companions.length ? `<div class="card-sub">Companions: ${companions.map(esc).join(', ')}</div>` : ''}
+        <div class="card-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-sm" onclick="showCharacter('${ch.id}')">Open</button>
+          ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openShareModal('${ch.id}')" title="Share with player">Share</button>` : ''}
+          ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm btn-danger" onclick="deleteCharacter('${ch.id}')">Delete</button>` : ''}
+        </div>
       </div>
     </div>`;
   }).join('')}</div>`;
+}
+// A round picture in its health ring, for cards
+function _whoPic(pic, hp, max, under = '') {
+  return `<div class="who-pic"><span class="cbt-mini"><span class="cbt-mini-pic">${pic}</span>${Look.miniRing(max > 0 ? hp / max : 1)}</span>${under}</div>`;
+}
+// Someone's own picture, or the shadow of what their stat block says they are
+function _creaturePic(o, name, statBlock) {
+  return o?.portrait ? portraitImgHtml(o.portrait, _portraitPose(o)) : Look.creature(_creatureKind({ name, statBlock, companionId: o?.id }));
 }
 
 function openNewCharModal() { openCharWizard(); }
@@ -1283,25 +1292,29 @@ function _npcGridHtml(npcs) {
   const shown = npcs.filter(n => (!_npcDisp || n.disposition === _npcDisp)
     && (!q || [n.name, n.role, n.location, n.race].some(v => (v || '').toLowerCase().includes(q))));
   if (!shown.length) return `<p class="text-dim">No NPCs match.</p>`;
-  if (!_npcGroup) return `<div class="card-grid">${shown.map(_npcCardHtml).join('')}</div>`;
+  if (!_npcGroup) return `<div class="card-grid is-npcs">${shown.map(_npcCardHtml).join('')}</div>`;
   const key = n => (_npcGroup === 'location' ? n.location : n.disposition) || (_npcGroup === 'location' ? 'No location' : 'Unknown');
   const groups = {};
   shown.forEach(n => (groups[key(n)] = groups[key(n)] || []).push(n));
   return Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(k => `<div class="npc-group">
       <div class="npc-group-heading">${esc(k)} <span class="spell-count">${groups[k].length}</span></div>
-      <div class="card-grid">${groups[k].map(_npcCardHtml).join('')}</div>
+      <div class="card-grid is-npcs">${groups[k].map(_npcCardHtml).join('')}</div>
     </div>`).join('');
 }
 function _npcCardHtml(npc) {
   const sub = [npc.role, npc.race, npc.location].filter(Boolean).map(esc).join(' &bull; ');
-  return `<div class="card" onclick="showNpc('${npc.id}')">
-      <div class="card-title npc-card-title">${esc(_npcName(npc))}</div>
-      ${sub ? `<div class="card-sub">${sub}</div>` : ''}
-      ${npc.statBlock ? `<div class="card-sub npc-card-stats">⚔ ${esc(npc.statSource || 'Stat block')} &middot; AC ${npc.ac ?? 10} &middot; HP ${npc.hp ?? 0}/${npc.maxHP ?? 0}</div>` : ''}
-      ${npc.disposition || _companionForNpc(npc) ? `<div class="npc-card-disp">${npc.disposition ? `<span class="npc-disposition npc-disp-${esc(npc.disposition.toLowerCase())}">${esc(npc.disposition)}</span>` : ''}${_companionForNpc(npc) ? ` <span class="companion-tag">Companion · ${esc(_companionOwnerName(_companionForNpc(npc)))}</span>` : ''}</div>` : ''}
-      <div class="card-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-sm" onclick="showNpc('${npc.id}')">Open</button>
-        <button class="btn btn-sm btn-danger" onclick="deleteNpc('${npc.id}')">Delete</button>
+  const comp = _companionForNpc(npc), hp = comp ? comp.hp : npc.hp ?? 0, max = (comp ? comp.maxHP : npc.maxHP) ?? 0;   // while linked, the companion card has the real HP
+  return `<div class="card who-card${hp <= 0 && max > 0 ? ' is-down' : ''}" onclick="showNpc('${npc.id}')">
+      ${_whoPic(_creaturePic(comp || npc, npc.name, npc.statBlock), hp, max)}
+      <div class="who-text">
+        <div class="card-title npc-card-title">${esc(_npcName(npc))}</div>
+        ${sub ? `<div class="card-sub">${sub}</div>` : ''}
+        ${npc.statBlock ? `<div class="card-sub npc-card-stats">⚔ ${esc(npc.statSource || 'Stat block')} &middot; AC ${npc.ac ?? 10} &middot; HP ${hp}/${max}</div>` : ''}
+        ${npc.disposition || comp ? `<div class="npc-card-disp">${npc.disposition ? `<span class="npc-disposition npc-disp-${esc(npc.disposition.toLowerCase())}">${esc(npc.disposition)}</span>` : ''}${comp ? ` <span class="companion-tag">Companion · ${esc(_companionOwnerName(comp))}</span>` : ''}</div>` : ''}
+        <div class="card-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-sm" onclick="showNpc('${npc.id}')">Open</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteNpc('${npc.id}')">Delete</button>
+        </div>
       </div>
     </div>`;
 }
@@ -1400,73 +1413,91 @@ function renderJournalTab(campaign) {
     const cid = esc(campaign.id);
     const eid = esc(entry.id);
     const displayDate = entry.date ? entry.date.replace(/-/g,'/') : '—';
-    return `<div class="sheet-panel journal-entry" id="jentry-${eid}" style="margin-bottom:0.75rem;padding:0.6rem 0.75rem 0.6rem 1rem">
-      <div class="journal-header" onclick="toggleJournalEntry('${eid}')" style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;user-select:none">
+    return `<div class="sheet-panel journal-entry" id="jentry-${eid}">
+      <div class="journal-header" onclick="toggleJournalEntry('${eid}')">
         <input type="date" class="journal-date-input" value="${esc(entry.date||'')}"
           onclick="event.stopPropagation()"
-          oninput="updateJournalEntry('${cid}','${eid}','date',this.value)"
-          style="background:none;border:none;color:var(--gold);font-size:0.78rem;cursor:pointer;padding:0;width:120px;flex-shrink:0">
+          oninput="updateJournalEntry('${cid}','${eid}','date',this.value)">
         <input type="text" class="journal-title-input" value="${esc(entry.title||'')}" placeholder="Session title…"
           onclick="event.stopPropagation()"
-          oninput="updateJournalEntry('${cid}','${eid}','title',this.value)"
-          style="flex:1;background:none;border:none;font-size:0.92rem;font-weight:600;color:var(--text);padding:0">
-        <button class="btn btn-icon btn-danger" onclick="event.stopPropagation();deleteJournalEntry('${cid}','${eid}')" style="flex-shrink:0">&times;</button>
-        <span id="jchev-${eid}" style="color:var(--text-dim);font-size:0.75rem;flex-shrink:0">${isNewest?'▴':'▾'}</span>
+          oninput="updateJournalEntry('${cid}','${eid}','title',this.value)">
+        <button class="btn btn-icon btn-danger" onclick="event.stopPropagation();deleteJournalEntry('${cid}','${eid}')" aria-label="Delete this entry">&times;</button>
+        <span id="jchev-${eid}" class="journal-chevron">${isNewest?'▴':'▾'}</span>
       </div>
-      <div id="jbody-${eid}" style="display:${isNewest?'':'none'};margin-top:0.5rem">
+      <div id="jbody-${eid}" style="display:${isNewest?'':'none'}">
         <textarea class="journal-body-input" placeholder="What happened this session…"
-          oninput="updateJournalEntry('${cid}','${eid}','body',this.value)"
-          style="width:100%;min-height:140px;resize:vertical;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:4px;padding:0.5rem;color:var(--text);font-size:0.85rem;line-height:1.5;font-family:inherit"
-        >${esc(entry.body||'')}</textarea>
+          oninput="updateJournalEntry('${cid}','${eid}','body',this.value)">${esc(entry.body||'')}</textarea>
       </div>
     </div>`;
   }).join('')}</div>`;
 }
 
+// ── Pieces shared by the NPC and companion pages (they borrow the character sheet's look) ──
+function _emblemHtml(shape, label, inner, extra = '') {
+  return `<div class="combat-stat-card"><div class="emblem">${Look.emblem(shape)}${inner}</div><div class="emblem-label"><span class="stat-label">${label}</span></div>${extra}</div>`;
+}
+// The walking speed goes on the emblem; flying, swimming and so on go underneath
+function _speedEmblem(sb) {
+  if (!sb) return '';
+  const text = typeof sb.speed === 'string' ? sb.speed : Object.entries(sb.speed || {}).map(([k, v]) => k === 'walk' ? `${v}` : `${k} ${v}`).join(', ');
+  if (!text) return '';
+  const [first, ...rest] = text.split(','), num = first.match(/\d+/), walk = num && !/[a-z]/i.test(first.slice(0, num.index).replace(/walk/i, ''));
+  return _emblemHtml('wing', 'Speed', `<span class="emblem-num">${walk ? num[0] : '0'}</span>`, walk && !rest.length ? '' : `<small class="emblem-more">${esc((walk ? rest.join(',') : text).trim())}</small>`);
+}
+// Picture inside the leafy health ring. plate: what goes in the frame underneath
+function _pagePortraitHtml({ pic, has, hp, max, upload, plate, steps }) {
+  return `<div class="cs-portrait${hp <= 0 ? ' is-down' : ''}" role="group" aria-label="${esc(hp)} of ${esc(max)} hit points">
+    <span class="ring-slot">${Look.ring(hp, max)}</span>
+    <div class="portrait-frame${has ? '' : ' is-empty'}">${pic}${upload ? `<label class="portrait-upload">${has ? 'Change picture' : 'Add a picture'}<input type="file" accept="image/*" onchange="${upload}"></label>` : ''}</div>
+    <div class="hp-plate">${steps ? `<button class="hp-step hp-step-down" onclick="${steps[0]}" aria-label="Lose 1 hit point">−</button>` : ''}
+      <div class="hp-plate-frame framed"><div class="hp-numbers">${plate}</div><div class="hp-status">Hit points</div></div>
+      ${steps ? `<button class="hp-step hp-step-up" onclick="${steps[1]}" aria-label="Regain 1 hit point">+</button>` : ''}</div>
+  </div>`;
+}
+const _NPC_NOTES = [['Personality Traits', 'personality', 'How do they speak, act, carry themselves?'], ['Goals & Motivations', 'goals', 'What do they want?'], ['Secrets (DM only)', 'secrets', 'What are they hiding?'],
+  ['Relationships', 'relationships', 'Allies, enemies, family connections...'], ['Notes', 'notes', 'Session appearances, dialogue, plot hooks...']];
 function renderNpcSheet() {
   const npc = db.npcs[currentNpcId];
   if (!npc) return '<p>NPC not found.</p>';
-  const comp = _companionForNpc(npc);
-  return `
-    <div class="section-header">
-      <div><h2>${esc(_npcName(npc))}</h2><div class="text-dim" style="font-size:0.85rem">${[npc.role || 'NPC', npc.race, npc.location || 'Unknown location'].filter(Boolean).map(esc).join(' &bull; ')}</div></div>
-      <button id="npc-save-btn" class="btn btn-primary btn-sm" onclick="saveNpcSheet()">Save</button>
-    </div>
-    <div class="sheet-grid">
-      <div>
-        <div class="sheet-panel">
-          <div class="panel-title">Info</div>
-          <div class="form-group"><label>Name</label><input type="text" value="${esc(npc.name)}" oninput="npc_field('name',this.value)"></div>
-          <div class="form-group"><label>Race</label><input type="text" value="${esc(npc.race)}" oninput="npc_field('race',this.value)"></div>
-          <div class="form-group"><label>Role</label><input type="text" value="${esc(npc.role)}" oninput="npc_field('role',this.value)"></div>
-          <div class="form-group"><label>Location</label><input type="text" value="${esc(npc.location)}" oninput="npc_field('location',this.value)"></div>
-          <div class="form-group"><label>Disposition</label>
-            <select onchange="npc_field('disposition',this.value)">${['Friendly','Neutral','Hostile','Unknown'].map(d=>`<option${npc.disposition===d?' selected':''}>${d}</option>`).join('')}</select>
-          </div>
+  const comp = _companionForNpc(npc), who = comp || npc, hp = comp ? comp.hp : (npc.hp ?? 10), max = npc.maxHP ?? 10, init = _npcInitBonus(npc);
+  const text = (label, field) => `<div class="form-group"><label>${label}<input type="text" value="${esc(npc[field])}" oninput="npc_field('${field}',this.value)"></label></div>`;
+  return `<div class="cs-sheet npc-page npc-combat-stats">
+    <section class="cs-top">
+      ${_pagePortraitHtml({ pic: _creaturePic(who, npc.name, npc.statBlock), has: !!who.portrait, hp, max, upload: `uploadNpcPortrait(event,'${npc.id}')`, steps: ['npcStepHP(-1)', 'npcStepHP(1)'],
+        plate: `<input type="number" data-field="hp" min="0" value="${esc(hp)}" aria-label="Current hit points" oninput="npc_field('hp',+this.value)"><span>/</span><input type="number" class="hp-max" data-field="maxHP" min="0" value="${esc(max)}" aria-label="Maximum hit points" oninput="npc_field('maxHP',+this.value)">` })}
+      <div class="cs-top-main">
+        <div class="cs-header-name"><input type="text" value="${esc(npc.name)}" placeholder="Unnamed NPC" aria-label="NPC name" oninput="npc_field('name',this.value)"></div>
+        <div class="npc-sub">${[npc.role || 'NPC', npc.race, npc.location || 'Unknown location'].filter(Boolean).map(esc).join(' &bull; ')}</div>
+        <div class="cs-subrow">
+          <span class="npc-disposition npc-disp-${esc((npc.disposition || 'Unknown').toLowerCase())}">${esc(npc.disposition || 'Unknown')}</span>
+          ${comp ? `<span class="companion-tag">Companion · ${esc(_companionOwnerName(comp))}</span>` : ''}
+          ${who.portrait ? `<button class="btn btn-sm" onclick="adjustNpcPortrait('${npc.id}')">Adjust picture</button>` : ''}
+          <button id="npc-save-btn" class="btn btn-primary btn-sm" onclick="saveNpcSheet()">Save</button>
         </div>
-        <div class="sheet-panel npc-combat-stats" style="margin-top:0.8rem">
-          <div class="panel-title">Combat Stats</div>
-          <div class="form-row">
-            <div class="form-group"><label>AC</label><input type="number" data-field="ac" value="${npc.ac ?? 10}" oninput="npc_field('ac',+this.value)"></div>
-            <div class="form-group"><label>Max HP</label><input type="number" data-field="maxHP" value="${npc.maxHP ?? 10}" oninput="npc_field('maxHP',+this.value)"></div>
-            <div class="form-group"><label>Current HP</label><input type="number" data-field="hp" value="${comp ? comp.hp : (npc.hp ?? 10)}" oninput="npc_field('hp',+this.value)"></div>
+        <div class="emblems">
+          ${_emblemHtml('shield', 'Armor', `<input type="number" data-field="ac" value="${npc.ac ?? 10}" aria-label="Armor class" oninput="npc_field('ac',+this.value)">`)}
+          ${npc.statBlock ? _emblemHtml('bolt', 'Initiative', `<span class="emblem-num" title="DEX, from the stat block">${init >= 0 ? '+' : ''}${init}</span>`)
+            : _emblemHtml('bolt', 'Initiative', `<input type="number" data-field="initBonus" value="${npc.initBonus ?? 0}" aria-label="Initiative bonus" oninput="npc_field('initBonus',+this.value)">`)}
+          ${_speedEmblem(npc.statBlock)}
+        </div>
+        ${comp ? `<p class="page-hint">HP is shared with the companion sheet.</p>` : ''}
+      </div>
+    </section>
+    <div class="cs-low"><div class="cs-body">
+      <div class="cs-side">
+        <div class="sheet-panel"><div class="cs-section-label">Who they are</div>
+          ${text('Role', 'role')}${text('Race', 'race')}${text('Location', 'location')}
+          <div class="form-group"><label>Disposition
+            <select onchange="npc_field('disposition',this.value)">${['Friendly','Neutral','Hostile','Unknown'].map(d=>`<option${npc.disposition===d?' selected':''}>${d}</option>`).join('')}</select></label>
           </div>
-          ${comp ? `<div class="text-dim" style="font-size:0.78rem;margin-bottom:0.4rem">HP is shared with the companion sheet.</div>` : ''}
-          ${npc.statBlock
-            ? `<div class="text-dim" style="font-size:0.8rem">Initiative ${_npcInitBonus(npc) >= 0 ? '+' : ''}${_npcInitBonus(npc)} (DEX, from the stat block)</div>`
-            : `<div class="form-group"><label>Initiative bonus</label><input type="number" data-field="initBonus" value="${npc.initBonus ?? 0}" oninput="npc_field('initBonus',+this.value)"></div>`}
         </div>
         ${_renderNpcCompanionPanel(npc, comp)}
       </div>
-      <div>
-        ${['Personality Traits|personality|How do they speak, act, carry themselves?','Goals & Motivations|goals|What do they want?','Secrets (DM only)|secrets|What are they hiding?','Relationships|relationships|Allies, enemies, family connections...','Notes|notes|Session appearances, dialogue, plot hooks...'].map(s => {
-          const [label, field, ph] = s.split('|');
-          return `<div class="sheet-panel" style="margin-bottom:0.8rem"><div class="panel-title">${label}</div><textarea class="sheet-textarea" rows="3" oninput="npc_field('${field}',this.value)" placeholder="${ph}">${esc(npc[field])}</textarea></div>`;
-        }).join('')}
-      </div>
-    </div>
-        <div class="sheet-panel npc-stat-block" style="margin-top:0.8rem">
-          <div class="panel-title">Stat Block</div>
+      <div class="cs-main">
+        <div class="npc-notes">${_NPC_NOTES.map(([label, field, ph]) =>
+          `<div class="sheet-panel"><div class="cs-section-label">${label}</div><textarea class="sheet-textarea" rows="4" aria-label="${label}" oninput="npc_field('${field}',this.value)" placeholder="${ph}">${esc(npc[field])}</textarea></div>`).join('')}</div>
+        <div class="sheet-panel npc-stat-block">
+          <div class="cs-section-label">Stat block</div>
           ${npc.statBlock ? `
             <div class="npc-sb-source">${esc(npc.statSource || 'Custom')}</div>
             <div class="npc-sb-body">${renderCombatantStatBlock(npc.statBlock, null, { quickBar: false })}</div>
@@ -1474,16 +1505,47 @@ function renderNpcSheet() {
               <button class="btn btn-sm" onclick="openNpcStatBlockPicker('${npc.id}')">Change</button>
               <button class="btn btn-sm btn-danger" onclick="removeNpcStatBlock('${npc.id}')">Remove</button>
             </div>`
-          : `<p class="text-dim" style="font-size:0.82rem;margin:0 0 0.6rem">Give ${esc(_npcName(npc))} a monster's stats (e.g. Bandit Captain, Mage, Noble) to fill in AC, HP and actions for combat.</p>
+          : `<p class="page-hint">Give ${esc(_npcName(npc))} a monster's stats (e.g. Bandit Captain, Mage, Noble) to fill in AC, HP and actions for combat.</p>
             <button class="btn btn-sm" onclick="openNpcStatBlockPicker('${npc.id}')">Choose stat block</button>`}
-        </div>`;
+        </div>
+      </div>
+    </div></div>
+  </div>`;
 }
+// Redraws only the ring, so typing a number keeps its place
+function _npcRing(npc) {
+  const comp = _companionForNpc(npc), hp = comp ? comp.hp : npc.hp ?? 10, slot = document.querySelector('.npc-page .ring-slot'); if (!slot) return;
+  slot.innerHTML = Look.ring(hp, npc.maxHP ?? 10); slot.parentElement.classList.toggle('is-down', hp <= 0);
+}
+function npcStepHP(d) {
+  const npc = db.npcs[currentNpcId]; if (!npc) return;
+  const comp = _companionForNpc(npc), now = Math.max(0, Math.min(npc.maxHP ?? 10, (comp ? comp.hp : npc.hp ?? 10) + d)), box = document.querySelector('.npc-page [data-field="hp"]');
+  npc_field('hp', now); if (box) box.value = now;
+}
+// An NPC's picture. While they are someone's companion it lives on the companion card, which both pages show.
+function setNpcPortrait(npcId, dataUrl) {
+  const npc = db.npcs[npcId], comp = _companionForNpc(npc); if (!npc) return;
+  if (comp) { setCompanionPortrait(comp.id, dataUrl); return; }
+  Object.assign(npc, { portrait: dataUrl, portraitZoom: 100, portraitX: 50, portraitY: 50 }); delete npc.portraitTilt;
+  saveData(db); renderApp();
+}
+function removeNpcPortrait(npcId) {
+  const npc = db.npcs[npcId], comp = _companionForNpc(npc); if (!npc) return;
+  if (comp) { removeCompanionPortrait(comp.id); return; }
+  ['portrait', 'portraitZoom', 'portraitX', 'portraitY', 'portraitTilt'].forEach(k => delete npc[k]);
+  saveData(db); renderApp();
+}
+function _npcPortraitTarget(npcId) { const comp = _companionForNpc(db.npcs[npcId]); return comp ? { companionId: comp.id } : { npcId }; }
+function uploadNpcPortrait(event, npcId) { _portraitTarget = _npcPortraitTarget(npcId); uploadPortrait(event); }
+function adjustNpcPortrait(npcId) { _portraitTarget = _npcPortraitTarget(npcId); openPortraitFramer(null); }
 function npc_field(field, value) {
   const npc = db.npcs[currentNpcId]; if (!npc) return;
   const comp = _companionForNpc(npc);
-  if (comp && (field === 'hp' || field === 'tempHP')) { comp[field] = value; _queueSave(); return; }
+  if (comp && (field === 'hp' || field === 'tempHP')) { comp[field] = value; _queueSave(); _npcRing(npc); return; }
   npc[field] = value;
   _syncCompanionFromNpc(npc);
+  if (field === 'hp' || field === 'maxHP') _npcRing(npc);
+  if (field === 'disposition') renderApp();   // the label at the top
   _queueSave();
 }
 // ── Companions (GM side) ─────────────────────────────────────────────────────
@@ -1524,7 +1586,7 @@ function endCompanionship(npcId) {
   const npc = db.npcs[npcId], comp = _companionForNpc(npc);
   if (!comp) return;
   npc.hp = comp.hp; npc.tempHP = comp.tempHP || 0;
-  if (comp.portrait) { npc.portrait = comp.portrait; npc.portraitZoom = comp.portraitZoom; npc.portraitX = comp.portraitX; npc.portraitY = comp.portraitY; }
+  if (comp.portrait) { npc.portrait = comp.portrait; npc.portraitZoom = comp.portraitZoom; npc.portraitX = comp.portraitX; npc.portraitY = comp.portraitY; if (comp.portraitTilt) npc.portraitTilt = comp.portraitTilt; else delete npc.portraitTilt; }
   const owner = db.characters[comp.ownerCharId];
   if (owner) owner.companionIds = (owner.companionIds || []).filter(x => x !== comp.id);
   db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.companionId === comp.id) delete cb.companionId; }));
@@ -1569,7 +1631,7 @@ function _companionWrite(comp, patch) {
   // Own companions live on the character record; only play state, art and the name are stored
   if (comp._own) {
     const f = _findOwnCompanion(comp.id); if (!f) return;
-    const allowed = ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY', 'name', 'hitDiceUsed'];
+    const allowed = ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY', 'portraitTilt', 'name', 'hitDiceUsed'];
     for (const [k, v] of Object.entries(patch)) if (allowed.includes(k)) f.oc[k] = v;
     Object.assign(comp, patch);
     saveData(db);
@@ -1696,7 +1758,7 @@ function _ownCompanionView(ch, oc) {
   const t = _ownTemplate(oc), r = t && _ownResolve(ch, oc);
   const common = { id: oc.id, _own: { charId: ch.id }, ownerCharId: ch.id, name: oc.name || t?.name || 'Unknown creature',
     tempHP: oc.tempHP || 0, conditions: oc.conditions || [], uses: oc.uses || {}, portrait: oc.portrait, portraitZoom: oc.portraitZoom,
-    portraitX: oc.portraitX, portraitY: oc.portraitY, playerAccess: 'play', location: '', race: '', legendaryMax: 0 };
+    portraitX: oc.portraitX, portraitY: oc.portraitY, portraitTilt: oc.portraitTilt || 0, playerAccess: 'play', location: '', race: '', legendaryMax: 0 };
   if (!r) return { ...common, _missing: true, role: 'unknown creature', ac: 10, maxHP: 1, hp: 0, statBlock: null, statSource: '', initBonus: 0 };
   return { ...common, _tpl: t, _res: r, role: _ownCompanionLabel(t, oc), ac: r.ac ?? 10, maxHP: r.maxHP ?? 1,
     hp: Math.min(oc.hp, r.maxHP ?? oc.hp), statBlock: _statBlockFromMonster(r.monster).statBlock, statSource: t.name,
@@ -1799,7 +1861,7 @@ function renderOwnCompanionsPanel(ch) {
       ${_confirmDismissOwn === c.id
         ? `<span class="npc-companion-confirm">Dismiss ${esc(c.name)}? <button class="btn btn-sm btn-danger" onclick="_confirmDismissOwn=null;dismissOwnCompanion('${ch.id}','${c.id}');renderApp()">Dismiss</button><button class="btn btn-sm" onclick="_confirmDismissOwn=null;renderApp()">Keep</button></span>`
         : `<button class="btn btn-sm" onclick="askDismissOwnCompanion('${ch.id}','${c.id}')">Dismiss</button>`}
-    </div>`).join('') || '<p class="text-dim" style="font-size:0.82rem;margin:0">No companions.</p>'}
+    </div>`).join('') || '<p class="text-dim" style="font-size:0.9rem;margin:0">No companions.</p>'}
     <button class="btn btn-sm" style="margin-top:0.5rem" onclick="openAddOwnCompanionModal('${ch.id}')">+ Add companion</button>
   </div>`;
 }
@@ -2133,8 +2195,7 @@ function renderCompanionSheet(comp) {
   const can = _companionEditable(comp);
   const id = comp.id, sb = comp.statBlock;
   const bonus = comp.initBonus || 0;
-  const speed = sb ? (typeof sb.speed === 'string' ? sb.speed : Object.entries(sb.speed || {}).map(([k, v]) => `${k} ${v}`).join(', ')) : '';
-  const sub = [comp.role, comp.race, comp.location].filter(Boolean).map(esc).join(' &bull; ');
+  const sub = [comp._own ? '' : comp.role, comp.race, comp.location].filter(Boolean).map(esc).join(' &bull; ');
   const down = comp.hp <= 0;
   const hpEdit = can.has('hp');
   const defs = parseUses(sb);
@@ -2152,7 +2213,7 @@ function renderCompanionSheet(comp) {
     }).join('')}</div></div>` : '';
   const conds = comp.conditions || [];
   const condHtml = `<div class="sheet-panel"><div class="cs-section-label">Conditions</div>
-    <div class="condition-row">${conds.map(c => `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(condName(c)))}')">${getConditionEmoji(c)} ${esc(condName(c))}${hpEdit ? ` <button class="companion-cond-remove" onclick="event.stopPropagation();companionToggleCondition('${id}','${esc(jsStr(condName(c)))}')" title="Remove">×</button>` : ''}</span>`).join('') || '<span class="text-dim" style="font-size:0.8rem">None</span>'}
+    <div class="condition-row">${conds.map(c => `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(condName(c)))}')">${getConditionEmoji(c)} ${esc(condName(c))}${hpEdit ? ` <button class="companion-cond-remove" onclick="event.stopPropagation();companionToggleCondition('${id}','${esc(jsStr(condName(c)))}')" title="Remove">×</button>` : ''}</span>`).join('') || '<span class="text-dim" style="font-size:0.9rem">None</span>'}
       ${hpEdit ? `<select class="companion-cond-add" onchange="if(this.value){companionToggleCondition('${id}',this.value)}"><option value="">+ Condition</option>${CONDITIONS.filter(c => !conds.some(x => condName(x) === c)).map(c => `<option>${c}</option>`).join('')}</select>` : ''}
     </div></div>`;
   const field = (label, key, type = 'text') => can.has(key) && IS_PLAYER_VIEW
@@ -2163,65 +2224,68 @@ function renderCompanionSheet(comp) {
   const artEdit = can.has('portrait') ? `<div class="flex gap-1" style="flex-wrap:wrap;margin-top:0.4rem">
       <label class="btn btn-sm">${comp.portrait ? 'Change art' : 'Upload art'}<input type="file" accept="image/*" style="display:none" onchange="uploadCompanionPortrait(event,'${id}')"></label>
       ${comp.portrait ? `<button class="btn btn-sm" onclick="adjustCompanionPortrait('${id}')">Adjust</button><button class="btn btn-sm" onclick="removeCompanionPortrait('${id}')">Remove</button>` : ''}</div>` : '';
-  return `<div class="companion-sheet">
-    <div class="sheet-panel companion-head">
-      ${_companionArtHtml(comp, 96)}
-      <div class="companion-head-text">
+  return `<div class="companion-sheet"><div class="cs-sheet">
+    <section class="cs-top">
+      ${_pagePortraitHtml({ pic: _creaturePic(comp, `${comp.name} ${comp.statSource || ''}`, sb), has: !!comp.portrait, hp: comp.hp, max: comp.maxHP, upload: can.has('portrait') ? `uploadCompanionPortrait(event,'${id}')` : '',
+        steps: hpEdit ? [`companionDamage('${id}',1)`, `companionHeal('${id}',1)`] : null, plate: `<span>${esc(comp.hp)} / ${esc(comp.maxHP)}</span>` })}
+      <div class="cs-top-main">
         <h2 class="companion-name">${esc(comp.name)}${down ? ' <span class="defeated-tag">Down</span>' : ''}</h2>
-        ${sub ? `<div class="card-sub">${sub}</div>` : ''}
+        ${sub ? `<div class="npc-sub">${sub}</div>` : ''}
         <div class="companion-owner">${comp._own ? `${esc(comp.role)} &middot; ${esc(_companionOwnerName(comp))}'s` : `Companion of ${esc(_companionOwnerName(comp))}`}${comp.statSource ? ` &middot; ${esc(comp.statSource)} stats` : ''}</div>
         ${artEdit}
+        ${IS_PLAYER_VIEW && comp.playerAccess === 'view' ? `<p class="companion-note">Your GM is tracking this companion — you can view it and roll its attacks.</p>` : ''}
+        <div class="emblems">
+          ${_emblemHtml('shield', 'Armor', `<span class="emblem-num">${esc(comp.ac)}</span>`)}
+          ${_emblemHtml('bolt', 'Initiative', `<span class="emblem-num">${bonus >= 0 ? '+' : ''}${esc(bonus)}</span>`)}
+          ${_speedEmblem(sb)}
+        </div>
+        ${comp.tempHP ? `<p class="temp-hp-display">+${esc(comp.tempHP)} temporary hit points</p>` : ''}
+        ${hpEdit ? `<div class="companion-hp-controls">
+          <input type="number" min="0" id="cdmg-${id}" placeholder="0" aria-label="Damage" onkeydown="if(event.key==='Enter')companionDamage('${id}',this.value)"><button class="btn btn-danger hp-dmg-btn" onclick="companionDamage('${id}',document.getElementById('cdmg-${id}').value)">Damage</button>
+          <input type="number" min="0" id="cheal-${id}" placeholder="0" aria-label="Healing" onkeydown="if(event.key==='Enter')companionHeal('${id}',this.value)"><button class="btn cbt-heal" onclick="companionHeal('${id}',document.getElementById('cheal-${id}').value)">Heal</button>
+          <label class="companion-temp">Temporary<input type="number" min="0" id="ctemp-${id}" placeholder="0" value="${comp.tempHP || ''}" onchange="companionSetTemp('${id}',this.value)"></label>
+        </div>
+        <div class="companion-rests"><button class="btn btn-sm" onclick="companionRest('${id}','short')">Short Rest</button><button class="btn btn-sm" onclick="companionRest('${id}','long')">Long Rest</button></div>` : ''}
       </div>
-    </div>
-    ${IS_PLAYER_VIEW && comp.playerAccess === 'view' ? `<p class="companion-note">Your GM is tracking this companion — you can view it and roll its attacks.</p>` : ''}
-    <div class="sheet-panel companion-vitals">
-      <div class="companion-stat"><span class="stat-label">AC</span><span class="companion-stat-val">${esc(comp.ac)}</span></div>
-      <div class="companion-stat"><span class="stat-label">Initiative</span><span class="companion-stat-val">${bonus >= 0 ? '+' : ''}${bonus}</span></div>
-      ${speed ? `<div class="companion-stat"><span class="stat-label">Speed</span><span class="companion-stat-val companion-speed">${esc(speed)}</span></div>` : ''}
-      <div class="companion-stat companion-hp"><span class="stat-label">HP</span><span class="companion-stat-val">${esc(comp.hp)} / ${esc(comp.maxHP)}${comp.tempHP ? ` <span class="temp-hp-display">+${esc(comp.tempHP)} temp</span>` : ''}</span></div>
-      ${hpEdit ? `<div class="companion-hp-controls">
-        <input type="number" min="0" id="cdmg-${id}" placeholder="0" onkeydown="if(event.key==='Enter')companionDamage('${id}',this.value)"><button class="btn btn-sm btn-danger hp-dmg-btn" onclick="companionDamage('${id}',document.getElementById('cdmg-${id}').value)">Damage</button>
-        <input type="number" min="0" id="cheal-${id}" placeholder="0" onkeydown="if(event.key==='Enter')companionHeal('${id}',this.value)"><button class="btn btn-sm" onclick="companionHeal('${id}',document.getElementById('cheal-${id}').value)">Heal</button>
-        <input type="number" min="0" id="ctemp-${id}" placeholder="Temp" value="${comp.tempHP || ''}" onchange="companionSetTemp('${id}',this.value)">
-      </div>
-      <div class="companion-rests"><button class="btn btn-sm" onclick="companionRest('${id}','short')">Short Rest</button><button class="btn btn-sm" onclick="companionRest('${id}','long')">Long Rest</button></div>` : ''}
-    </div>
+    </section>
+    <div class="cs-low"><div class="cs-body is-single">
     ${comp._own ? renderOwnSheetExtras(comp) : ''}
     ${condHtml}
     ${usesHtml}
     ${fullEdit}
     <div class="sheet-panel"><div class="cs-section-label">Stat Block</div>
-      ${sb ? `<div class="npc-sb-body">${renderCombatantStatBlock(sb, null, { quickBar: true, source: 'c:' + id })}</div>` : `<p class="text-dim" style="font-size:0.82rem;margin:0">No stat block yet.</p>`}
+      ${sb ? `<div class="npc-sb-body">${renderCombatantStatBlock(sb, null, { quickBar: true, source: 'c:' + id })}</div>` : `<p class="page-hint">No stat block yet.</p>`}
     </div>
-  </div>`;
+    </div></div>
+  </div></div>`;
 }
 function setCompanionPortrait(companionId, dataUrl, zoom = 100, x = 50, y = 50) {
   const comp = _companionById(companionId); if (!comp) return;
-  _companionWrite(comp, { portrait: dataUrl, portraitZoom: zoom, portraitX: x, portraitY: y });
+  _companionWrite(comp, { portrait: dataUrl, portraitZoom: zoom, portraitX: x, portraitY: y, ..._tiltPatch(comp, 0) });
   renderApp();
 }
 function removeCompanionPortrait(companionId) {
   const comp = _companionById(companionId); if (!comp) return;
-  _companionWrite(comp, { portrait: null, portraitZoom: 100, portraitX: 50, portraitY: 50 });
+  _companionWrite(comp, { portrait: null, portraitZoom: 100, portraitX: 50, portraitY: 50, ..._tiltPatch(comp, 0) });
   renderApp();
 }
-// Art uploads and framing reuse the character portrait tools, aimed at a companion
-let _portraitTarget = null;   // { companionId } while editing a companion's art
+// Tilt is only written when it changes, so other picture changes never depend on it
+function _tiltPatch(comp, tilt) { return (comp.portraitTilt || 0) === tilt ? {} : { portraitTilt: tilt }; }
+// Art uploads and framing reuse the character portrait tools, aimed at a companion or an NPC
+let _portraitTarget = null;   // { companionId } or { npcId } while editing their picture
 function uploadCompanionPortrait(event, companionId) { _portraitTarget = { companionId }; uploadPortrait(event); }
 function adjustCompanionPortrait(companionId) { _portraitTarget = { companionId }; openPortraitFramer(null); }
 function _companionArtHtml(comp, size = 72) {
-  if (!comp?.portrait) return `<div class="companion-art companion-art-empty" style="width:${size}px;height:${size}px">✦</div>`;
-  const z = comp.portraitZoom || 100, x = comp.portraitX ?? 50, y = comp.portraitY ?? 50;
-  return `<div class="companion-art" style="width:${size}px;height:${size}px"><img src="${esc(comp.portrait)}" alt="${esc(comp.name)}" style="object-position:${x}% ${y}%;transform:scale(${z / 100});transform-origin:${x}% ${y}%"></div>`;
+  return `<div class="companion-art" style="width:${size}px;height:${size}px">${_creaturePic(comp, comp?.name, comp?.statBlock)}</div>`;
 }
 function _renderNpcCompanionPanel(npc, comp) {
   const chars = (getCampaign()?.characters || []).map(id => db.characters[id]).filter(Boolean);
   if (!comp) {
     if (!chars.length) return `<div class="sheet-panel npc-companion-panel" style="margin-top:0.8rem"><div class="panel-title">Companion</div>
-      <p class="text-dim" style="font-size:0.82rem;margin:0">Add a character to this campaign to give them ${esc(_npcName(npc))} as a companion.</p></div>`;
+      <p class="text-dim" style="font-size:0.9rem;margin:0">Add a character to this campaign to give them ${esc(_npcName(npc))} as a companion.</p></div>`;
     return `<div class="sheet-panel npc-companion-panel" style="margin-top:0.8rem">
       <div class="panel-title">Companion</div>
-      ${npc.statBlock ? '' : `<p class="text-dim" style="font-size:0.8rem;margin:0 0 0.5rem">Tip: choose a stat block first, so the player sees ${esc(_npcName(npc))}'s actions — without one they only see AC and HP.</p>`}
+      ${npc.statBlock ? '' : `<p class="text-dim" style="font-size:0.9rem;margin:0 0 0.5rem">Tip: choose a stat block first, so the player sees ${esc(_npcName(npc))}'s actions — without one they only see AC and HP.</p>`}
       <div class="form-group"><label>Make companion of</label>
         <select id="npc-companion-owner">${chars.map(c => `<option value="${c.id}">${esc(c.name || 'Unnamed')}</option>`).join('')}</select>
       </div>
@@ -3596,10 +3660,10 @@ async function openMonsterSearchModal(pickForNpcId = null, pickForCompanionId = 
       <input type="text" id="monster-query" placeholder="Search monsters..." style="flex:1" oninput="searchMonsters()">
     </div>
     <div class="flex gap-1" style="margin-bottom:0.8rem">
-      <select id="monster-book-filter" onchange="monsterBookFilter=this.value;searchMonsters()" style="flex:1;font-size:0.8rem">
+      <select id="monster-book-filter" onchange="monsterBookFilter=this.value;searchMonsters()" style="flex:1;font-size:0.9rem">
         <option value="all">All Books</option>
       </select>
-      <select id="monster-cr-filter" onchange="searchMonsters()" style="width:80px;font-size:0.8rem">
+      <select id="monster-cr-filter" onchange="searchMonsters()" style="width:80px;font-size:0.9rem">
         <option value="all">All CR</option>
         <option value="0">CR 0</option><option value="0.125">CR 1/8</option><option value="0.25">CR 1/4</option><option value="0.5">CR 1/2</option>
         ${Array.from({length:30},(_,i)=>i+1).map(n=>`<option value="${n}">CR ${n}</option>`).join('')}
@@ -3653,7 +3717,7 @@ function searchMonsters(resetCount) {
   if (!filtered.length) { el.innerHTML = `<p class="text-dim">No monsters found.</p>`; return; }
   const showing = filtered.slice(0, monsterShowCount);
   const remaining = filtered.length - showing.length;
-  el.innerHTML = `<div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.5rem">${filtered.length} results${remaining > 0 ? ` (showing ${showing.length})` : ''}</div>`
+  el.innerHTML = `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${filtered.length} results${remaining > 0 ? ` (showing ${showing.length})` : ''}</div>`
     + showing.map(m => {
       const color = MONSTER_BOOK_COLORS[m.book] || '#888';
       const fullName = m.source_label || MONSTER_BOOK_NAMES[m.book] || m.book;
@@ -3663,7 +3727,7 @@ function searchMonsters(resetCount) {
         <span class="monster-row-meta">
           <span class="monster-cr-badge">CR ${m.cr === '?' ? '—' : m.cr}</span>
           <span class="monster-book-badge" style="background:${color}">${esc(fullName)}</span>
-          <span class="text-dim" style="font-size:0.78rem">&#9656;</span>
+          <span class="text-dim" style="font-size:0.9rem">&#9656;</span>
         </span>
       </div>`;
     }).join('')
@@ -4239,12 +4303,12 @@ function openPortraitCropModal(imageSrc) {
       style="cursor:grab;border-radius:8px;border:2px solid var(--purple);display:block;margin:0 auto;touch-action:none">
     </canvas>
     <div style="display:flex;align-items:center;gap:0.6rem;margin:0.7rem auto 0;max-width:280px">
-      <span style="color:var(--muted);font-size:0.8rem;white-space:nowrap">Zoom</span>
+      <span style="color:var(--muted);font-size:0.9rem;white-space:nowrap">Zoom</span>
       <input type="range" id="pc-zoom" min="50" max="200" value="100" step="1"
         style="accent-color:var(--purple);flex:1" oninput="_pcZoom(+this.value)">
-      <span id="pc-zoom-val" style="color:var(--muted);font-size:0.8rem;width:38px;text-align:right">100%</span>
+      <span id="pc-zoom-val" style="color:var(--muted);font-size:0.9rem;width:38px;text-align:right">100%</span>
     </div>
-    <p style="color:var(--muted);font-size:0.75rem;margin:0.3rem 0 0.8rem">Drag image to reposition &bull; Zoom to fit</p>
+    <p style="color:var(--muted);font-size:0.9rem;margin:0.3rem 0 0.8rem">Drag image to reposition &bull; Zoom to fit</p>
     <div class="form-actions" style="justify-content:center">
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" onclick="_pcApply()">Apply Crop</button>
@@ -4311,6 +4375,7 @@ function openPortraitCropModal(imageSrc) {
     closeModal();
     // Companion art is stored on the companion card itself
     if (_portraitTarget?.companionId) { const id = _portraitTarget.companionId; _portraitTarget = null; setCompanionPortrait(id, dataUrl); return; }
+    if (_portraitTarget?.npcId) { const id = _portraitTarget.npcId; _portraitTarget = null; setNpcPortrait(id, dataUrl); return; }
     // Upload to Firebase Storage (async), fall back to base64
     _savePortraitWithUpload(currentCharId, dataUrl);
   };
@@ -4364,11 +4429,11 @@ function openPortraitCropModal(imageSrc) {
 }
 
 function openPortraitFramer(newDataUrl) {
-  const ch = _portraitTarget?.companionId ? _companionById(_portraitTarget.companionId) : db.characters[currentCharId]; if (!ch) return;
+  const target = _portraitTarget, ch = target?.companionId ? _companionById(target.companionId) : target?.npcId ? db.npcs[target.npcId] : db.characters[currentCharId]; if (!ch) return;
   const src = newDataUrl || ch.portrait;
   if (!src) return;
   const pose = _portraitPose(newDataUrl ? {} : ch);
-  const forCompanion = !!_portraitTarget?.companionId; // their tilt arrives with the companion screens
+  const remove = target?.companionId ? `removeCompanionPortrait('${esc(jsStr(target.companionId))}')` : target?.npcId ? `removeNpcPortrait('${esc(jsStr(target.npcId))}')` : '';
   // Store pending src on window so sliders can read it
   window._pfSrc = src;
   const slider = (id, label, min, max, value, unit) => `<label class="pf-slider-row"><span class="pf-label">${label}</span>
@@ -4380,12 +4445,12 @@ function openPortraitFramer(newDataUrl) {
       <div class="portrait-frame pf-frame" id="pf-frame">${portraitImgHtml(src, pose, 'pf-img')}</div>
       <div class="pf-sliders">
         ${slider('pf-zoom', 'Zoom', 100, 300, Math.round(pose.zoom), '%')}
-        ${forCompanion ? '' : slider('pf-tilt', 'Tilt', -180, 180, pose.tilt, '°')}
+        ${slider('pf-tilt', 'Tilt', -180, 180, pose.tilt, '°')}
         ${slider('pf-x', 'Across', 0, 100, Math.round(pose.x), '%')}
         ${slider('pf-y', 'Up and down', 0, 100, Math.round(pose.y), '%')}
       </div>
       <div class="form-actions">
-        ${!forCompanion && ch.portrait && !newDataUrl ? '<button class="btn btn-danger" onclick="closeModal();removePortrait()">Remove picture</button>' : ''}
+        ${ch.portrait && !newDataUrl ? remove ? `<button class="btn btn-danger" onclick="closeModal();${remove}">Remove picture</button>` : '<button class="btn btn-danger" onclick="closeModal();removePortrait()">Remove picture</button>' : ''}
         <button class="btn" onclick="pfReset()">Start over</button>
         <button class="btn" onclick="closeModal()">Cancel</button>
         <button class="btn btn-primary" onclick="savePortrait()">Save picture</button>
@@ -4432,14 +4497,20 @@ function _pfBindDrag() {
 }
 
 function savePortrait() {
+  const tilt = _pfVal('pf-tilt', 0);
   if (_portraitTarget?.companionId) {
     const comp = _companionById(_portraitTarget.companionId); _portraitTarget = null;
     closeModal();
-    if (comp) _companionWrite(comp, { portraitZoom: _pfVal('pf-zoom', 100), portraitX: _pfVal('pf-x', 50), portraitY: _pfVal('pf-y', 50) });
+    if (comp) _companionWrite(comp, { portraitZoom: _pfVal('pf-zoom', 100), portraitX: _pfVal('pf-x', 50), portraitY: _pfVal('pf-y', 50), ..._tiltPatch(comp, tilt) });
     renderApp(); return;
   }
+  if (_portraitTarget?.npcId) {
+    const npc = db.npcs[_portraitTarget.npcId]; _portraitTarget = null;
+    if (npc) { Object.assign(npc, { portraitZoom: _pfVal('pf-zoom', 100), portraitX: _pfVal('pf-x', 50), portraitY: _pfVal('pf-y', 50) }); if (tilt) npc.portraitTilt = tilt; else delete npc.portraitTilt; saveData(db); }
+    closeModal(); renderApp(); return;
+  }
   const ch = db.characters[currentCharId]; if (!ch) return;
-  const newSrc = window._pfSrc, tilt = _pfVal('pf-tilt', 0);
+  const newSrc = window._pfSrc;
   ch.portraitZoom = _pfVal('pf-zoom', 100);
   ch.portraitX   = _pfVal('pf-x', 50);
   ch.portraitY   = _pfVal('pf-y', 50);
@@ -4554,7 +4625,7 @@ function renderSavingThrows(ch, pb) {
           : (grantedBy.length === 1 ? `<span class="class-save-badge" style="background:${CLASS_BADGE_COLORS[grantedBy[0]]||'#9b6dff'}">${CLASS_ICONS[grantedBy[0]]||''}</span>` : '');
         return `<li>
           <span class="prof-dot ${prof?'proficient':''}" onclick="toggleSaveProf('${a}')" title="Toggle proficiency"></span>
-          <span style="font-size:0.8rem">${ABILITY_NAMES[a]}</span>
+          <span style="font-size:0.9rem">${ABILITY_NAMES[a]}</span>
           ${badges}
           <span class="skill-mod">${total>=0?'+':''}${total}</span>
         </li>`;
@@ -4583,9 +4654,9 @@ function renderSkillList(ch, pb) {
           : '';
         return `<li>
           <span class="prof-dot ${dotClass}" onclick="toggleSkillProf('${s.name}')" title="${exp?'Expert':prof?'Proficient':'Not proficient'} — click to cycle"></span>
-          <span style="font-size:0.8rem">${s.name}</span>
+          <span style="font-size:0.9rem">${s.name}</span>
           ${badge}
-          <span class="text-dim" style="font-size:0.7rem">(${ABILITY_SHORT[s.ability]})</span>
+          <span class="text-dim" style="font-size:0.9rem">(${ABILITY_SHORT[s.ability]})</span>
           <span class="skill-mod">${total>=0?'+':''}${total}</span>
         </li>`;
       }).join('')}
@@ -4661,7 +4732,7 @@ function openACCalcModal() {
     </div>
     <div id="ac-calc-preview" style="background:var(--surface2);border-radius:8px;padding:0.75rem 1rem;margin-bottom:1rem;text-align:center">
       <div id="ac-calc-val" style="font-size:2rem;font-weight:bold;color:var(--gold)">—</div>
-      <div id="ac-calc-formula" style="font-size:0.8rem;color:var(--muted);margin-top:0.2rem">Select armor above</div>
+      <div id="ac-calc-formula" style="font-size:0.9rem;color:var(--muted);margin-top:0.2rem">Select armor above</div>
     </div>
     <div class="form-actions" style="justify-content:flex-end">
       <button class="btn" onclick="closeModal()">Cancel</button>
@@ -4790,7 +4861,7 @@ function renderAttacksSection(ch) {
       <tbody>
         ${rows.length === 0 ? `<tr><td colspan="5" style="text-align:center;color:var(--text-dim);font-style:italic;padding:0.8rem">No attacks added yet.</td></tr>` : ''}
         ${rows.map((atk,i)=>`<tr>
-          <td><input class="attack-input" value="${esc(atk.name)}" placeholder="Longsword" oninput="updateAttack(${i},'name',this.value)">${_attackTagHtml(atk, i)}${live[i] && live[i].save ? ` <span class="atk-save">${live[i].save} save</span>` : ''}${atk.mastery ? `<div title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[atk.mastery]) || '')}" style="font-size:0.58rem;color:#f59e0b;margin-top:1px;cursor:help">✦ ${esc(atk.mastery)}</div>` : ''}</td>
+          <td><input class="attack-input" value="${esc(atk.name)}" placeholder="Longsword" oninput="updateAttack(${i},'name',this.value)">${_attackTagHtml(atk, i)}${live[i] && live[i].save ? ` <span class="atk-save">${live[i].save} save</span>` : ''}${atk.mastery ? `<div title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[atk.mastery]) || '')}" style="font-size:0.9rem;color:#f59e0b;margin-top:1px;cursor:help">✦ ${esc(atk.mastery)}</div>` : ''}</td>
           <td><select class="attack-type-select" onchange="autoCalcAttackBonus(${i},this.value)">
             <option value="" ${!atk.weaponType?'selected':''}>—</option>
             <option value="melee-str" ${atk.weaponType==='melee-str'?'selected':''}>Melee (STR)</option>
@@ -4823,15 +4894,15 @@ function renderEquipmentCurrency(ch) {
   const eqRows = (ch.equipment||[]).map((item, i) => {
     if (item && typeof item === 'object' && item._magic) {
       const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
-      const attuneTxt = item.attunement ? ` <span style="font-size:0.65rem;color:#f59e0b">⟡</span>` : '';
-      const descBtn = item.desc ? `<button id="eqbt-${i}" class="btn btn-icon" onclick="toggleEquipDesc(${i})" style="font-size:0.7rem;padding:0 0.25rem">▾</button>` : '';
+      const attuneTxt = item.attunement ? ` <span style="font-size:0.9rem;color:#f59e0b">⟡</span>` : '';
+      const descBtn = item.desc ? `<button id="eqbt-${i}" class="btn btn-icon" onclick="toggleEquipDesc(${i})" style="font-size:0.9rem;padding:0 0.25rem">▾</button>` : '';
       return `<li class="eq-item eq-item-magic">
         <span class="eq-magic-dot" style="background:${color}" title="${esc(MAGIC_RARITY_LABELS[item.rarity]||item.rarity)}"></span>
         <span class="eq-name">${esc(item.name)}${attuneTxt}</span>
         ${eqWeight(item)}
         ${descBtn}
         <button class="btn btn-icon btn-danger" onclick="removeEquipment(${i})">&times;</button>
-        ${item.desc ? `<div id="eqdesc-${i}" style="display:none;width:100%;font-size:0.75rem;color:var(--text-dim);padding:0.25rem 0 0.1rem;border-top:1px solid var(--border);margin-top:0.2rem">${esc(item.desc)}</div>` : ''}
+        ${item.desc ? `<div id="eqdesc-${i}" style="display:none;width:100%;font-size:0.9rem;color:var(--text-dim);padding:0.25rem 0 0.1rem;border-top:1px solid var(--border);margin-top:0.2rem">${esc(item.desc)}</div>` : ''}
       </li>`;
     }
     const label = typeof item === 'object' ? (item.name || '?') : item;
@@ -4856,7 +4927,7 @@ function renderAttunementCoins(ch) {
           if (item) {
             return `<div class="attune-slot attune-filled">
               <span class="attune-name">${esc(item)}</span>
-              <button class="btn btn-icon btn-danger" onclick="unattuneItem(${i})" style="font-size:0.7rem;padding:0 0.2rem">&times;</button>
+              <button class="btn btn-icon btn-danger" onclick="unattuneItem(${i})" style="font-size:0.9rem;padding:0 0.2rem">&times;</button>
             </div>`;
           }
           // Find magic items with attunement requirement not already attuned
@@ -4868,7 +4939,7 @@ function renderAttunementCoins(ch) {
           }
           const opts = attunable.map(e => `<option value="${esc(e.name)}">${esc(e.name)}</option>`).join('');
           return `<div class="attune-slot attune-empty">
-            <select class="lang-add-select" style="font-size:0.72rem;width:100%" onchange="attuneItem(this.value,${i});this.value=''">
+            <select class="lang-add-select" style="font-size:0.9rem;width:100%" onchange="attuneItem(this.value,${i});this.value=''">
               <option value="">+ Attune item…</option>${opts}
             </select>
           </div>`;
@@ -5193,7 +5264,7 @@ function renderFilterBar() {
 function renderSpellResultsHtml(ch) {
   if (!allSpellsDb) {
     return `<div class="spell-loading" style="padding:1rem;text-align:center">
-      <span id="spell-status" style="font-size:0.75rem;color:var(--text-dim)">✾ Loading spells…</span>
+      <span id="spell-status" style="font-size:0.9rem;color:var(--text-dim)">✾ Loading spells…</span>
     </div>`;
   }
   const known    = new Set((ch.spells.known    ||[]).map(s=>typeof s==='object'?s.name:s));
@@ -5201,14 +5272,14 @@ function renderSpellResultsHtml(ch) {
   const filtered = getFilteredAllSpells(ch);
   const show = filtered.slice(0, spellShowCount);
   const remaining = Math.max(0, filtered.length - spellShowCount);
-  return `<div style="display:flex;align-items:center;justify-content:space-between;margin:0.3rem 0 0.4rem;font-size:0.7rem;color:var(--text-dim)">
+  return `<div style="display:flex;align-items:center;justify-content:space-between;margin:0.3rem 0 0.4rem;font-size:0.9rem;color:var(--text-dim)">
       <span>${filtered.length} spells${filtered.length > spellShowCount ? ` (showing ${spellShowCount})` : ''}</span>
       <div class="flex gap-1">
         <button class="btn btn-sm" onclick="openCustomSpellModal()">+ Custom Spell</button>
         <button class="btn btn-sm" onclick="fetchAllSpells()" title="Reload spells from local file">↻</button>
       </div>
     </div>
-    <span id="spell-status" style="font-size:0.72rem"></span>
+    <span id="spell-status" style="font-size:0.9rem"></span>
     <div class="spell-api-list">
       ${show.length === 0 ? `<p class="spell-empty">No spells match filters.</p>` :
         show.map(sp => {
@@ -5221,9 +5292,9 @@ function renderSpellResultsHtml(ch) {
           const safeData = encodeURIComponent(JSON.stringify({name:sp.name,level_int:sp.level_int||0,school:sp.school||'',casting_time:sp.casting_time||'',range:sp.range||'',components:sp.components||'',concentration:sp.concentration||'no',ritual:sp.ritual||'no',dnd_class:sp.dnd_class||'',_custom:sp._custom||false}));
           return `<div class="spell-browser-row">
             <div class="spell-browser-left">
-              ${sp._custom?`<span style="font-size:0.6rem;color:var(--gold);border:1px solid rgba(var(--accent-rgb),0.4);border-radius:3px;padding:0 3px;flex-shrink:0">✏</span>`:''}
-              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name" style="font-size:0.82rem">${esc(sp.name)}</span>
-              <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.58rem">${esc(lvlLabel)}${lvlLabel&&school?' · ':''}${esc(school)}</span>
+              ${sp._custom?`<span style="font-size:0.9rem;color:var(--gold);border:1px solid rgba(var(--accent-rgb),0.4);border-radius:3px;padding:0 3px;flex-shrink:0">✏</span>`:''}
+              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name" style="font-size:0.9rem">${esc(sp.name)}</span>
+              <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.9rem">${esc(lvlLabel)}${lvlLabel&&school?' · ':''}${esc(school)}</span>
               ${srcInfo.abbr !== '?' ? `<span class="spell-source-badge" style="background:${srcInfo.color}">${srcInfo.abbr}</span>` : ''}
               ${sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
               ${sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
@@ -5308,16 +5379,16 @@ function renderKnownView(ch) {
               ${isObj&&sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
               ${isObj&&sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
               ${isObj?_costTag(sp):''}
-              ${isObj&&sp._fromFeat?`<span style="font-size:0.58rem;color:#9b6dff;border:1px solid rgba(155,109,255,0.35);border-radius:3px;padding:0 3px;flex-shrink:0" title="${esc(sp._fromFeat)}">${_featBadgeAbbr(sp._fromFeat)}</span>`:''}
+              ${isObj&&sp._fromFeat?`<span style="font-size:0.9rem;color:#9b6dff;border:1px solid rgba(155,109,255,0.35);border-radius:3px;padding:0 3px;flex-shrink:0" title="${esc(sp._fromFeat)}">${_featBadgeAbbr(sp._fromFeat)}</span>`:''}
             </div>
             <div class="spell-card-right">
               ${isObj && (sp.level_int === 0 || castsFromKnown || inPrep || sp._fromFeat) ? castBtn(sp) : ''}
               ${isObj && sp.level_int === 0
                 ? ''
                 : isObj && sp._miFreeCast
-                ? `<span style="font-size:0.7rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Always available — cast free 1/LR or use a spell slot">✓ MI Spell</span>`
+                ? `<span style="font-size:0.9rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Always available — cast free 1/LR or use a spell slot">✓ MI Spell</span>`
                 : isObj && sp._sfFreeCast
-                ? `<span style="font-size:0.7rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Free cast 1/Long Rest — from ${esc(sp._fromFeat||'')}">✓ Feat Spell</span>`
+                ? `<span style="font-size:0.9rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Free cast 1/Long Rest — from ${esc(sp._fromFeat||'')}">✓ Feat Spell</span>`
                 : `<button class="btn btn-sm${inPrep?' btn-primary':''}" onclick="togglePrepareFromKnown(${i})" title="${inPrep?'Remove from Prepared':'Add to Prepared'}">${inPrep?'✓ Prep':'Prepare'}</button>`}
               <button class="btn btn-sm" onclick="toggleSpellCard('${id}',this)" title="Toggle description">▾</button>
               <button class="btn btn-icon btn-danger" onclick="removeSpellEntry('known',${i})">&times;</button>
@@ -5627,8 +5698,8 @@ function _renderSubclassSpellRow(charId, ch, spellName, prepareType) {
   return `<div class="subclass-spell-row" style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.3rem 0.5rem;border-bottom:1px dashed rgba(var(--accent-rgb),0.12)">
     <span style="font-size:0.88rem">${esc(spellName)}</span>
     ${have
-      ? `<span style="font-size:0.78rem;color:#4ade80;font-weight:bold">✓</span>`
-      : `<button class="btn btn-sm btn-primary" onclick="addSubclassSpellOne('${charId}', '${spellName.replace(/'/g, "\\'")}', '${prepareType}')" style="font-size:0.7rem;padding:0.1rem 0.5rem">+ Add</button>`}
+      ? `<span style="font-size:0.9rem;color:#4ade80;font-weight:bold">✓</span>`
+      : `<button class="btn btn-sm btn-primary" onclick="addSubclassSpellOne('${charId}', '${spellName.replace(/'/g, "\\'")}', '${prepareType}')" style="font-size:0.9rem;padding:0.1rem 0.5rem">+ Add</button>`}
   </div>`;
 }
 
@@ -5637,7 +5708,7 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
   const spellsByLevel = data.spells || data.levels || {};
   const isTerrain = _isTerrainSubclass(sub);
   const prepLabel = ({ always_prepared: 'Always prepared', expanded_list: 'Expanded spell list', always_known: 'Always known' })[prepareType] || prepareType;
-  const noteHtml = data.note ? `<div style="font-size:0.8rem;color:var(--text-dim);margin:0.4rem 0 0.6rem;font-style:italic">${esc(data.note)}</div>` : '';
+  const noteHtml = data.note ? `<div style="font-size:0.9rem;color:var(--text-dim);margin:0.4rem 0 0.6rem;font-style:italic">${esc(data.note)}</div>` : '';
 
   // Terrain variant: spellsByLevel = { "Arctic": { 3: [...], 5: [...] }, ... }
   if (isTerrain) {
@@ -5656,7 +5727,7 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
       const list = Array.isArray(spells) ? spells : [];
       const rows = list.map(sp => _renderSubclassSpellRow(charId, ch, sp, prepareType)).join('');
       return `<div style="margin-top:0.6rem">
-        <strong style="font-size:0.85rem;color:var(--gold-lt)">Level ${lvl}</strong>
+        <strong style="font-size:0.9rem;color:var(--gold-lt)">Level ${lvl}</strong>
         <div style="margin-top:0.2rem">${rows}</div>
       </div>`;
     }).join('');
@@ -5664,14 +5735,14 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
     return `<div class="subclass-spell-section" style="margin-bottom:1rem">
       <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
         <strong style="color:var(--gold);font-size:1rem">${esc(sub)}</strong>
-        <span style="font-size:0.7rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
+        <span style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
       </div>
       ${noteHtml}
       <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
-        <label style="font-size:0.78rem;color:var(--text-dim)">Land:</label>
-        <select onchange="pickSubclassTerrain(${JSON.stringify(sub)}, this.value, ${JSON.stringify(charId)})" style="font-size:0.85rem;padding:0.15rem 0.35rem">${opts}</select>
+        <label style="font-size:0.9rem;color:var(--text-dim)">Land:</label>
+        <select onchange="pickSubclassTerrain(${JSON.stringify(sub)}, this.value, ${JSON.stringify(charId)})" style="font-size:0.9rem;padding:0.15rem 0.35rem">${opts}</select>
       </div>
-      ${groups || '<div style="font-size:0.78rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
+      ${groups || '<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
     </div>`;
   }
 
@@ -5686,7 +5757,7 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
     const list = Array.isArray(spells) ? spells : (Array.isArray(spells.spells) ? spells.spells : []);
     const rows = list.map(sp => _renderSubclassSpellRow(charId, ch, sp, prepareType)).join('');
     return `<div style="margin-top:0.6rem">
-      <strong style="font-size:0.85rem;color:var(--gold-lt)">Level ${lvl}</strong>
+      <strong style="font-size:0.9rem;color:var(--gold-lt)">Level ${lvl}</strong>
       <div style="margin-top:0.2rem">${rows}</div>
     </div>`;
   }).join('');
@@ -5696,10 +5767,10 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
   return `<div class="subclass-spell-section" style="margin-bottom:1rem">
     <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
       <strong style="color:var(--gold);font-size:1rem">${esc(sub)}</strong>
-      <span style="font-size:0.7rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
+      <span style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
     </div>
     ${noteHtml}
-    ${groups || '<div style="font-size:0.78rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
+    ${groups || '<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
     ${levelEntries.length ? addAllBtn : ''}
   </div>`;
 }
@@ -5720,9 +5791,9 @@ function _renderSubclassTablesSection(sub, data) {
     return `<div class="subclass-table" style="margin-top:${ti === 0 ? '0.5rem' : '1.2rem'}">
       <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
         <strong style="color:var(--gold-lt);font-size:0.95rem">${esc(t.name || 'Table')}</strong>
-        ${t.die ? `<span style="border:1px solid var(--border);color:var(--accent);font-size:0.7rem;padding:0.08rem 0.45rem;border-radius:99px;letter-spacing:1px">${esc(t.die)}</span>` : ''}
+        ${t.die ? `<span style="border:1px solid var(--border);color:var(--accent);font-size:0.9rem;padding:0.08rem 0.45rem;border-radius:99px;letter-spacing:1px">${esc(t.die)}</span>` : ''}
       </div>
-      ${t.trigger ? `<div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.4rem;font-style:italic">${esc(t.trigger)}</div>` : ''}
+      ${t.trigger ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.4rem;font-style:italic">${esc(t.trigger)}</div>` : ''}
       <table style="width:100%;border-collapse:collapse">${entriesHtml}</table>
     </div>`;
   }).join('');
@@ -5800,34 +5871,34 @@ function openCastModal(spellName, minLevel) {
   const ritualHtml = full.ritual === 'yes' ? `
     <div style="border-top:1px solid var(--border);padding-top:0.6rem;margin-top:0.2rem">
       <button class="btn" onclick="confirmCastRitual('${jsStr(spellName)}')">Cast as a ritual</button>
-      <span style="font-size:0.72rem;color:var(--text-dim);margin-left:0.4rem">No slot · takes 10 minutes longer</span>
+      <span style="font-size:0.9rem;color:var(--text-dim);margin-left:0.4rem">No slot · takes 10 minutes longer</span>
     </div>` : '';
-  const upcastHtml = upcast ? `<div class="rules-text" style="margin-top:0.6rem;font-size:0.76rem;color:var(--text-dim)">${renderRulesText(upcast)}</div>` : '';
+  const upcastHtml = upcast ? `<div class="rules-text" style="margin-top:0.6rem;font-size:0.9rem;color:var(--text-dim)">${renderRulesText(upcast)}</div>` : '';
   openModal(`<h2>Cast ${esc(spellName)}</h2>
-    <p style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.9rem">Choose a slot level:</p>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.9rem">Choose a slot level:</p>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:1rem">
       ${[1,2,3,4,5,6,7,8,9].map(lvl => {
         const cur = slots[lvl] || 0;
         const available = cur > 0 && lvl >= minLevel;
         return `<button class="btn${available?' btn-primary':''}" ${!available?'disabled style="opacity:0.35"':''}
           onclick="confirmCast('${jsStr(spellName)}',${lvl})">
-          <div style="font-size:0.75rem">${ordinals[lvl]}</div>
-          <div style="font-size:0.62rem;opacity:0.7">${cur} slot${cur!==1?'s':''}</div>
+          <div style="font-size:0.9rem">${ordinals[lvl]}</div>
+          <div style="font-size:0.9rem;opacity:0.7">${cur} slot${cur!==1?'s':''}</div>
         </button>`;
       }).join('')}
     </div>
     ${pactMax > 0 ? `
       <div style="border-top:1px solid var(--border);padding-top:0.6rem;margin-top:0.2rem">
-        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:0.4rem;text-transform:uppercase;letter-spacing:0.05em">Pact Magic · short rest</div>
+        <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.4rem;text-transform:uppercase;letter-spacing:0.05em">Pact Magic · short rest</div>
         <button class="btn${pactAvail?' btn-primary':''}" ${!pactAvail?'disabled style="opacity:0.35"':''}
           onclick="confirmCastPact('${jsStr(spellName)}')">
-          <div style="font-size:0.75rem">Pact Slot (${pactOrd})</div>
-          <div style="font-size:0.62rem;opacity:0.7">${pactCur}/${pactMax} remaining</div>
+          <div style="font-size:0.9rem">Pact Slot (${pactOrd})</div>
+          <div style="font-size:0.9rem;opacity:0.7">${pactCur}/${pactMax} remaining</div>
         </button>
-        ${!pactAvail && pactCur === 0 ? `<p style="font-size:0.7rem;color:var(--text-dim);margin-top:0.25rem">No pact slots remaining</p>` : ''}
-        ${!pactAvail && pactCur > 0 ? `<p style="font-size:0.7rem;color:var(--text-dim);margin-top:0.25rem">Spell level too high for pact slot (${pactOrd})</p>` : ''}
+        ${!pactAvail && pactCur === 0 ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.25rem">No pact slots remaining</p>` : ''}
+        ${!pactAvail && pactCur > 0 ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.25rem">Spell level too high for pact slot (${pactOrd})</p>` : ''}
       </div>` : ''}
-    ${noSlots?`<p style="color:var(--red-lt);font-size:0.82rem;margin-top:0.4rem">No spell slots available!</p>`:''}
+    ${noSlots?`<p style="color:var(--red-lt);font-size:0.9rem;margin-top:0.4rem">No spell slots available!</p>`:''}
     ${upcastHtml}
     ${ritualHtml}
     <div class="form-actions"><button class="btn" onclick="closeModal()">Cancel</button></div>`);
@@ -6076,9 +6147,9 @@ function renderSpellsSection(ch) {
         <div class="spell-stat-box"><div class="spell-stat-label">Spell Save DC</div><div class="spell-stat-val">${dc}</div></div>
         <div class="spell-stat-box"><div class="spell-stat-label">Spell Attack</div><div class="spell-stat-val">${atk>=0?'+':''}${atk}</div></div>
       </div>`;
-    }).join('') + (prepareLimitFormula ? `<div style="font-size:0.7rem;color:var(--text-dim);margin-top:0.3rem">${esc(prepareLimitFormula)}</div>` : '');
+    }).join('') + (prepareLimitFormula ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">${esc(prepareLimitFormula)}</div>` : '');
   } else if (!featRows) {
-    headerStats = `<p class="text-dim" style="font-size:0.82rem;margin-bottom:0.8rem">${esc(ch.class)} does not use spellcasting.</p>`;
+    headerStats = `<p class="text-dim" style="font-size:0.9rem;margin-bottom:0.8rem">${esc(ch.class)} does not use spellcasting.</p>`;
   }
   headerStats += featRows + bonusHtml;
 
@@ -6886,13 +6957,13 @@ function openClassFeaturesModal(charId, className) {
     const unlocked = lvl <= level;
     const feats = byLevel[lvl].map(f => `
       <div style="margin-bottom:0.8rem;opacity:${unlocked ? 1 : 0.4}">
-        <div style="font-weight:600;color:${unlocked ? 'var(--gold-lt)' : 'var(--text-dim)'};font-size:0.85rem;margin-bottom:0.25rem">${esc(f.name)}</div>
+        <div style="font-weight:600;color:${unlocked ? 'var(--gold-lt)' : 'var(--text-dim)'};font-size:0.9rem;margin-bottom:0.25rem">${esc(f.name)}</div>
         <div class="rules-text rules-text-lg">${renderRulesText(f.desc, { cls, level })}</div>
       </div>`).join('');
     return `
       <div style="margin-bottom:1.1rem">
-        <div style="font-size:0.68rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${unlocked ? 'var(--gold)' : 'var(--text-dim)'};margin-bottom:0.5rem;padding-bottom:0.25rem;border-bottom:1px solid rgba(var(--accent-rgb),${unlocked ? '0.25' : '0.1'})">
-          Level ${lvl}${!unlocked ? '&ensp;<span style="font-weight:400;font-size:0.65rem;opacity:0.55">not yet</span>' : ''}
+        <div style="font-size:0.9rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${unlocked ? 'var(--gold)' : 'var(--text-dim)'};margin-bottom:0.5rem;padding-bottom:0.25rem;border-bottom:1px solid rgba(var(--accent-rgb),${unlocked ? '0.25' : '0.1'})">
+          Level ${lvl}${!unlocked ? '&ensp;<span style="font-weight:400;font-size:0.9rem;opacity:0.55">not yet</span>' : ''}
         </div>
         ${feats}
       </div>`;
@@ -6900,7 +6971,7 @@ function openClassFeaturesModal(charId, className) {
 
   openModal(`
     <h2 style="margin:0 0 0.2rem">✦ ${esc(cls)} Features</h2>
-    <p style="color:var(--text-dim);font-size:0.8rem;margin:0 0 1rem">Level ${level} &middot; ${unlockedTotal} feature${unlockedTotal !== 1 ? 's' : ''} unlocked</p>
+    <p style="color:var(--text-dim);font-size:0.9rem;margin:0 0 1rem">Level ${level} &middot; ${unlockedTotal} feature${unlockedTotal !== 1 ? 's' : ''} unlocked</p>
     <div style="max-height:62vh;overflow-y:auto;padding-right:0.4rem">
       ${rows || '<p style="color:var(--text-dim)">No feature data available.</p>'}
     </div>
@@ -6970,7 +7041,7 @@ function renderFeaturesSection(ch) {
 
   // Helper: inline badge style
   function badgeStyle(color) {
-    return `style="background:${color};color:#fff;padding:0.1rem 0.4rem;border-radius:3px;font-size:0.65rem;font-weight:bold"`;
+    return `style="background:${color};color:#fff;padding:0.1rem 0.4rem;border-radius:3px;font-size:0.9rem;font-weight:bold"`;
   }
 
   // Species feature cards — teal badge
@@ -7049,13 +7120,13 @@ function renderFeaturesSection(ch) {
     let spellSection = '';
     if (f._mi) {
       spellSection = `${_DIV}
-          <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:0.3rem">${esc(f._mi.cls)} list · ${_AB[f._mi.ability] || ''}</div>
-          ${(f._mi.cantripNames || []).map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.7rem;display:inline-block">${esc(n)}</span>`).join('')}
-          ${f._mi.spellName ? `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.7rem;display:inline-block;border-color:#f59e0b;color:#f59e0b">${esc(f._mi.spellName)} <em>1/LR</em></span>` : ''}
-          <button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.72rem;display:block" onclick="event.stopPropagation();_editMiFeat(${i})">Edit Spell Choices</button>
+          <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.3rem">${esc(f._mi.cls)} list · ${_AB[f._mi.ability] || ''}</div>
+          ${(f._mi.cantripNames || []).map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.9rem;display:inline-block">${esc(n)}</span>`).join('')}
+          ${f._mi.spellName ? `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.9rem;display:inline-block;border-color:#f59e0b;color:#f59e0b">${esc(f._mi.spellName)} <em>1/LR</em></span>` : ''}
+          <button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.9rem;display:block" onclick="event.stopPropagation();_editMiFeat(${i})">Edit Spell Choices</button>
         </div>`;
     } else if (/^Magic Initiate\b/.test(f.name)) {
-      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.72rem" onclick="event.stopPropagation();_editMiFeat(${i})">Choose Spells</button></div>`;
+      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.9rem" onclick="event.stopPropagation();_editMiFeat(${i})">Choose Spells</button></div>`;
     } else if (f._sf) {
       const _sfCfg = _sfConfigKey({ name: f.name, source: f._featSource || '' });
       const _fixedNames = [
@@ -7069,12 +7140,12 @@ function renderFeaturesSection(ch) {
         ? `${esc(f._sf.archetype)} · ${_AB[f._sf.ability] || _AB[_sfCfg?.ability] || ''}`
         : (_AB[f._sf.ability] || '');
       spellSection = `${_DIV}
-          ${_abilityLine ? `<div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:0.3rem">${_abilityLine}</div>` : ''}
-          ${_allNames.map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.7rem;display:inline-block">${esc(n)}</span>`).join('')}
-          ${_hasPicks ? `<button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.72rem;display:block" onclick="event.stopPropagation();_editSfFeat(${i})">Edit Spell Choices</button>` : ''}
+          ${_abilityLine ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.3rem">${_abilityLine}</div>` : ''}
+          ${_allNames.map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.9rem;display:inline-block">${esc(n)}</span>`).join('')}
+          ${_hasPicks ? `<button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.9rem;display:block" onclick="event.stopPropagation();_editSfFeat(${i})">Edit Spell Choices</button>` : ''}
         </div>`;
     } else if (_sfConfigKey({ name: f.name, source: f._featSource || '' })) {
-      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.72rem" onclick="event.stopPropagation();_editSfFeat(${i})">Choose Spells</button></div>`;
+      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.9rem" onclick="event.stopPropagation();_editSfFeat(${i})">Choose Spells</button></div>`;
     }
     return `
       <div class="sf-card cf-card" id="ft-card-${i}">
@@ -7086,7 +7157,7 @@ function renderFeaturesSection(ch) {
         </div>
         <div class="sf-card-body hidden" id="${idKey}">
           ${rulesHtml(f.desc)}
-          ${f._fromBackground ? `<p style="font-size:0.75rem;color:var(--text-dim);margin-top:0.4rem">Granted by ${esc(f._fromBackground)} background</p>` : ''}
+          ${f._fromBackground ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.4rem">Granted by ${esc(f._fromBackground)} background</p>` : ''}
           ${spellSection}
         </div>
       </div>`;
@@ -7100,7 +7171,7 @@ function renderFeaturesSection(ch) {
       <div class="sf-card-header">
         <span class="sf-source-badge" ${badgeStyle('#6366f1')}>${esc(c.class || 'Class').toUpperCase()}${charClasses.length > 1 ? ' ' + (parseInt(c.level) || 1) : ''}</span>
         <span class="sf-name" style="flex:1">${total} feature${total !== 1 ? 's' : ''} at your level</span>
-        <span style="color:var(--text-dim);font-size:0.72rem">View all ↗</span>
+        <span style="color:var(--text-dim);font-size:0.9rem">View all ↗</span>
       </div>
     </div>`;
   }).join('');
@@ -7141,7 +7212,7 @@ function renderFeaturesSection(ch) {
 
   const hasSubclassModalData = _hasSubclassData(ch);
   const subclassModalBtn = hasSubclassModalData
-    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.7rem;padding:0.2rem 0.5rem;margin-left:0.5rem;vertical-align:middle;text-transform:none;letter-spacing:0">✦ Spells &amp; Tables</button>`
+    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.9rem;padding:0.2rem 0.5rem;margin-left:0.5rem;vertical-align:middle;text-transform:none;letter-spacing:0">✦ Spells &amp; Tables</button>`
     : '';
   const classSection = classCard ? `
     ${sectionLabel(charClasses.length > 1 ? 'Class Features' : `${esc(ch.class || 'Class')} Features`)}
@@ -7173,8 +7244,8 @@ function renderFeaturesSection(ch) {
       <div class="sf-card" onclick="openClassOptionPicker('${jsStr(g.key)}')" style="cursor:pointer">
         <div class="sf-card-header">
           <span class="sf-name" style="flex:1;white-space:normal;overflow:visible">${esc(g.label)}${multiclass ? ` <span style="color:var(--text-dim);font-weight:400">(${esc(g.cls)})</span>` : ''}</span>
-          <span style="color:${countColor};font-size:0.78rem;font-weight:700;margin-right:0.5rem" title="${n > g.max ? 'More chosen than your level allows' : ''}">${n} / ${g.max}</span>
-          <span style="color:var(--text-dim);font-size:0.72rem">${n < g.max ? 'Choose ↗' : 'Change ↗'}</span>
+          <span style="color:${countColor};font-size:0.9rem;font-weight:700;margin-right:0.5rem" title="${n > g.max ? 'More chosen than your level allows' : ''}">${n} / ${g.max}</span>
+          <span style="color:var(--text-dim);font-size:0.9rem">${n < g.max ? 'Choose ↗' : 'Change ↗'}</span>
         </div>
       </div>
       ${cards}`;
@@ -7272,7 +7343,7 @@ function openFeatBrowser() {
     <input type="text" id="feat-search" placeholder="Search feats..." style="width:100%;margin-bottom:0.4rem" oninput="_featSearch=this.value;_featShowCount=50;updateFeatResults()">
     <div class="feat-filter-row" id="feat-cat-filters">${catBtns}</div>
     <div class="feat-filter-row" style="margin-top:0.25rem;margin-bottom:0.4rem" id="feat-src-filters">${srcBtns}</div>
-    <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:0.3rem" id="feat-count"></div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.3rem" id="feat-count"></div>
     <div id="feat-results" style="max-height:52vh;overflow-y:auto"></div>`);
   setTimeout(() => { updateFeatResults(); document.getElementById('feat-search')?.focus(); }, 20);
 }
@@ -7333,10 +7404,10 @@ function updateFeatResults() {
     }
     return `<div class="spell-browser-row" style="flex-wrap:wrap">
       <div class="spell-browser-left">
-        <span style="font-size:0.82rem;font-weight:600">${esc(f.name)}</span>
+        <span style="font-size:0.9rem;font-weight:600">${esc(f.name)}</span>
         <span class="spell-source-badge" style="background:${src.color}">${src.abbr}</span>
         <span class="feat-cat-badge" style="border-color:${catColor};color:${catColor}">${catLabel}</span>
-        ${f.prerequisite ? `<span style="font-size:0.68rem;color:var(--text-dim)">${esc(f.prerequisite)}</span>` : ''}
+        ${f.prerequisite ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(f.prerequisite)}</span>` : ''}
       </div>
       <div style="display:flex;gap:0.3rem;flex-shrink:0">
         <button id="fbt-${uid}" class="btn btn-sm" onclick="toggleFeatDesc('${uid}')">▾</button>
@@ -7344,9 +7415,9 @@ function updateFeatResults() {
           ? `<button class="btn btn-sm btn-primary" disabled style="opacity:0.7">✓ Added</button>`
           : `<button class="btn btn-sm" onclick="addFeatByIdx(${fi})">+ Add</button>`}
       </div>
-      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.78rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
+      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.9rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
         <div class="rules-text">${renderRulesText(f.desc || '')}</div>
-        ${abLine ? `<div style="color:var(--gold-lt);font-size:0.74rem">Ability bonus: ${esc(abLine)}</div>` : ''}
+        ${abLine ? `<div style="color:var(--gold-lt);font-size:0.9rem">Ability bonus: ${esc(abLine)}</div>` : ''}
       </div>
     </div>`;
   }).join('') + (remaining > 0 ? `<button class="btn btn-sm" style="width:100%;margin-top:0.4rem" onclick="_featShowCount+=${Math.min(remaining,100)};updateFeatResults()">Show more (${remaining} remaining)</button>` : '');
@@ -7397,9 +7468,9 @@ function openClassOptionPicker(groupKey) {
   const otherEd = g.edition === '2024' ? '2014' : '2024';
   const hasOtherEd = CLASS_OPTIONS_DATA.options.some(o => o.types.some(t => g.types.includes(t)) && o.edition === otherEd);
   openModal(`<h2 style="margin:0 0 0.2rem">✦ ${esc(g.label)}</h2>
-    <p id="co-count" style="color:var(--text-dim);font-size:0.8rem;margin:0 0 0.6rem"></p>
+    <p id="co-count" style="color:var(--text-dim);font-size:0.9rem;margin:0 0 0.6rem"></p>
     <input type="text" id="co-search" placeholder="Search ${esc(g.label.toLowerCase())}..." style="width:100%;margin-bottom:0.4rem" oninput="_coState.search=this.value;updateClassOptionResults()">
-    ${hasOtherEd ? `<label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;color:var(--text-dim);margin-bottom:0.5rem;cursor:pointer">
+    ${hasOtherEd ? `<label style="display:flex;align-items:center;gap:0.4rem;font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem;cursor:pointer">
       <input type="checkbox" onchange="_coState.showAll=this.checked;updateClassOptionResults()"> Also show ${otherEd} options</label>` : ''}
     <div id="co-results" style="max-height:55vh;overflow-y:auto"></div>
     <div class="form-actions" style="margin-top:0.8rem"><button class="btn" onclick="closeModal()">Done</button></div>`);
@@ -7432,22 +7503,22 @@ function updateClassOptionResults() {
     const uid = 'co-' + idx;
     const taken = chosenNames.has(opt.name);
     const prereq = classOptionPrereqLabel(opt);
-    const reason = status.met ? '' : `<div style="font-size:0.68rem;color:#f59e0b;width:100%;padding-left:0.1rem">Requires ${esc(status.unmet.join(' · '))}</div>`;
+    const reason = status.met ? '' : `<div style="font-size:0.9rem;color:#f59e0b;width:100%;padding-left:0.1rem">Requires ${esc(status.unmet.join(' · '))}</div>`;
     const btn = taken && !opt.repeatable
       ? `<button class="btn btn-sm btn-primary" onclick="removeClassOptionByName('${jsStr(opt.name)}')" title="Remove">✓ Chosen</button>`
       : `<button class="btn btn-sm" onclick="addClassOption(${idx})">+ ${taken ? 'Again' : 'Add'}</button>`;
     return `<div class="spell-browser-row" style="flex-wrap:wrap;${status.met ? '' : 'opacity:0.6'}">
       <div class="spell-browser-left">
-        <span style="font-size:0.82rem;font-weight:600">${esc(opt.name)}</span>
+        <span style="font-size:0.9rem;font-weight:600">${esc(opt.name)}</span>
         <span class="spell-source-badge" style="background:${opt.edition === '2024' ? '#c084fc' : '#6d7b9b'}">${esc(opt.source)}</span>
-        ${prereq && status.met ? `<span style="font-size:0.68rem;color:var(--text-dim)">${esc(prereq)}</span>` : ''}
+        ${prereq && status.met ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(prereq)}</span>` : ''}
       </div>
       <div style="display:flex;gap:0.3rem;flex-shrink:0">
         <button id="fbt-${uid}" class="btn btn-sm" onclick="toggleFeatDesc('${uid}')">▾</button>
         ${btn}
       </div>
       ${reason}
-      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.78rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
+      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.9rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
         <div class="rules-text">${renderRulesText(opt.desc, { cls: g.cls, level: _resClassLevel(ch, g.cls) })}</div>
       </div>
     </div>`;
@@ -7456,7 +7527,7 @@ function updateClassOptionResults() {
   const s = suggested.filter(match), o = other.filter(match);
   el.innerHTML =
     heading(`Suggested — you meet the prerequisites (${s.length})`) +
-    (s.map(row).join('') || '<p style="color:var(--text-dim);font-size:0.8rem">None match.</p>') +
+    (s.map(row).join('') || '<p style="color:var(--text-dim);font-size:0.9rem">None match.</p>') +
     (o.length ? heading(`Other options (${o.length})`) + o.map(row).join('') : '');
 }
 
@@ -7541,7 +7612,7 @@ function _renderMiModal() {
       `<button class="btn btn-sm ${ability === a ? 'btn-primary' : ''}" onclick="_miSetAbility('${a}')">${esc(ABILITY_LABELS[a])}</button>`
     ).join('');
     openModal(`<h2>✦ Magic Initiate</h2>
-      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:0.9rem">Choose a class and spellcasting ability, then pick 2 cantrips and 1 level 1 spell.</p>
+      <p style="color:var(--text-dim);font-size:0.9rem;margin-bottom:0.9rem">Choose a class and spellcasting ability, then pick 2 cantrips and 1 level 1 spell.</p>
       <div class="form-group"><label>Spell List</label><div class="flex gap-1 flex-wrap" style="margin-top:0.3rem">${classBtns}</div></div>
       <div class="form-group" style="margin-top:0.7rem"><label>Spellcasting Ability</label><div class="flex gap-1" style="margin-top:0.3rem">${abilBtns}</div></div>
       <div class="form-actions" style="margin-top:1.1rem">
@@ -7577,8 +7648,8 @@ function _renderMiSpellStep(level, count, title, nextStep) {
     const sc = SCHOOL_COLORS[sp.school || ''] || '#7b6d8d';
     return `<div class="spell-browser-row" style="${isSel ? 'background:rgba(var(--accent-rgb),0.1)' : ''}">
       <div class="spell-browser-left" style="flex:1;min-width:0">
-        ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name" style="font-size:0.82rem">${esc(sp.name)}</span>
-        <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.58rem">${esc(sp.school || '')}</span>
+        ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name" style="font-size:0.9rem">${esc(sp.name)}</span>
+        <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.9rem">${esc(sp.school || '')}</span>
         ${sp.concentration === 'yes' ? `<span class="spell-tag conc">C</span>` : ''}
         ${sp.ritual === 'yes' ? `<span class="spell-tag ritual">R</span>` : ''}
       </div>
@@ -7590,7 +7661,7 @@ function _renderMiSpellStep(level, count, title, nextStep) {
     ? `<button class="btn btn-primary" onclick="_miNextStep(${nextStep})" ${canProceed ? '' : 'disabled'}>Next: Level 1 Spell →</button>`
     : `<button class="btn btn-primary" onclick="_miConfirm()" ${canProceed ? '' : 'disabled'}>✓ Add Magic Initiate</button>`;
   openModal(`<h2>✦ Magic Initiate — ${esc(title)}</h2>
-    <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:0.5rem">${esc(cls)} list · ${esc(ABILITY_LABELS[ability] || ability)} · Selected: <strong>${selCount}/${count}</strong></p>
+    <p style="color:var(--text-dim);font-size:0.9rem;margin-bottom:0.5rem">${esc(cls)} list · ${esc(ABILITY_LABELS[ability] || ability)} · Selected: <strong>${selCount}/${count}</strong></p>
     <div style="max-height:340px;overflow-y:auto;border:1px solid rgba(var(--accent-rgb),0.2);border-radius:6px;padding:0.2rem">
       ${rows || '<p style="padding:0.5rem;color:var(--text-dim)">No spells found for this class.</p>'}
     </div>
@@ -7799,7 +7870,7 @@ function _renderSfConfigStep() {
 
   const archetypeSection = config.classChoice ? `
     <div style="margin-bottom:1rem">
-      <div style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.5rem">${esc(archetypeLabel)}:</div>
+      <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${esc(archetypeLabel)}:</div>
       <div style="display:flex;flex-wrap:wrap;gap:0.4rem">
         ${config.classChoice.map(c => `<button class="btn btn-sm${archetype===c?' btn-primary':''}" onclick="_sfSetArchetype('${jsStr(c)}')">${esc(c)}</button>`).join('')}
       </div>
@@ -7807,7 +7878,7 @@ function _renderSfConfigStep() {
 
   const abilitySection = config.ability === 'choose' ? `
     <div style="margin-bottom:1rem">
-      <div style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.5rem">Spellcasting Ability:</div>
+      <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">Spellcasting Ability:</div>
       <div style="display:flex;gap:0.4rem">
         ${AB_OPTS.map(([k,v]) => `<button class="btn btn-sm${ability===k?' btn-primary':''}" onclick="_sfSetAbility('${k}')">${esc(v)}</button>`).join('')}
       </div>
@@ -7906,7 +7977,7 @@ function _renderSfPickStep(pickIdx) {
         style="cursor:pointer;padding:0.4rem 0.6rem;border-radius:6px;margin-bottom:2px;${sel ? 'background:rgba(var(--accent-rgb),0.18)' : ''}">
       <div style="display:flex;align-items:center;gap:0.4rem">
         <span style="flex:1;font-size:0.88rem">${esc(sp.name)}</span>
-        <span class="spell-badge" style="font-size:0.65rem;border-color:${sc};color:${sc}">${esc(sp.school || '')}</span>
+        <span class="spell-badge" style="font-size:0.9rem;border-color:${sc};color:${sc}">${esc(sp.school || '')}</span>
         ${sp.ritual === 'yes' ? `<span class="spell-tag ritual">R</span>` : ''}
         ${sp.concentration === 'yes' ? `<span class="spell-tag conc">C</span>` : ''}
         ${sel ? `<span style="color:var(--accent);font-size:0.9rem">✓</span>` : ''}
@@ -7921,9 +7992,9 @@ function _renderSfPickStep(pickIdx) {
   openModal(`
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem">
       <h3 style="margin:0">${esc(state.featData.name)}</h3>
-      <span style="font-size:0.8rem;color:var(--text-dim)">${selected}/${needed} chosen${stepLabel}</span>
+      <span style="font-size:0.9rem;color:var(--text-dim)">${selected}/${needed} chosen${stepLabel}</span>
     </div>
-    <div style="font-size:0.82rem;color:var(--text-dim);margin-bottom:0.6rem">${esc(label)}</div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.6rem">${esc(label)}</div>
     <input id="sf-pick-filter" type="text" class="search-input" placeholder="Search spells…" value="${esc(sfFilter)}"
       oninput="_sfSetFilter(this.value,${pickIdx})" style="width:100%;margin-bottom:0.6rem;box-sizing:border-box">
     <div style="max-height:55vh;overflow-y:auto">${rows || '<p style="color:var(--text-dim);text-align:center;padding:1rem">No spells found.</p>'}</div>
@@ -8044,7 +8115,7 @@ function _buildRandModal() {
     const color = MAGIC_RARITY_COLORS[r] || '#9ca3af';
     const active = _randRarities.has(r);
     return `<button class="btn btn-sm rand-rarity-btn ${active?'rand-rarity-active':''}"
-      style="border-color:${color};color:${active?'#0d0d1a':color};background:${active?color:'transparent'}"
+      style="--edge:${color};color:${active?'#0d0d1a':color}${active?`;--fill:${color}`:''}"
       onclick="toggleRandRarity('${r}',this,'${color}')">${MAGIC_RARITY_LABELS[r]}</button>`;
   }).join('');
   const typeOpts = MAGIC_TYPE_OPTS.map(t =>
@@ -8063,7 +8134,7 @@ function _buildRandModal() {
       const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
       return `<div class="rand-history-row">
         <span class="eq-magic-dot" style="background:${color};margin-top:3px"></span>
-        <span style="flex:1;font-size:0.8rem">${esc(item.name)}</span>
+        <span style="flex:1;font-size:0.9rem">${esc(item.name)}</span>
         <select class="lang-add-select" onchange="awardHistoryItem(${i},this.value);this.value=''">
           <option value="">Award to…</option>
           ${charOpts}
@@ -8078,13 +8149,13 @@ function _buildRandModal() {
     </div>
     <div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.75rem">
       <div class="cs-field-label" style="margin:0">Type</div>
-      <select class="lang-add-select" style="font-size:0.8rem;padding:0.25rem 0.5rem" onchange="_randTypeFilter=this.value">${typeOpts}</select>
+      <select class="lang-add-select" style="font-size:0.9rem;padding:0.25rem 0.5rem" onchange="_randTypeFilter=this.value">${typeOpts}</select>
     </div>
     <button class="btn btn-primary" style="width:100%;margin-bottom:0.75rem" onclick="rollRandomItem()">🎲 Roll Random Item</button>
     <div id="rand-result">${resultHtml}</div>
     ${_randCurrent ? `<div style="display:flex;gap:0.5rem;margin-top:0.6rem;align-items:center">
       <button class="btn btn-sm" onclick="rollRandomItem()">🎲 Roll Again</button>
-      <select class="lang-add-select" style="font-size:0.8rem;padding:0.25rem 0.5rem;flex:1" onchange="awardCurrentItem(this.value);this.value=''">
+      <select class="lang-add-select" style="font-size:0.9rem;padding:0.25rem 0.5rem;flex:1" onchange="awardCurrentItem(this.value);this.value=''">
         <option value="">⊕ Award to Character…</option>
         ${charOpts}
       </select>
@@ -8097,15 +8168,15 @@ function _buildRandResultCard(item) {
   const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
   const label = MAGIC_RARITY_LABELS[item.rarity] || item.rarity;
   const attuneTxt = item.attunement
-    ? `<div style="font-size:0.75rem;color:#f59e0b;margin-top:0.2rem">⟡ ${esc(item.attunement)}</div>` : '';
+    ? `<div style="font-size:0.9rem;color:#f59e0b;margin-top:0.2rem">⟡ ${esc(item.attunement)}</div>` : '';
   return `<div class="rand-result-card" style="border-color:${color}40;box-shadow:0 0 16px ${color}30">
     <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.4rem">
       <span style="font-size:1.05rem;font-weight:700;color:var(--text-main)">${esc(item.name)}</span>
       <span class="feat-cat-badge" style="border-color:${color};color:${color}">${esc(label)}</span>
-      ${item.type ? `<span style="font-size:0.72rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
+      ${item.type ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
     </div>
     ${attuneTxt}
-    <div style="font-size:0.78rem;color:var(--text-dim);margin-top:0.4rem;line-height:1.5">${esc(item.desc||'')}</div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.4rem;line-height:1.5">${esc(item.desc||'')}</div>
   </div>`;
 }
 
@@ -8114,12 +8185,12 @@ function toggleRandRarity(rarity, btn, color) {
     if (_randRarities.size === 1) return; // keep at least one
     _randRarities.delete(rarity);
     btn.classList.remove('rand-rarity-active');
-    btn.style.background = 'transparent';
+    btn.style.removeProperty('--fill');
     btn.style.color = color;
   } else {
     _randRarities.add(rarity);
     btn.classList.add('rand-rarity-active');
-    btn.style.background = color;
+    btn.style.setProperty('--fill', color);
     btn.style.color = '#0d0d1a';
   }
 }
@@ -8223,12 +8294,12 @@ function updateMagicResults() {
     const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
     const label = MAGIC_RARITY_LABELS[item.rarity] || item.rarity;
     const isAdded = addedNames.has(item.name);
-    const attuneTxt = item.attunement ? `<span style="font-size:0.68rem;color:#f59e0b">⟡ ${esc(item.attunement)}</span>` : '';
+    const attuneTxt = item.attunement ? `<span style="font-size:0.9rem;color:#f59e0b">⟡ ${esc(item.attunement)}</span>` : '';
     return `<div style="border:1px solid var(--border);border-radius:6px;padding:0.35rem 0.5rem;margin-bottom:0.3rem">
       <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">
-        <span style="font-size:0.82rem;font-weight:600">${esc(item.name)}</span>
+        <span style="font-size:0.9rem;font-weight:600">${esc(item.name)}</span>
         <span class="feat-cat-badge" style="border-color:${color};color:${color}">${esc(label)}</span>
-        ${item.type ? `<span style="font-size:0.68rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
+        ${item.type ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
         ${attuneTxt}
         <div style="display:flex;gap:0.3rem;flex-shrink:0;margin-left:auto">
           <button id="mibt-${uid}" class="btn btn-sm" onclick="toggleMagicDesc('${uid}')">▾</button>
@@ -8237,7 +8308,7 @@ function updateMagicResults() {
             : `<button class="btn btn-sm" onclick="addMagicItemByIdx(${i})">+ Add</button>`}
         </div>
       </div>
-      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.78rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
+      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.9rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
         ${esc(item.desc || 'No description available.')}
       </div>
     </div>`;
@@ -8413,7 +8484,7 @@ function renderProficienciesLanguages(ch) {
     <div class="cs-field-label" style="margin:0.6rem 0 0.3rem">Languages</div>
     <div class="lang-pills-row">${pills}${dropdown}</div>
     ${langHint}
-    <div class="cs-field-label" style="margin:0.5rem 0 0.2rem;font-size:0.72rem;opacity:0.7">Additional Notes</div>
+    <div class="cs-field-label" style="margin:0.5rem 0 0.2rem;font-size:0.9rem;opacity:0.7">Additional Notes</div>
     <textarea class="sheet-textarea" rows="2" placeholder="Custom languages, dialects, notes…" oninput="ch_field('languages',this.value)">${esc(ch.languages||'')}</textarea>
   </div>`;
 }
@@ -8783,7 +8854,7 @@ function _updateOnlineBanner(isOnline) {
       position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%);
       background: var(--danger, #8b2e2e); color: #fff;
       padding: 0.5rem 1.25rem; border-radius: 8px;
-      font-size: 0.85rem; z-index: 9999;
+      font-size: 0.9rem; z-index: 9999;
       display: none; box-shadow: 0 2px 8px rgba(0,0,0,0.4);
     `;
     banner.textContent = '⚠ You\'re offline — changes won\'t save until reconnected';
@@ -9028,7 +9099,7 @@ function renderIdentitySection(ch) {
           const customBg = ch.background && !allBgNames.includes(ch.background) ? ch.background : null;
           const bgOpts = bgList.map(n => `<option${ch.background===n?' selected':''}>${esc(n)}</option>`).join('');
           const customOpt = customBg ? `<option value="${esc(customBg)}" selected>${esc(customBg)}</option>` : '';
-          const pillBase = 'padding:1px 7px;font-size:0.65rem;border-radius:10px;cursor:pointer;border:1px solid var(--border);transition:background 0.15s,color 0.15s;';
+          const pillBase = 'padding:1px 7px;font-size:0.9rem;border-radius:10px;cursor:pointer;border:1px solid var(--border);transition:background 0.15s,color 0.15s;';
           const pill2024 = pillBase + (bgEd==='2024' ? 'background:var(--accent);color:var(--on-accent);' : 'background:transparent;color:var(--muted);');
           const pill2014 = pillBase + (bgEd==='2014' ? 'background:var(--accent);color:var(--on-accent);' : 'background:transparent;color:var(--muted);');
           return `<div style="display:flex;gap:4px;margin-bottom:3px">
@@ -9296,7 +9367,7 @@ function renderClassEditor(ch, idx) {
   const subTables = _getSubclassTables();
   const hasModalData = eSub && (subSpellLists[eSub] || subTables[eSub]);
   const modalBtn = hasModalData
-    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.65rem;padding:0.15rem 0.45rem" title="Subclass spell list & special tables">✦ Spells &amp; Tables</button>`
+    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.9rem;padding:0.15rem 0.45rem" title="Subclass spell list & special tables">✦ Spells &amp; Tables</button>`
     : '';
   return `<div class="mc-editor">
     <select onchange="chClassField(${idx},'class',this.value)">
@@ -9305,14 +9376,14 @@ function renderClassEditor(ch, idx) {
     ${eSubclasses.length ? `<select onchange="chClassField(${idx},'subclass',this.value)" title="Subclass">
       <option value="">Subclass...</option>
       ${eSubclasses.map(s=>`<option value="${esc(s)}"${eSub===s?' selected':''}>${esc(s)}${eSuffix(s)}</option>`).join('')}
-    </select>` : `<input type="text" value="${esc(eSub)}" placeholder="Subclass..." style="max-width:120px;font-size:0.82rem;background:transparent;border:none;border-bottom:1px solid var(--border);color:var(--text);padding:0.15rem 0" oninput="chClassField(${idx},'subclass',this.value)">`}
+    </select>` : `<input type="text" value="${esc(eSub)}" placeholder="Subclass..." style="max-width:120px;font-size:0.9rem;background:transparent;border:none;border-bottom:1px solid var(--border);color:var(--text);padding:0.15rem 0" oninput="chClassField(${idx},'subclass',this.value)">`}
     <div class="mc-level-stepper">
       <button onclick="chClassField(${idx},'level',${entry.level - 1})">−</button>
       <span>${entry.level}</span>
       <button onclick="chClassField(${idx},'level',${entry.level + 1})">+</button>
     </div>
     ${modalBtn}
-    ${ch.classes.length > 1 ? `<button class="btn btn-sm btn-danger" onclick="removeCharClass(${idx})" style="font-size:0.65rem;padding:0.15rem 0.4rem">Remove</button>` : ''}
+    ${ch.classes.length > 1 ? `<button class="btn btn-sm btn-danger" onclick="removeCharClass(${idx})" style="font-size:0.9rem;padding:0.15rem 0.4rem">Remove</button>` : ''}
   </div>`;
 }
 
@@ -9403,7 +9474,7 @@ function openMulticlassSkillModal(charId, cls, choice) {
   const have = new Set((ch.skillProficiencies || []).map(skillProfName));
   const from = (choice.from || SKILLS.map(sk => sk.name)).filter(n => !have.has(n));
   openModal(`<h2>${esc(cls)} multiclass</h2>
-    <p style="font-size:0.82rem;color:var(--text-dim);margin-bottom:0.6rem">Multiclassing into ${esc(cls)} gives you proficiency in ${choice.count} skill${choice.count > 1 ? 's' : ''} of your choice.</p>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.6rem">Multiclassing into ${esc(cls)} gives you proficiency in ${choice.count} skill${choice.count > 1 ? 's' : ''} of your choice.</p>
     <div class="mc-skill-grid">${from.map(n => `<label><input type="checkbox" class="mc-skill-cb" value="${esc(n)}"> ${esc(n)}</label>`).join('')}</div>
     <div class="form-actions"><button class="btn" onclick="closeModal()">Skip</button>
       <button class="btn btn-primary" onclick="confirmMulticlassSkill('${jsStr(charId)}','${jsStr(cls)}',${choice.count})">Add</button></div>`);
@@ -9794,8 +9865,8 @@ function openShortRestDialog() {
   const singleSides = HIT_DICE[hdClasses[0].class] || 8;
 
   openModal(`<h2>&#9788; Short Rest</h2>
-    <p style="font-size:0.85rem;color:var(--text-dim);margin-bottom:0.8rem">Spend hit dice to recover HP. Each die rolls its hit die + ${conMod >= 0 ? '+' : ''}${conMod} (CON).</p>
-    <div style="font-size:0.85rem;margin-bottom:0.5rem">${breakdownLines}</div>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.8rem">Spend hit dice to recover HP. Each die rolls its hit die + ${conMod >= 0 ? '+' : ''}${conMod} (CON).</p>
+    <div style="font-size:0.9rem;margin-bottom:0.5rem">${breakdownLines}</div>
     <div style="font-size:0.9rem;margin-bottom:0.6rem"><strong>Current HP:</strong> <span id="sr-hp-current">${ch.combat.currentHP}</span> / ${ch.combat.maxHP}</div>
     ${dropdownHtml}
     <div id="sr-roll-log" style="max-height:120px;overflow-y:auto;margin-bottom:0.8rem"></div>
@@ -9835,7 +9906,7 @@ function shortRestRollHD() {
   const log = document.getElementById('sr-roll-log');
   if (log) {
     const label = isMulti ? `${chosenClass.class} 1d${hdSides}` : `1d${hdSides}`;
-    log.innerHTML += `<div style="font-size:0.82rem;padding:0.2rem 0;border-bottom:1px solid var(--border)">Rolled <strong>${label} = ${roll}</strong> + ${conMod} CON = <span style="color:var(--green-lt);font-weight:bold">+${healed} HP</span></div>`;
+    log.innerHTML += `<div style="font-size:0.9rem;padding:0.2rem 0;border-bottom:1px solid var(--border)">Rolled <strong>${label} = ${roll}</strong> + ${conMod} CON = <span style="color:var(--green-lt);font-weight:bold">+${healed} HP</span></div>`;
     log.scrollTop = log.scrollHeight;
   }
 
@@ -10092,23 +10163,23 @@ function updateWeaponResults() {
       const dice = dmgParts[0];
       const dmgType = dmgParts.slice(1).join(' ');
       const chips = w.properties.map(p =>
-        `<span style="font-size:0.6rem;border:1px solid rgba(var(--accent-rgb),0.45);color:var(--text-dim);border-radius:3px;padding:0 3px;white-space:nowrap">${esc(p)}</span>`
+        `<span style="font-size:0.9rem;border:1px solid rgba(var(--accent-rgb),0.45);color:var(--text-dim);border-radius:3px;padding:0 3px;white-space:nowrap">${esc(p)}</span>`
       ).join('') + (w.mastery ?
-        `<span title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[w.mastery]) || '')}" style="font-size:0.6rem;border:1px solid #f59e0b;color:#f59e0b;border-radius:3px;padding:0 3px;white-space:nowrap">✦ ${esc(w.mastery)}</span>` : '');
-      const rangeTxt = w.range ? `<span style="font-size:0.65rem;color:var(--text-dim)">${esc(w.range)}</span>` : '';
+        `<span title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[w.mastery]) || '')}" style="font-size:0.9rem;border:1px solid #f59e0b;color:#f59e0b;border-radius:3px;padding:0 3px;white-space:nowrap">✦ ${esc(w.mastery)}</span>` : '');
+      const rangeTxt = w.range ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(w.range)}</span>` : '';
       return `<div class="wpn-row" onclick="pickWeapon(${idx})"
           style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;
                  padding:0.3rem 0.5rem;border-radius:5px;cursor:pointer;
                  border:1px solid var(--border);margin-bottom:0.25rem">
-        <span style="font-size:0.82rem;font-weight:600;min-width:110px">${esc(w.name)}${w._monkBadge ? '<span style="font-size:0.55rem;background:var(--accent);color:var(--on-accent);padding:0.1rem 0.3rem;border-radius:2px;margin-left:0.3rem">Monk</span>' : ''}</span>
-        <span style="font-size:0.82rem;color:#f59e0b;font-weight:600">${esc(dice)}</span>
-        <span style="font-size:0.72rem;color:var(--text-dim)">${esc(dmgType)}</span>
+        <span style="font-size:0.9rem;font-weight:600;min-width:110px">${esc(w.name)}${w._monkBadge ? '<span style="font-size:0.9rem;background:var(--accent);color:var(--on-accent);padding:0.1rem 0.3rem;border-radius:2px;margin-left:0.3rem">Monk</span>' : ''}</span>
+        <span style="font-size:0.9rem;color:#f59e0b;font-weight:600">${esc(dice)}</span>
+        <span style="font-size:0.9rem;color:var(--text-dim)">${esc(dmgType)}</span>
         ${rangeTxt}
         <div style="display:flex;gap:0.2rem;flex-wrap:wrap;margin-left:auto">${chips}</div>
       </div>`;
     }).join('');
-    return `<div style="font-size:0.7rem;font-weight:700;color:${g.color};text-transform:uppercase;letter-spacing:0.06em;margin:0.5rem 0 0.25rem">${g.label}</div>${rows}`;
-  }).join('') || `<p style="color:var(--text-dim);font-size:0.82rem;text-align:center;padding:1rem">No weapons match.</p>`;
+    return `<div style="font-size:0.9rem;font-weight:700;color:${g.color};text-transform:uppercase;letter-spacing:0.06em;margin:0.5rem 0 0.25rem">${g.label}</div>${rows}`;
+  }).join('') || `<p style="color:var(--text-dim);font-size:0.9rem;text-align:center;padding:1rem">No weapons match.</p>`;
 }
 
 function pickWeapon(idx) {
@@ -10205,7 +10276,7 @@ function openCantripPicker() {
     </button>`;
   }).join('');
   openModal(`<h2>✦ Add Cantrip</h2>
-    <p style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.5rem">${all
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${all
       ? 'You don\'t know any damage cantrips yet, so here are all of them.'
       : 'Damage cantrips you know.'} The damage grows at levels 5, 11 and 17.</p>
     <div style="max-height:400px;overflow-y:auto">${rows || '<p style="color:var(--text-dim);text-align:center">No damage cantrips found.</p>'}</div>`);
@@ -10327,7 +10398,7 @@ function openLevelModal() {
   } else {
     const opts = ch.classes.map((c, i) => `<option value="${i}">${esc(c.class)} (currently Lv ${c.level})</option>`).join('');
     openModal(`<h2>Level Up</h2>
-      <p style="font-size:0.85rem;color:var(--text-dim);margin-bottom:0.75rem">Total Level ${ch.level} → ${ch.level + 1} &nbsp;·&nbsp; PB +${profBonus(ch.level + 1)}</p>
+      <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.75rem">Total Level ${ch.level} → ${ch.level + 1} &nbsp;·&nbsp; PB +${profBonus(ch.level + 1)}</p>
       <div class="form-group">
         <label>Which class is gaining a level?</label>
         <select id="levelup-class-idx" style="width:100%;margin-top:0.3rem;padding:0.4rem;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)">
@@ -10375,7 +10446,7 @@ function _openLevelUpHPModal(ch, classIdx) {
       </div>`).join('')}
     </div>` : '';
   openModal(`<h2>Level Up — ${esc(className)}</h2>
-    <p style="font-size:0.82rem;color:var(--text-dim);margin-bottom:0.75rem">
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.75rem">
       Hit Die: d${hd} &nbsp;·&nbsp; CON modifier: ${conStr} &nbsp;·&nbsp; New total level: ${ch.level + 1}
     </p>
     ${featuresHTML}
@@ -10388,7 +10459,7 @@ function _openLevelUpHPModal(ch, classIdx) {
       </button>
     </div>
     <div class="form-group" style="margin-top:0.75rem">
-      <label style="font-size:0.75rem;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim)">Or enter manually</label>
+      <label style="font-size:0.9rem;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim)">Or enter manually</label>
       <div class="flex gap-1" style="margin-top:0.3rem">
         <input type="number" id="levelup-hp-manual" min="1" value="${Math.max(1, avg + conMod)}" style="flex:1;padding:0.35rem;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)">
         <button class="btn btn-sm" onclick="_levelUpGainHP(${classIdx}, +document.getElementById('levelup-hp-manual').value)">Apply</button>
@@ -10397,7 +10468,7 @@ function _openLevelUpHPModal(ch, classIdx) {
     <div class="form-actions" style="margin-top:0.5rem">
       <button class="btn" onclick="closeModal()">Cancel</button>
     </div>
-    <p id="levelup-result" style="margin-top:0.5rem;font-size:0.85rem;color:var(--gold-lt);min-height:1.2em"></p>`);
+    <p id="levelup-result" style="margin-top:0.5rem;font-size:0.9rem;color:var(--gold-lt);min-height:1.2em"></p>`);
 }
 
 function _levelUpRollHP(classIdx, hd, conMod) {
@@ -10471,7 +10542,7 @@ function openCharPanel() {
       ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm btn-primary" onclick="openCharWizard()"${atLimit ? ' disabled title="Limit reached"' : ''}>+ New</button>` : ''}
     </div>
     ${chars.length === 0
-      ? `<p class="text-dim" style="text-align:center;padding:0.8rem 0;font-size:0.85rem">No characters yet.</p>`
+      ? `<p class="text-dim" style="text-align:center;padding:0.8rem 0;font-size:0.9rem">No characters yet.</p>`
       : chars.map(ch => renderCharPanelCard(ch, campaign.activeCharId === ch.id)).join('')}`;
   document.body.appendChild(panel);
   const btn = document.getElementById('char-selector-btn');
@@ -10507,7 +10578,7 @@ function renderCharPanelCard(ch, isActive) {
       <span class="char-panel-level">Lv ${ch.level}</span>
     </div>
     <div class="char-panel-sub">${esc(ch.race || '—')} ${formatClassLine(ch)}</div>
-    <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:0.25rem">HP ${ch.combat.currentHP}/${ch.combat.maxHP}</div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.25rem">HP ${ch.combat.currentHP}/${ch.combat.maxHP}</div>
     <div class="hp-bar-wrap" style="height:6px;margin-bottom:0.4rem"><div class="hp-bar ${bar}" style="width:${pct}%"></div></div>
     <div class="char-panel-actions">
       ${isActive
@@ -10619,9 +10690,9 @@ function _wizSpeciesCards() {
     const edTag = srcKey === 'species_more' ? ` · ${esc(sp.edition || '2014')} rules` : '';
     return `<div class="wiz-card ${sel?'selected':''}" onclick="wiz_selectSpecies('${srcKey}',${i})">
       <div style="font-weight:bold;font-size:0.9rem">${esc(sp.name)}</div>
-      <div style="font-size:0.72rem;color:var(--text-dim)">${esc(sp.size||'')} · ${sp.speed||30} ft${edTag}</div>
-      ${bonusLine ? `<div style="font-size:0.72rem;color:var(--gold-lt);margin-top:0.15rem">${bonusLine}</div>` : ''}
-      ${traits ? `<div style="font-size:0.7rem;color:var(--text-dim);margin-top:0.15rem">${traits}</div>` : ''}
+      <div style="font-size:0.9rem;color:var(--text-dim)">${esc(sp.size||'')} · ${sp.speed||30} ft${edTag}</div>
+      ${bonusLine ? `<div style="font-size:0.9rem;color:var(--gold-lt);margin-top:0.15rem">${bonusLine}</div>` : ''}
+      ${traits ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.15rem">${traits}</div>` : ''}
     </div>`;
   }).join('');
 }
@@ -10635,9 +10706,9 @@ function _wizBackgroundCards() {
     return `<div class="wiz-card ${sel?'selected':''}" onclick="wiz_selectBackground(${i})">
       <div style="font-weight:bold;font-size:0.9rem">${esc(bg.name)}</div>
       ${chips ? `<div style="margin-top:0.2rem">${chips}</div>` : ''}
-      <div style="font-size:0.72rem;color:var(--text-dim);margin-top:0.15rem">Skills: ${(bg.skills||[]).map(s=>esc(s)).join(', ')}</div>
-      ${(bg.tools||[]).length > 0 ? `<div style="font-size:0.72rem;color:var(--text-dim)">Tool: ${(bg.tools||[]).map(t=>esc(t)).join(', ')}</div>` : ''}
-      ${bg.feat ? `<div style="font-size:0.72rem;color:var(--gold-lt);margin-top:0.15rem">Feat: ${esc(bg.feat)}</div>` : ''}
+      <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.15rem">Skills: ${(bg.skills||[]).map(s=>esc(s)).join(', ')}</div>
+      ${(bg.tools||[]).length > 0 ? `<div style="font-size:0.9rem;color:var(--text-dim)">Tool: ${(bg.tools||[]).map(t=>esc(t)).join(', ')}</div>` : ''}
+      ${bg.feat ? `<div style="font-size:0.9rem;color:var(--gold-lt);margin-top:0.15rem">Feat: ${esc(bg.feat)}</div>` : ''}
     </div>`;
   }).join('');
 }
@@ -10698,7 +10769,7 @@ function renderWizardStep(step) {
           <span style="font-size:2.8rem;font-weight:bold;color:var(--gold);min-width:2ch;text-align:center">${wizardData.level}</span>
           <button class="btn" onclick="wiz_setLevel(${Math.min(20, wizardData.level + 1)})">+</button>
         </div>
-        <div style="font-size:0.8rem;color:var(--text-dim);margin-top:0.7rem">Proficiency Bonus: +${profBonus(wizardData.level)}</div>
+        <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.7rem">Proficiency Bonus: +${profBonus(wizardData.level)}</div>
       </div>
       <div class="form-actions">
         <button class="btn" onclick="renderWizardStep(3)">← Back</button>
@@ -10725,11 +10796,11 @@ function renderWizardStep(step) {
       const safeName = String(name).replace(/'/g, "\\'");
       return `<div class="wiz-card ${sel?'selected':''}" onclick="wiz_selectSubclass('${safeName}')">
         <div style="font-weight:bold;font-size:0.9rem">${esc(name)}${_wizEditionSuffix(name)}</div>
-        ${desc ? `<div style="font-size:0.72rem;color:var(--text-dim);margin-top:0.2rem">${desc}</div>` : ''}
+        ${desc ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.2rem">${desc}</div>` : ''}
       </div>`;
     }).join('');
     body = `<h2>✾ Subclass</h2>${wizardProgress(5)}
-      <p style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.6rem">
+      <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.6rem">
         Choose a ${esc(wizardData.class)} subclass. You can change this later.
       </p>
       <div class="wiz-card-grid">${cards}</div>
@@ -10751,7 +10822,7 @@ function renderWizardStep(step) {
       wizardData.abilityBonuses = { ...wizardData.raceData.abilityBonuses };
       const chips = Object.entries(wizardData.raceData.abilityBonuses)
         .map(([a,v]) => `<span class="wiz-stat-chip" style="opacity:0.6">+${v} ${a.toUpperCase()}</span>`).join(' ');
-      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.82rem">
+      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.9rem">
         <div style="color:var(--text-dim);margin-bottom:0.3rem">Racial bonuses (fixed):</div>${chips}</div>`;
     } else if (bg && bg.abilityGroup) {
       const chips = bg.abilityGroup.map(a => {
@@ -10760,7 +10831,7 @@ function renderWizardStep(step) {
         const label = v ? `+${v} ${a.toUpperCase()}` : a.toUpperCase();
         return `<span class="wiz-stat-chip wiz-bonus-chip ${cls}" onclick="wiz_toggleBonus('${a}')">${label}</span>`;
       }).join(' ');
-      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.82rem">
+      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.9rem">
         <div style="color:var(--text-dim);margin-bottom:0.3rem">Background grants +2 to one and +1 to another from:</div>${chips}</div>`;
     }
 
@@ -10782,7 +10853,7 @@ function renderWizardStep(step) {
 
     body = `<h2>✾ Ability Scores</h2>${wizardProgress(6)}
       ${methodToggle}${bonusSection}${scoreSection}
-      <div id="wiz-step6-error" style="color:var(--red-lt);font-size:0.8rem;margin-top:0.4rem;display:none"></div>
+      <div id="wiz-step6-error" style="color:var(--red-lt);font-size:0.9rem;margin-top:0.4rem;display:none"></div>
       <div class="form-actions">
         <button class="btn" onclick="${_wizSubclassAvailable() ? 'renderWizardStep(5)' : 'renderWizardStep(4)'}">← Back</button>
         <button class="btn btn-primary" onclick="wizardNext(6)">Next →</button>
@@ -10798,11 +10869,11 @@ function renderWizardStep(step) {
       return `<div class="wizard-ability-box">
         <label>${ABILITY_SHORT[a]}</label>
         <div style="font-size:1.2rem;font-weight:bold;color:${bonus ? 'var(--gold)' : 'var(--text)'}">${total}</div>
-        ${bonus ? `<div style="font-size:0.65rem;color:var(--text-dim)">${base}+${bonus}</div>` : ''}
+        ${bonus ? `<div style="font-size:0.9rem;color:var(--text-dim)">${base}+${bonus}</div>` : ''}
       </div>`;
     }).join('');
     body = `<h2>✾ Review</h2>${wizardProgress(7)}
-      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.82rem;margin-bottom:0.8rem">
+      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.9rem;margin-bottom:0.8rem">
         <div style="font-weight:bold;color:var(--gold-lt);font-size:1rem;margin-bottom:0.4rem">${CLASS_ICONS[wizardData.class] || '⚔'} ${esc(wizardData.name)}</div>
         <div style="margin-bottom:0.3rem">
           <strong>Species:</strong> ${esc(wizardData.race || '—')}
@@ -10817,7 +10888,7 @@ function renderWizardStep(step) {
           <strong>Class:</strong> ${esc(wizardData.class)} &nbsp;·&nbsp; <strong>Level:</strong> ${wizardData.level} &nbsp;·&nbsp; PB +${pb}
           ${wizardData.subclass ? ` &nbsp;·&nbsp; <strong>Subclass:</strong> ${esc(wizardData.subclass)}` : ''}
         </div>
-        <div style="font-size:0.75rem;color:var(--text-dim)">Scores: ${wizardData.abilityMethod==='pointbuy'?'Point Buy':wizardData.abilityMethod==='array'?'Standard Array':'Manual Roll'}</div>
+        <div style="font-size:0.9rem;color:var(--text-dim)">Scores: ${wizardData.abilityMethod==='pointbuy'?'Point Buy':wizardData.abilityMethod==='array'?'Standard Array':'Manual Roll'}</div>
       </div>
       <div class="wizard-ability-grid" style="margin-bottom:0.8rem">${scoresHtml}</div>
       <div class="form-actions">
@@ -10834,12 +10905,12 @@ function renderWizardStep(step) {
     body = `<h2>✾ Hit Points</h2>${wizardProgress(8)}
       <div class="form-group"><label>Maximum HP</label>
         <input type="number" id="wiz-hp" value="${wizardData.maxHP}" min="1">
-        <div style="font-size:0.75rem;color:var(--text-dim);margin-top:0.4rem">
+        <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.4rem">
           Hit Die: d${hd} &nbsp;|&nbsp; CON mod: ${conMod >= 0 ? '+' : ''}${conMod}
           <button class="btn btn-sm" style="margin-left:0.5rem" onclick="document.getElementById('wiz-hp').value=${suggested};wizardData.maxHP=${suggested};wizardData.maxHPSet=true">Use Suggested (${suggested})</button>
         </div>
       </div>
-      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.82rem;margin:0.5rem 0 0.8rem">
+      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.9rem;margin:0.5rem 0 0.8rem">
         <div style="font-weight:bold;color:var(--gold-lt);margin-bottom:0.3rem">${CLASS_ICONS[wizardData.class] || '⚔'} ${esc(wizardData.name)}</div>
         <div style="color:var(--text-dim)">Level ${wizardData.level} ${esc(wizardData.race || '—')} ${esc(wizardData.class)}${wizardData.subclass ? ' (' + esc(wizardData.subclass) + ')' : ''} &nbsp;&bull;&nbsp; PB +${profBonus(wizardData.level)}</div>
       </div>
@@ -10973,17 +11044,17 @@ function _wizPointBuySection() {
     const canInc = score < 15 && remaining > 0 && (PB_COST[score + 1] - cost) <= remaining;
     const canDec = score > 8;
     return `<tr>
-      <td style="font-weight:600;font-size:0.82rem;padding:0.3rem 0.4rem">${ABILITY_SHORT[a]}</td>
+      <td style="font-weight:600;font-size:0.9rem;padding:0.3rem 0.4rem">${ABILITY_SHORT[a]}</td>
       <td style="text-align:center"><button class="btn btn-sm pb-btn" ${canDec?'':`disabled`} onclick="wiz_pbAdjust('${a}',-1)">−</button></td>
       <td style="text-align:center"><span class="pb-score">${score}</span></td>
       <td style="text-align:center"><button class="btn btn-sm pb-btn" ${canInc?'':`disabled`} onclick="wiz_pbAdjust('${a}',1)">+</button></td>
-      <td style="font-size:0.72rem;color:var(--text-dim);text-align:center">${cost} pts</td>
-      ${bonus ? `<td style="font-size:0.72rem;color:var(--gold);text-align:center">+${bonus}=${total}</td>` : '<td></td>'}
+      <td style="font-size:0.9rem;color:var(--text-dim);text-align:center">${cost} pts</td>
+      ${bonus ? `<td style="font-size:0.9rem;color:var(--gold);text-align:center">+${bonus}=${total}</td>` : '<td></td>'}
     </tr>`;
   }).join('');
 
   return `<div class="pb-counter ${remaining===0?'pb-perfect':''}" style="text-align:center;margin-bottom:0.6rem">
-      <div style="font-size:0.72rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">Points Remaining</div>
+      <div style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">Points Remaining</div>
       <div class="pb-remaining" style="font-size:2rem;font-weight:bold;color:${color}">${remaining}${extra} <span style="font-size:1rem;font-weight:normal;color:var(--text-dim)">/ ${PB_BUDGET}</span></div>
     </div>
     <table style="width:100%;border-collapse:collapse">${rows}</table>`;
@@ -11028,14 +11099,14 @@ function _wizArraySection() {
         <option value="">—</option>
         ${options}
       </select>
-      ${total && bonus ? `<div style="font-size:0.7rem;color:var(--gold);margin-top:0.15rem">${assigned} + ${bonus} = <strong>${total}</strong></div>` : ''}
+      ${total && bonus ? `<div style="font-size:0.9rem;color:var(--gold);margin-top:0.15rem">${assigned} + ${bonus} = <strong>${total}</strong></div>` : ''}
     </div>`;
   }).join('');
 
   const allAssigned = ABILITIES.every(a => assign[a] !== undefined);
-  return `<p style="font-size:0.75rem;color:var(--text-dim);margin-bottom:0.5rem">Assign each value (15, 14, 13, 12, 10, 8) to one ability.</p>
+  return `<p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">Assign each value (15, 14, 13, 12, 10, 8) to one ability.</p>
     <div class="wizard-ability-grid">${rows}</div>
-    ${allAssigned ? '<div style="text-align:center;font-size:0.8rem;color:var(--gold);margin-top:0.3rem">✦ All scores assigned</div>' : ''}`;
+    ${allAssigned ? '<div style="text-align:center;font-size:0.9rem;color:var(--gold);margin-top:0.3rem">✦ All scores assigned</div>' : ''}`;
 }
 
 function wiz_arrayAssign(ability, value) {
@@ -11061,13 +11132,13 @@ function _wizManualSection() {
       <label>${ABILITY_SHORT[a]}</label>
       <input type="number" value="${base}" min="3" max="18" oninput="wizardData.abilities['${a}']=+this.value||10;wizardData._manualSet=true;renderWizardStep(6)"
         style="width:100%;text-align:center;background:transparent;border:none;border-bottom:1px solid rgba(var(--accent-rgb),0.3);color:var(--gold);font-size:1.2rem;font-weight:bold;font-family:inherit">
-      ${bonus ? `<div style="font-size:0.7rem;color:var(--gold);margin-top:0.15rem">${base} + ${bonus} = <strong>${total}</strong></div>` : ''}
-      ${rollInfo ? `<div style="font-size:0.65rem;color:var(--text-dim);margin-top:0.1rem">🎲 ${rollInfo}</div>` : ''}
-      <button class="btn btn-sm" style="margin-top:0.25rem;font-size:0.65rem;padding:0.1rem 0.3rem" onclick="wiz_rollSingle('${a}')">Roll</button>
+      ${bonus ? `<div style="font-size:0.9rem;color:var(--gold);margin-top:0.15rem">${base} + ${bonus} = <strong>${total}</strong></div>` : ''}
+      ${rollInfo ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.1rem">🎲 ${rollInfo}</div>` : ''}
+      <button class="btn btn-sm" style="margin-top:0.25rem;font-size:0.9rem;padding:0.1rem 0.3rem" onclick="wiz_rollSingle('${a}')">Roll</button>
     </div>`;
   }).join('');
 
-  return `<p style="font-size:0.75rem;color:var(--text-dim);margin-bottom:0.5rem">Enter scores manually or roll 4d6 drop lowest.</p>
+  return `<p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">Enter scores manually or roll 4d6 drop lowest.</p>
     <div style="display:flex;gap:0.4rem;justify-content:center;margin-bottom:0.5rem">
       <button class="btn btn-sm" onclick="wiz_rollAll()">🎲 Roll All (4d6 drop lowest)</button>
       <button class="btn btn-sm" onclick="wiz_rollAll()">Reroll All</button>
@@ -11292,7 +11363,7 @@ async function _retrySaveSetupChar() {
       <div style="font-size:3rem">✦</div>
       <h1>${esc(ch.name)} is ready!</h1>
       <p style="color:var(--text-dim)">Bookmark this link — it's your personal character sheet.</p>
-      <div style="margin:1.5rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.85rem">
+      <div style="margin:1.5rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.9rem">
         ${esc(playerLink)}
       </div>
       <button class="btn btn-primary" onclick="navigator.clipboard.writeText('${safeLink}').then(()=>showToast('Link copied!'))">Copy Link</button>
@@ -11321,7 +11392,7 @@ function openStartingProfsModal(ch) {
   ).join('');
   const allProfs = [...(data.armor||[]), ...(data.weapons||[]), ...(data.tools||[])];
   const profSection = allProfs.length ? `
-    <div class="cs-field-label" style="margin:0.75rem 0 0.35rem">Armor, Weapons &amp; Tools <span style="font-size:0.7rem;opacity:0.6">(granted)</span></div>
+    <div class="cs-field-label" style="margin:0.75rem 0 0.35rem">Armor, Weapons &amp; Tools <span style="font-size:0.9rem;opacity:0.6">(granted)</span></div>
     <div class="sp-saves-list">${allProfs.map(p =>
       `<label class="sp-save-row sp-save-granted">
         <input type="checkbox" checked disabled>
@@ -11330,8 +11401,8 @@ function openStartingProfsModal(ch) {
     ).join('')}</div>` : '';
   openModal(`
     <h2 style="color:${color}">${CLASS_ICONS[cls]||''} ${cls} Starting Proficiencies</h2>
-    <p style="font-size:0.8rem;color:var(--text-dim);margin:0 0 0.75rem">These proficiencies are granted at character creation.</p>
-    <div class="cs-field-label" style="margin-bottom:0.35rem">Saving Throws <span style="font-size:0.7rem;opacity:0.6">(granted)</span></div>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin:0 0 0.75rem">These proficiencies are granted at character creation.</p>
+    <div class="cs-field-label" style="margin-bottom:0.35rem">Saving Throws <span style="font-size:0.9rem;opacity:0.6">(granted)</span></div>
     <div class="sp-saves-list">${saveRows}</div>
     ${profSection}
     <div class="cs-field-label" style="margin:0.75rem 0 0.35rem">
