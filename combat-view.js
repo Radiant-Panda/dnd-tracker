@@ -112,12 +112,71 @@ function _combatSubline(cb) {
   const sb = _rowStatBlock(cb); if (sb?.type) return `${esc(sb.size || '')} ${esc(sb.type)}`;
   return esc({ player: 'Player character', npc: 'NPC', monster: 'Monster' }[cb.type] || cb.type);
 }
-function _combatAttacksHtml(cb) {
+function _combatAttacksHtml(cb, row) {
   const ch = db.characters[cb.charId]; if (!ch?.attacks?.length) return '';
-  const id = esc(jsStr(cb.charId));
-  return `<h3 class="cs-section-label">Attacks</h3>${ch.attacks.map((a, i) => { const live = _attackLive(ch, a) || a; return `<div class="cbt-attack"><span><b>${esc(a.name || 'Attack')}</b><small>${[live.bonus ? `${esc(live.bonus)} to hit` : '', esc(live.damage || '')].filter(Boolean).join(', ')}</small></span>
-    <button class="btn btn-sm" onclick="rollAttack(${i},'${id}')">Hit</button><button class="btn btn-sm" onclick="rollDamage(${i},'${id}')">Damage</button></div>`; }).join('')}`;
+  return `<h3 class="cs-section-label">Attacks</h3>${ch.attacks.map((a, i) => { const live = _attackLive(ch, a) || a; return `<div class="action-row cbt-attack" data-who="${row}" data-idx="${i}" data-type="attack"><span><b>${esc(a.name || 'Attack')}</b><small>${[live.save ? `${esc(live.bonus)} ${live.save} save` : live.bonus ? `${esc(live.bonus)} to hit` : '', esc(live.damage || '')].filter(Boolean).join(', ')}</small></span>
+    <span class="action-rolls">${live.save ? '' : '<button class="btn btn-sm" onclick="rollActionAttack(this)">Hit</button>'}<button class="btn btn-sm" onclick="rollActionDamage(this,0)">Damage</button></span>
+    <div class="action-result" aria-live="polite">${_actionResultHtml(_actionKey(row, i, 'attack'))}</div></div>`; }).join('')}`;
 }
+
+// ── Who a damage roll hit. The choice stays with the roll in memory; only Apply changes the fight ──
+function _rollReq(key) {
+  const r = _actionRolls[key], init = getInitiative(), from = init.combatants.find(c => c.id === key.split('|')[0]), on = r.pick?.on || {}, d = r.damage;
+  const parts = d.parts.map(p => ({ amount: p.total, type: DAMAGE_TYPES.includes(p.type) ? p.type : '' }));
+  return { kind: 'damage', fromName: from?.name || 'Someone', note: r.name || '', save: d.save ? { onSave: d.save.half ? 'half' : 'none' } : null,
+    targets: init.combatants.filter(c => on[c.id] && !_isDefeated(c)).map(c => ({ cbId: c.id, parts })) };
+}
+function _rollRows(key) { return _reqTargetRows(_rollReq(key), getInitiative(), _actionRolls[key].pick || {}); }
+function _rollApplyText(rows) {
+  const same = rows.length && rows.every(r => r.amount === rows[0].amount);
+  return !rows.length ? 'Apply damage' : !same ? `Apply to ${rows.length} targets` : `Apply ${rows[0].amount} damage${rows.length > 1 ? ` to ${rows.length} targets` : ''}`;
+}
+function _rollNextHtml(key) {
+  if (key.startsWith('c:')) return _canSendRolls() ? `<div class="roll-send"><button class="btn btn-sm btn-primary" onclick="sendRollToGm('${esc(jsStr(key))}')">Send to GM</button></div>` : '';
+  if (_asPlayer()) return '';
+  const r = _actionRolls[key];
+  if (r.undoId) return `<div class="roll-done"><span>Applied: ${esc(r.applied)}</span><button class="btn-link" onclick="pickRollAgain(this)">Pick more targets</button></div>`;
+  const rows = _rollRows(key), save = r.damage.save;
+  return `<div class="roll-targets" role="group" aria-label="Who did it hit?"><div class="roll-ask">Who did it hit?</div>
+    <div class="roll-list">${getInitiative().combatants.filter(c => c.id && !_isDefeated(c)).map(c => {
+      const t = rows.find(x => x.t.cbId === c.id), id = esc(jsStr(c.id)), k = x => `data-k="${esc(`pick-${x}-${key}-${c.id}`)}"`;
+      const why = t && (t.edited ? ['your number'] : t.res.tags.filter(x => x !== 'saved'));
+      return `<div class="roll-target${t ? ' is-on' : ''}"><label><input type="checkbox" ${k('on')} ${t ? 'checked' : ''} onchange="rollTarget(this,'${id}',this.checked)"><span class="roll-target-name">${esc(c.name)}</span> <small>AC ${esc(c.ac)}</small></label>
+        ${t ? `${save ? `<label><input type="checkbox" ${k('saved')} ${t.saved ? 'checked' : ''} onchange="rollTargetSaved(this,'${id}',this.checked)">Saved (${save.half ? 'half' : 'no damage'})</label>` : ''}
+          <input type="number" min="0" max="999" ${k('amount')} value="${t.amount}" placeholder="${t.res.total}" aria-label="Damage to ${esc(c.name)}" oninput="rollTargetAmount(this,'${id}')">
+          ${why.length ? `<small class="roll-why">${esc(why.join(', '))}</small>` : ''}${t.edited ? '' : t.res.warnings.map(w => `<small class="roll-why">Check: ${esc(w)}</small>`).join('')}` : ''}</div>`; }).join('')}</div>
+    <button class="btn btn-sm btn-primary roll-apply" data-k="${esc(`apply-${key}`)}" ${rows.length ? '' : 'disabled'} onclick="applyRollDamage(this)">${_rollApplyText(rows)}</button></div>`;
+}
+function _rollPick(el) {
+  const { row, key } = _rollRow(el), r = _actionRolls[key]; if (!r?.damage) return null;
+  r.pick = r.pick || { on: {}, saved: {}, amounts: {} };
+  return { row, key, r, pick: r.pick };
+}
+function _redrawRoll({ row, key }) {
+  const at = document.activeElement?.dataset?.k, el = row.querySelector('.action-result'); el.innerHTML = _actionResultHtml(key);
+  if (at) el.querySelector(`[data-k="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+}
+function rollTarget(el, cbId, on) {
+  const p = _rollPick(el); if (!p) return;
+  if (on) p.pick.on[cbId] = true; else ['on', 'saved', 'amounts'].forEach(f => delete p.pick[f][cbId]);
+  _redrawRoll(p);
+}
+function rollTargetSaved(el, cbId, on) { const p = _rollPick(el); if (p) { p.pick.saved[cbId] = on; _redrawRoll(p); } }
+// Only the button's words change while typing: a redraw here would swallow the press on Apply
+function rollTargetAmount(el, cbId) {
+  const p = _rollPick(el), n = parseInt(el.value); if (!p) return;
+  if (Number.isFinite(n)) p.pick.amounts[cbId] = Math.max(0, Math.min(999, n)); else delete p.pick.amounts[cbId];
+  p.row.querySelector('.roll-apply').textContent = _rollApplyText(_rollRows(p.key));
+}
+function applyRollDamage(el) {
+  const p = _rollPick(el); if (!p || p.r.undoId) return;
+  const rows = _rollRows(p.key); if (!rows.length) return;
+  const hp = c => c.hp + (c.tempHP || 0), was = rows.map(x => hp(x.cb));
+  p.r.applied = rows.map(x => `${x.cb.name} ${x.amount}`).join(', ');
+  p.r.undoId = _applyTargetRows(_rollReq(p.key), rows);
+  saveData(db); renderApp(); rows.forEach((x, i) => _combatFx(x.cb.id, hp(x.cb) - was[i]));
+}
+function pickRollAgain(el) { const p = _rollPick(el); if (!p) return; delete p.r.undoId; delete p.r.pick; _redrawRoll(p); }
 function _combatPanelHtml(init) {
   const i = _combatSelIndex(init), cb = init.combatants[i], own = _ownForRow(cb), sb = cb.statBlock, spell = _getConcentrationSpell(cb), follower = own?.oc.turnMode === 'afterOwner';
   const field = (id, label, value, call, off) => `<label>${label}<input type="number" id="${id}" min="0" value="${esc(value)}" ${off ? 'disabled title="Worked out from its owner. Open its sheet to change it."' : ''} onchange="${call}" onkeydown="if(event.key==='Enter')this.blur()"></label>`;
@@ -140,7 +199,7 @@ function _combatPanelHtml(init) {
     <h3 class="cs-section-label">Conditions</h3>
     <div class="condition-row">${_conditionRowHtml(i, cb.conditions, _condOpts(cb))}</div>
     ${cb.legendaryMax ? `<div class="cbt-legendary">${_legendaryHtml(cb, i)}<button class="btn btn-sm leg-reset-btn" onclick="resetLegendary(${i})">Reset</button></div>` : ''}
-    ${_combatAttacksHtml(cb)}
+    ${_combatAttacksHtml(cb, i)}
     ${sb ? `<h3 class="cs-section-label">Actions</h3>${_actionQuickBar(sb, i)}
       <button class="btn btn-sm stat-block-toggle" onclick="toggleStatBlock(${i})" aria-expanded="${_combatStatOpen}">${_combatStatOpen ? 'Hide stat block' : 'Full stat block'}</button>
       <div class="stat-block-panel${_combatStatOpen ? ' open' : ''}" id="stat-block-${i}">${_combatStatOpen ? renderCombatantStatBlock(sb, i, { quickBar: false }) : ''}</div>` : ''}

@@ -114,6 +114,28 @@ function parseMonsterAction(desc) {
   const seen = new Set();
   return { hit: hit ? +hit[1] : null, save, damage: damage.filter(g => { const k = JSON.stringify(g); return !seen.has(k) && seen.add(k); }) };
 }
+// The save that goes with one damage roll of an action, or null. An "escape DC" is not a save.
+function actionDamageSave(desc, group) {
+  const info = parseMonsterAction(desc); if (info.save) return info.save;
+  const text = String(desc || '');
+  const saves = [...text.matchAll(/\b(str|dex|con|int|wis|cha)(?:,\w+)* DC (\d+)|DC (\d+) (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) sav/gi)];
+  if (!saves.length || (info.hit !== null && !group?.afterSave)) return null;
+  const half = /half (as much )?damage|half as much/i.test(text), s = saves[0];
+  if (saves.length > 1) return { ability: '', dc: 0, half };   // several effects: which save it was is the table's call
+  return { ability: _MA_ABILITIES[(s[1] || s[4]).slice(0, 3).toLowerCase()], dc: +(s[2] || s[3]), half };
+}
+// Damage typed on a character's attack: "1d8+3 slashing + 2d6 fire" → parts, or null when there is nothing to roll
+const _AR_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
+function attackDamageGroup(damage) {
+  const text = String(damage || '').replace(/\([^)]*\)/g, ' ').replace(/×.*$/, ' ').replace(/−/g, '-').toLowerCase();
+  const parts = text.split(/,|\bplus\b|\band\b|\+(?=\s*\d*d\d)/).map(chunk => {
+    const m = chunk.trim().match(/^(?:(\d*)d(\d+)|(\d+)\b)(.*)$/); if (!m) return null;
+    const extra = m[4].match(/([+-])\s*(\d+)/), bonus = extra ? +(extra[1] + extra[2]) : 0;
+    const type = _AR_TYPES.find(t => new RegExp(`\\b${t}\\b`).test(m[4])) || '';
+    return m[2] ? { dice: `${m[1] || 1}d${m[2]}${bonus ? _arSigned(bonus) : ''}`, type } : { flat: Math.max(0, +m[3] + bonus), type };
+  });
+  return parts[0] ? { parts: parts.filter(Boolean) } : null;
+}
 // The books' shorthand ("m,r +5 to hit", "con DC 18") in words
 function monsterActionText(desc) {
   return String(desc || '')
@@ -133,5 +155,5 @@ function rollMonsterDamage(group, crit, die = s => Math.floor(Math.random() * s)
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { parseMonsterAction, monsterActionText, rollMonsterDamage, isMonkWeapon, weaponStats, cantripTier, cantripStats, splitDamage, autoWeaponFrom };
+  module.exports = { parseMonsterAction, monsterActionText, rollMonsterDamage, actionDamageSave, attackDamageGroup, isMonkWeapon, weaponStats, cantripTier, cantripStats, splitDamage, autoWeaponFrom };
 }

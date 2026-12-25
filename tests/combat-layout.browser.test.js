@@ -91,9 +91,9 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
 
     const act = await pg.evaluate(() => {
       fight(); const r = {}, said = []; window.showToast = t => said.push(t); db.characters.pc1.attacks[0].name = '<img src=x onerror="window.pwned=1">'; selectCombatant(at('Fern')); r.safe = !panel().querySelector('.cbt-attack img'); r.rows = $$('.cbt-attack').length;
-      press($('.cbt-attack'), 'Hit'); press($('.cbt-attack'), 'Damage'); r.said = said.join(' | '); selectCombatant(at('Dragon')); r.actions = $$('.cbt-panel .action-quick-btn').length; toggleStatBlock(at('Dragon')); r.block = !!$('.stat-block-panel.open'); renderApp(); r.stays = !!$('.stat-block-panel.open'); return r;
+      press($('.cbt-attack'), 'Hit'); press($('.cbt-attack'), 'Damage'); r.said = $('.cbt-attack .action-result').textContent; selectCombatant(at('Dragon')); r.actions = $$('.cbt-panel .action-quick-btn').length; toggleStatBlock(at('Dragon')); r.block = !!$('.stat-block-panel.open'); renderApp(); r.stays = !!$('.stat-block-panel.open'); return r;
     });
-    check('characters roll their own attacks from the panel, safely', act.safe && act.rows === 2 && /attack:.*damage:/s.test(act.said), act);
+    check('characters roll their own attacks from the panel, safely', act.safe && act.rows === 2 && /To hit \d+.*Damage \d+/s.test(act.said), act);
     check('creatures have their actions and full stat block', act.actions > 3 && act.block && act.stays, act);
 
     // A request that arrives while the GM is typing

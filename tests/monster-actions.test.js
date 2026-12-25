@@ -1,5 +1,5 @@
 // Reading what a monster's action rolls, from the wording the books use. Run: node tests/monster-actions.test.js
-const { parseMonsterAction, monsterActionText, rollMonsterDamage } = require('../attack-rules.js');
+const { parseMonsterAction, monsterActionText, rollMonsterDamage, actionDamageSave, attackDamageGroup } = require('../attack-rules.js');
 let n = 0, bad = 0;
 const is = (label, got, want) => { n++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) { bad++; console.log(`FAIL ${label}\n  got  ${a}\n  want ${b}`); } };
 const dmg = d => parseMonsterAction(d).damage.map(g => g.parts.map(p => `${p.dice || p.flat} ${p.type}`.trim()).join(' + '));
@@ -34,6 +34,28 @@ is('roll', (r => [r.total, r.parts.map(p => p.total)])(rollMonsterDamage(g, fals
 is('a critical doubles the dice, not the bonus', rollMonsterDamage(g, true, high).total, 62);
 is('flat damage does not change on a critical', rollMonsterDamage({ parts: [{ flat: 1, type: 'slashing' }] }, true, high).total, 1);
 is('never below zero', rollMonsterDamage({ parts: [{ dice: '1d4-3', type: '' }] }, false, () => 1).total, 0);
+
+// The save that goes with one damage roll
+const saveOf = (d, i = 0) => actionDamageSave(d, parseMonsterAction(d).damage[i]);
+is('save: a breath halves', saveOf(breath), { ability: 'Constitution', dc: 18, half: true });
+is('save: none when a success avoids it', saveOf('dex DC 16, one creature within 120 feet.  27 (6d8) Fire damage, and the target is slowed.'), { ability: 'Dexterity', dc: 16, half: false });
+is('save: the bite itself has none', saveOf(bite), null);
+is('save: the poison behind the bite does', saveOf(bite, 1), { ability: 'Constitution', dc: 11, half: false });
+is('save: half after a hit', saveOf('+8 to hit, reach 5 ft. Hit: 12 (2d8 + 3) piercing damage, and the target must make a DC 15 Constitution saving throw, taking 31 (7d8) poison damage on a failed save, or half as much damage on a successful one.', 1), { ability: 'Constitution', dc: 15, half: true });
+is('save: an escape DC is not a save', saveOf('+7 to hit, reach 10 ft. Hit: 9 (1d10 + 4) bludgeoning damage. The target is grappled (escape DC 15). Until this grapple ends, the target takes 7 (2d6) acid damage at the start of each of its turns.', 1), null);
+
+// Damage typed on a character's attack
+const typed = s => { const x = attackDamageGroup(s); return x && x.parts.map(p => `${p.dice || p.flat} ${p.type}`.trim()).join(' | '); };
+is('attack: plain', typed('1d8+3 slashing'), '1d8+3 slashing');
+is('attack: spaces and a real minus', typed('1d6 \u2212 1 Bludgeoning'), '1d6-1 bludgeoning');
+is('attack: every part', typed('1d8 + 3 slashing + 2d6 fire'), '1d8+3 slashing | 2d6 fire');
+is('attack: plus and and', typed('d10 piercing plus 1d4 cold damage and 2 acid'), '1d10 piercing | 1d4 cold | 2 acid');
+is('attack: flat', typed('5 bludgeoning'), '5 bludgeoning');
+is('attack: one beam, not all', typed('1d10 force ×3 beams'), '1d10 force');
+is('attack: the either-or note is left out', typed('1d8 necrotic (1d12 if hurt)'), '1d8 necrotic');
+is('attack: no type', typed('2d6'), '2d6');
+is('attack: a described type', typed('1d8 magical slashing'), '1d8 slashing');
+is('attack: nothing to roll', [typed('—'), typed(''), typed('see notes')], [null, null, null]);
 
 const all = Object.values(JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../data/monsters.json'), 'utf8'))).flat();
 const acts = all.flatMap(m => ['actions', 'bonus_actions', 'reactions', 'legendary_actions'].flatMap(t => (m[t] || []).map(a => a.desc || '')));

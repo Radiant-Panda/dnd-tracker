@@ -3080,7 +3080,12 @@ async function applyCombatRequest(reqId) {
   const rows = _reqTargetRows(req, init, edits).filter(r => !r.gone);
   if (!rows.length) { showToast('Nothing to apply — the targets are gone.'); renderApp(); return; }
 
-  const snapshots = rows.map(r => _snapshotRow(r.cb));
+  _applyTargetRows(req, rows);
+  saveData(db); renderApp();
+}
+// Deals (or heals) every target's amount, with one log line and one Undo. Returns the undo id.
+function _applyTargetRows(req, rows) {
+  const init = getInitiative(), snapshots = rows.map(r => _snapshotRow(r.cb));
   const results = [];
   rows.forEach(r => {
     const i = init.combatants.findIndex(c => c.id === r.t.cbId);   // summons may vanish mid-request
@@ -3094,7 +3099,7 @@ async function applyCombatRequest(reqId) {
   const undoId = uid();
   init.undo = [{ id: undoId, text, snapshots }, ...(init.undo || [])].slice(0, 10);
   combatLog(text, { undoId });
-  saveData(db); renderApp();
+  return undoId;
 }
 
 function undoCombatRequest(undoId) {
@@ -3103,6 +3108,7 @@ function undoCombatRequest(undoId) {
   if (!u) return;
   const gone = u.snapshots.filter(s => !_restoreRow(init, s)).map(s => s.name);
   init.undo = init.undo.filter(x => x.id !== undoId);
+  Object.values(_actionRolls).forEach(r => { if (r.undoId === undoId) delete r.undoId; });   // the roll can be given to someone again
   _syncLinkedCombatants(init);
   combatLog(`Undid: ${u.text}${gone.length ? ` — ${gone.join(', ')} ${gone.length > 1 ? 'were' : 'was'} gone, not restored` : ''}`);
   saveData(db); renderApp();
@@ -3187,9 +3193,9 @@ function _pvSenders(ch) {
   (ch.companionIds || []).map(id => (db.companions || {})[id]).filter(Boolean).forEach(c => out.push({ id: c.id, name: c.name }));
   return out;
 }
-function openSendRequestModal() {
+function openSendRequestModal(filled) {
   _reqDraft = { from: '', kind: 'damage', parts: [{ amount: '', type: 'slashing' }], heal: '', isSave: false,
-    onSave: 'half', ability: '', dc: '', note: '', targets: {}, error: '' };
+    onSave: 'half', ability: '', dc: '', note: '', targets: {}, error: '', ...(filled || {}) };
   _renderSendRequestModal();
 }
 function _renderSendRequestModal() {
@@ -3297,7 +3303,9 @@ async function sendCombatRequest() {
   const btn = document.getElementById('req-send-btn'); if (btn) btn.disabled = true;
   try {
     await _reqStore.send(_pvGmUid, _PV_CAMPAIGN, built.req);
+    const rolled = _reqDraft.rolled;
     _reqDraft = null; closeModal(); showToast('Sent to the GM');
+    if (rolled) _clearSentRoll(rolled);
   } catch (e) {
     console.warn('[Requests] send failed:', e);
     _reqDraft.error = "Couldn't send — try again."; _renderSendRequestModal();
@@ -3823,10 +3831,14 @@ let _actionRolls = {};
 
 // who: a row number in the fight, or 'c:<id>' for a companion's sheet
 function _monsterAction(who, idx, type) {
-  const sb = String(who).startsWith('c:') ? (db.companions || {})[String(who).slice(2)]?.statBlock : getInitiative().combatants[who]?.statBlock;
+  const sb = String(who).startsWith('c:') ? _companionById(String(who).slice(2))?.statBlock : getInitiative().combatants[who]?.statBlock;
   return sb?.[_ACTION_LISTS[type]]?.[idx];
 }
-function _actionKey(who, idx, type) { return `${String(who).startsWith('c:') ? who : getInitiative()?.combatants?.[who]?.id}|${type}|${idx}`; }
+function _actionKey(who, idx, type) {
+  const cb = String(who).startsWith('c:') ? null : getInitiative()?.combatants?.[who];
+  const name = type === 'attack' ? '|' + (db.characters[cb?.charId]?.attacks?.[idx]?.name || '') : '';   // attacks can be swapped mid-fight
+  return `${cb ? cb.id : who}|${type}|${idx}${name}`;
+}
 function _damageText(g) { return g.parts.map(p => `${p.dice || p.flat} ${p.type}`.trim()).join(' + '); }
 
 // Name of an action: unfolds what it says, and folds it away again
@@ -3842,7 +3854,17 @@ function showActionPopover(who, idx, type) {
 }
 function _rollRow(btn) {
   const row = btn.closest('.action-row'), { who, idx, type } = row.dataset;
-  return { row, key: _actionKey(who, idx, type), info: parseMonsterAction(_monsterAction(who, idx, type)?.desc) };
+  const key = _actionKey(who, idx, type);
+  if (type === 'attack') return { row, key, ..._attackRoll(db.characters[getInitiative().combatants[who]?.charId], idx) };
+  const action = _monsterAction(who, idx, type), info = parseMonsterAction(action?.desc);
+  return { row, key, info, name: cleanAbilityName(action?.name || ''), saveOf: g => actionDamageSave(action?.desc, g) };
+}
+// A character's attack, in the same shape as a creature's action
+function _attackRoll(ch, idx) {
+  const atk = ch?.attacks?.[idx]; if (!atk) return { info: { hit: null, damage: [] }, name: '', saveOf: () => null };
+  const live = _syncAutoAttacks(ch)[idx], group = attackDamageGroup(atk.damage);
+  const save = live?.save ? { ability: live.save, dc: parseInt(String(live.bonus).replace(/\D/g, '')) || 0, half: false } : null;
+  return { info: { hit: save ? null : (parseInt(atk.bonus) || 0) - exhaustionPenalty(ch), damage: group ? [group] : [] }, name: atk.name || 'Attack', saveOf: () => save };
 }
 function _showActionRoll(row, key) {
   const el = row.querySelector('.action-result'); el.innerHTML = _actionResultHtml(key);
@@ -3854,16 +3876,19 @@ function rollActionAttack(btn) {
   _showActionRoll(row, key);
 }
 function rollActionDamage(btn, group) {
-  const { row, key, info } = _rollRow(btn), g = info.damage[group]; if (!g) return;
-  const last = _actionRolls[key] || {}, crit = last.d20 === 20 && !g.afterSave;
-  _actionRolls[key] = { ...last, damage: { ...rollMonsterDamage(g, crit), crit, half: !!info.save?.half } };
+  const { row, key, info, name, saveOf } = _rollRow(btn), g = info.damage[group];
+  if (!g) { showToast('No damage dice set.'); return; }
+  const prev = _actionRolls[key], last = prev && !prev.undoId ? prev : {}, crit = last.d20 === 20 && !g.afterSave;   // an applied hit is over, critical included
+  const save = saveOf(g);
+  _actionRolls[key] = { d20: last.d20, bonus: last.bonus, name, damage: { ...rollMonsterDamage(g, crit), crit, save, half: !!save?.half } };
   _showActionRoll(row, key);
 }
 function _actionResultHtml(key) {
   const r = _actionRolls[key]; if (!r) return '';
   const out = [], sign = n => n ? ` ${n > 0 ? '+' : '−'} ${Math.abs(n)}` : '';
   if (r.d20) out.push(`<span class="attack-result${r.d20 === 20 ? ' is-crit' : r.d20 === 1 ? ' is-miss' : ''}">To hit <strong>${r.d20 + r.bonus}</strong> <small>${r.d20 === 20 ? 'Critical hit!' : r.d20 === 1 ? 'Natural 1, misses' : `d20: ${r.d20}${sign(r.bonus)}`}</small></span>`);
-  if (r.damage) out.push(`<span class="damage-result">Damage <strong>${r.damage.total}</strong>${r.damage.half ? ` (half: ${Math.floor(r.damage.total / 2)})` : ''} <small>${r.damage.crit ? 'Critical, dice doubled. ' : ''}${r.damage.parts.map(p => esc(`${p.total} ${p.type}`.trim()) + (p.rolls.length ? ` (${p.rolls.join('+')}${sign(p.bonus)})` : '')).join(', ')}</small></span>`);
+  if (r.damage) out.push(`<span class="damage-result">Damage <strong>${r.damage.total}</strong>${r.damage.half ? ` (half: ${r.damage.parts.reduce((a, p) => a + Math.floor(p.total / 2), 0)})` : ''} <small>${r.damage.crit ? 'Critical, dice doubled. ' : ''}${r.damage.parts.map(p => esc(`${p.total} ${p.type}`.trim()) + (p.rolls.length ? ` (${p.rolls.join('+')}${sign(p.bonus)})` : '')).join(', ')}</small></span>`);
+  if (r.damage) out.push(_rollNextHtml(key));
   return out.join('');
 }
 
@@ -4783,6 +4808,7 @@ function renderAttacksSection(ch) {
         </tr>`).join('')}
       </tbody>
     </table>
+    <div class="roll-send" id="roll-send" aria-live="polite">${_sheetRollHtml(ch.id)}</div>
     <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.5rem">
       <button class="btn btn-sm" onclick="addAttack()">Add attack</button>
       <button class="btn btn-sm" onclick="openWeaponPicker()">Pick weapon</button>
@@ -10224,25 +10250,44 @@ function rollDamage(i, charId = currentCharId) {
   if (ch) _syncAutoAttacks(ch);
   if (!atk?.damage) { showToast('No damage dice set.'); return; }
 
-  // Flat damage, no dice (an unarmed strike for non-Monks, a Blowgun)
-  const flatMatch = atk.damage.trim().match(/^(\d+)(\s|$)/);
-  if (flatMatch) {
-    const dmgType = atk.damage.trim().split(/\s+/).slice(1).join(' ');
-    showToast(`<strong>${esc(atk.name || 'Attack')} damage:</strong> <strong>${parseInt(flatMatch[1])}</strong> ${esc(dmgType)}`);
-    return;
-  }
-
-  const diceStr = atk.damage.trim().split(/\s+/)[0];
-  const m = diceStr.match(/^(\d+)d(\d+)([+-]\d+)?/i);
-  if (!m) { showToast(`Cannot parse: <strong>${esc(atk.damage)}</strong>`); return; }
-  const count = parseInt(m[1]), sides = parseInt(m[2]), bonus = parseInt(m[3] || '0');
-  const rolls = Array.from({length: count}, () => Math.floor(Math.random() * sides) + 1);
-  const rollSum = rolls.reduce((a, b) => a + b, 0);
-  const total = rollSum + bonus;
-  const rollsStr = count === 1 ? `${rolls[0]}` : `${rolls.join('+')}=${rollSum}`;
-  const bonusStr = bonus > 0 ? ` + ${bonus}` : bonus < 0 ? ` \u2212 ${Math.abs(bonus)}` : '';
+  const group = attackDamageGroup(atk.damage), name = `<strong>${esc(atk.name || 'Attack')} damage:</strong>`;
+  if (!group) { showToast(`Cannot parse: <strong>${esc(atk.damage)}</strong>`); return; }
+  const roll = rollMonsterDamage(group, false);
+  const partText = (p, i) => {
+    if (!p.rolls.length) return '';   // flat damage: an unarmed strike for non-Monks, a Blowgun
+    const sum = p.rolls.reduce((x, y) => x + y, 0), [dice] = group.parts[i].dice.split(/[+-]/);
+    return `${dice}(${p.rolls.length === 1 ? p.rolls[0] : `${p.rolls.join('+')}=${sum}`})${p.bonus > 0 ? ` + ${p.bonus}` : p.bonus < 0 ? ` \u2212 ${Math.abs(p.bonus)}` : ''} = `;
+  };
   const perBeam = /×\d+ beams/.test(atk.damage) ? ' (one beam; each beam rolls to hit)' : '';
-  showToast(`<strong>${esc(atk.name || 'Attack')} damage:</strong> ${count}d${sides}(${rollsStr})${bonusStr} = <strong>${total}</strong>${perBeam}`);
+  if (roll.parts.length === 1) {
+    const p = roll.parts[0];
+    showToast(`${name} ${partText(p, 0)}<strong>${p.total}</strong>${p.rolls.length ? '' : ` ${esc(p.type)}`}${perBeam}`);
+  } else showToast(`${name} <strong>${roll.total}</strong> (${roll.parts.map((p, i) => `${partText(p, i)}${p.total} ${esc(p.type)}`.trim()).join(', ')})`, 7000);
+
+  _sheetRoll = _canSendRolls() && { charId, name: atk.name || 'Attack', damage: { ...roll, save: _attackRoll(ch, i).saveOf() } };
+  const line = document.getElementById('roll-send'); if (line) line.innerHTML = _sheetRollHtml(charId);
+}
+
+// ── A player's roll, on its way to the GM ──
+let _sheetRoll = null;   // the last damage rolled on a sheet. Never saved.
+function _canSendRolls() { const init = getCampaign()?.initiative; return IS_PLAYER_VIEW && !!init?.combatId && !!init.combatants?.length; }
+function _rolledText(d) { return d.parts.map(p => esc(`${p.total} ${p.type}`.trim())).join(' + '); }
+function _sheetRollHtml(charId) {
+  if (!_sheetRoll || _sheetRoll.charId !== charId || !_canSendRolls()) return '';
+  return `<span><b>${esc(_sheetRoll.name)}</b>: ${_rolledText(_sheetRoll.damage)}</span><button class="btn btn-sm btn-primary" onclick="sendRollToGm()">Send to GM</button>`;
+}
+// Opens the usual form with the roll filled in. key: a companion's action, or nothing for the sheet's own attack
+function sendRollToGm(key) {
+  const r = key ? _actionRolls[key] : _sheetRoll; if (!r?.damage || !_canSendRolls()) return;
+  const { parts, save } = r.damage, typed = parts.slice(0, 4), known = p => DAMAGE_TYPES.includes(p.type);
+  openSendRequestModal({ from: key ? key.slice(2).split('|')[0] : '', note: String(r.name || '').slice(0, 100), rolled: key || 'sheet',
+    parts: typed.map(p => ({ amount: String(p.total), type: known(p) ? p.type : 'slashing' })),
+    ...(save ? { isSave: true, onSave: save.half ? 'half' : 'none', ability: save.ability.slice(0, 3).toUpperCase(), dc: save.dc ? String(save.dc) : '' } : {}),
+    error: typed.every(known) ? '' : "This roll doesn't say its damage type. Please check it." });
+}
+function _clearSentRoll(rolled) {
+  if (rolled === 'sheet') _sheetRoll = null; else delete _actionRolls[rolled];
+  renderApp();
 }
 function updateCurrency(coin, value) {
   const ch = db.characters[currentCharId];
