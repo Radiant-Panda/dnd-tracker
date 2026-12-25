@@ -100,7 +100,7 @@ function _combatRowHtml(cb, i, isActive, isSel) {
       <div class="init-top">${_combatKindHtml(cb, isActive)}${_combatConcHtml(cb)}${gm && cb.notes ? `<span class="notes-preview" title="${esc(cb.notes)}">${esc(cb.notes)}</span>` : ''}</div>
     </div>
     <div class="init-marks"><div class="condition-row">${_conditionRowHtml(i, cb.conditions, { ..._condOpts(cb), noAdd: true })}</div>${_legendaryHtml(cb, i, true)}</div>
-    <div class="init-stats"><span class="init-ac" title="Armor class">${Look.emblem('shield')}<small>AC</small><strong>${esc(cb.ac)}</strong></span>${_combatHpHtml(cb, i)}</div>
+    <div class="init-stats">${_hidesNumbers(cb) ? '' : `<span class="init-ac" title="Armor class">${Look.emblem('shield')}<small>AC</small><strong>${esc(cb.ac)}</strong></span>`}${_combatHpHtml(cb, i)}</div>
     ${_concCheckHtml(cb, i)}
   </div>`;
 }
