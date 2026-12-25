@@ -144,7 +144,7 @@ const { launch, openApp } = require('./browser');
       app.innerHTML = renderCompanionSheet(comp);
       const atkBtn = [...app.querySelectorAll('.action-quick-btn')].find(b => b.querySelector('.action-badge'));
       atkBtn?.click();
-      check('attack buttons open the roll pop-up', !!document.querySelector('.action-popover .attack-roll-btn'), document.querySelector('.action-popover')?.innerHTML?.slice(0, 120));
+      check('attack buttons open the roll pop-up', !!document.querySelector('.action-popover')?.closest('.action-row').querySelector('.attack-roll-btn'), document.querySelector('.action-popover')?.innerHTML?.slice(0, 120));
     } catch (e) { check('companion sheet runs', false, e.message + ' ' + (e.stack || '').split('\n')[1]); }
   });
 

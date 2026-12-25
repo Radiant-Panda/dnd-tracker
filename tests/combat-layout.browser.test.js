@@ -70,6 +70,22 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
     });
     check('one Undo takes back a whole area hit, death saves included', area.hit !== area.before && area.fails === 2 && JSON.stringify(JSON.parse(area.after)[1]) === JSON.stringify(JSON.parse(area.before)[1]) && JSON.parse(area.before)[0].filter(x => x[0] !== 'Moss').every(x => JSON.stringify(JSON.parse(area.after)[0]).includes(JSON.stringify(x))), area);
 
+    const mon = await pg.evaluate(() => {
+      fight(); const r = {}, rnd = Math.random; selectCombatant(at('Dragon'));
+      const rowOf = n => $$('.cbt-panel .action-row').find(x => x.querySelector('b').textContent.startsWith(n)), res = n => rowOf(n).querySelector('.action-result').textContent;
+      Math.random = () => 0.5; press(rowOf('Rend'), 'Hit'); press(rowOf('Rend'), 'Damage'); r.both = res('Rend');            // 11 + 11; 5+5+6 and 4+4
+      renderApp(); r.stays = res('Rend') === r.both;
+      Math.random = () => 0.999; press(rowOf('Rend'), 'Hit'); r.fresh = !/Damage/.test(res('Rend')); press(rowOf('Rend'), 'Damage'); r.crit = res('Rend');   // 4d8 + 6 and 4d6
+      Math.random = () => 0.5; press(rowOf('Poison Breath'), 'Damage'); r.breath = res('Poison Breath'); r.save = rowOf('Poison Breath').textContent;       // 16 × 4
+      rowOf('Poison Breath').querySelector('.action-quick-btn').click(); r.reads = $('.action-popover')?.textContent; rowOf('Poison Breath').querySelector('.action-quick-btn').click(); r.folds = !$('.action-popover');
+      selectCombatant(at('Dead Rat')); press(rowOf('Bite'), 'Damage'); r.flat = res('Bite');
+      Math.random = rnd; nextTurn(); selectCombatant(at('Dragon')); r.cleared = !res('Rend'); return r;
+    });
+    check('a monster rolls all of its damage and keeps the attack roll in view', /To hit 22/.test(mon.both) && /Damage 24/.test(mon.both) && /16 slashing/.test(mon.both) && /8 poison/.test(mon.both) && mon.stays && mon.fresh, mon);
+    check('a monster critical doubles the dice', /Critical/.test(mon.crit) && /Damage 62/.test(mon.crit), mon.crit);
+    check('a breath shows its save and half damage; a flat 1 can be rolled', /Damage 64/.test(mon.breath) && /half: 32/.test(mon.breath) && /Constitution save DC 18/.test(mon.save) && /Damage 1/.test(mon.flat), mon);
+    check('an action unfolds to plain wording, and rolls clear on the next turn', /^Constitution save, DC 18/.test(mon.reads) && mon.folds && mon.cleared, mon);
+
     const conc = await pg.evaluate(() => { const r = {}, spell = () => db.characters.pc1.activeConcentration; fight(); db.characters.pc1.activeConcentration = { spellName: 'Moonbeam', castLevel: 2 }; cb('Fern')._concCheck = { dc: 10, spell: 'Moonbeam' }; renderApp(); press($('.conc-warning'), 'Kept it'); r.kept = !!spell() && !cb('Fern')._concCheck; cb('Fern')._concCheck = { dc: 10, spell: 'Moonbeam' }; renderApp(); press($('.conc-warning'), 'Lost it'); r.lost = !spell() && !cb('Fern')._concCheck; return r; });
     check('a concentration check is answered with Kept it or Lost it', conc.kept && conc.lost, conc);
 

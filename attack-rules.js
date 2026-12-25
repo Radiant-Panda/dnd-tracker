@@ -89,6 +89,49 @@ function autoWeaponFrom(atk) {
   return splitDamage(atk.damage);
 }
 
+// ── Monster actions: what an action rolls, read from the wording the books use ──
+const _MA_ABILITIES = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+const _MA_DAMAGE = /(?:\b\d+\s*\(\s*)?(\d+d\d+(?:\s*[+-]\s*\d+)?)\)?\s+(?:(\w+)\s+)?damage\b|\b(\d+)\s+(\w+)\s+damage\b/gi;
+
+// { hit, save: { ability, dc, half }, damage: [{ parts: [{ dice | flat, type }], afterSave }] }
+// Parts of one entry are rolled together; separate entries are separate rolls (two hands, a failed save, one of several rays).
+function parseMonsterAction(desc) {
+  const text = String(desc || '').replace(/−/g, '-');
+  const hit = text.match(/([+-]\d+)\s+to hit/i);
+  const saves = [...text.matchAll(/\b(str|dex|con|int|wis|cha)(?:,\w+)* DC (\d+)|DC (\d+) (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) sav/gi)];
+  const save = !hit && saves.length === 1 ? { ability: _MA_ABILITIES[(saves[0][1] || saves[0][4]).slice(0, 3).toLowerCase()], dc: +(saves[0][2] || saves[0][3]), half: /half (as much )?damage|half as much/i.test(text) } : null;
+  const attack = !!hit || /automatic hit/i.test(text), from = attack ? Math.max(0, text.search(/Hit:/i)) : 0, damage = [];
+  let end = from;
+  for (const m of text.slice(from).matchAll(_MA_DAMAGE)) {
+    const at = from + m.index, between = text.slice(end, at);
+    if (m[3] && !(attack && !damage.length && /^Hit:\s*$/i.test(between))) continue;   // a bare number only counts as what the attack does
+    const part = m[1] ? { dice: m[1].replace(/\s/g, ''), type: (m[2] || '').toLowerCase() } : { flat: +m[3], type: m[4].toLowerCase() };
+    if (damage.length && /^,?\s*(plus|and)\s*$/i.test(between)) damage[damage.length - 1].parts.push(part);
+    else if (damage.length > 1 && /^[^.]*,\s*plus\s*$/i.test(between)) damage.forEach(g => { if (!g.afterSave) g.parts.push({ ...part }); });
+    else damage.push({ parts: [part], ...(attack && /\bDC \d+/.test(text.slice(from, at)) ? { afterSave: true } : {}) });
+    end = at + m[0].length;
+  }
+  const seen = new Set();
+  return { hit: hit ? +hit[1] : null, save, damage: damage.filter(g => { const k = JSON.stringify(g); return !seen.has(k) && seen.add(k); }) };
+}
+// The books' shorthand ("m,r +5 to hit", "con DC 18") in words
+function monsterActionText(desc) {
+  return String(desc || '')
+    .replace(/^(m|r|m,r|r,m) (?=[+-]\d)/, (_, k) => ({ m: 'Melee', r: 'Ranged' }[k] || 'Melee or ranged') + ' attack: ')
+    .replace(/to hit to hit/g, 'to hit').replace(/ ?\[Area of Effect\]/g, '')
+    .replace(/\b((?:(?:str|dex|con|int|wis|cha),?)+) DC (?=\d)/g, (_, k) => k.split(',').filter(Boolean).map(a => _MA_ABILITIES[a]).join(' or ') + ' save, DC ')
+    .replace(/Half damage\./g, 'Half damage on a success.').replace(/ {2,}/g, ' ').trim();
+}
+// A critical hit doubles the dice, never the bonus
+function rollMonsterDamage(group, crit, die = s => Math.floor(Math.random() * s) + 1) {
+  const parts = group.parts.map(p => {
+    if (!p.dice) return { type: p.type, rolls: [], bonus: p.flat, total: p.flat };
+    const m = p.dice.match(/^(\d+)d(\d+)([+-]\d+)?$/), rolls = Array.from({ length: m[1] * (crit ? 2 : 1) }, () => die(+m[2])), bonus = +(m[3] || 0);
+    return { type: p.type, rolls, bonus, total: Math.max(0, rolls.reduce((a, b) => a + b, 0) + bonus) };
+  });
+  return { parts, total: parts.reduce((a, p) => a + p.total, 0) };
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { isMonkWeapon, weaponStats, cantripTier, cantripStats, splitDamage, autoWeaponFrom };
+  module.exports = { parseMonsterAction, monsterActionText, rollMonsterDamage, isMonkWeapon, weaponStats, cantripTier, cantripStats, splitDamage, autoWeaponFrom };
 }

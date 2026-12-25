@@ -2746,7 +2746,7 @@ function sortInitiative() {
 }
 function nextTurn() {
   const init=getInitiative(); if(!init.combatants.length) return;
-  _combatSel = null; _combatStatOpen = false;   // the side panel follows the turn
+  _combatSel = null; _combatStatOpen = false; _actionRolls = {};   // the side panel follows the turn
   // Clear concentration warnings from all combatants at turn change
   init.combatants.forEach(cb => delete cb._concCheck);
   // Decrement timed conditions on the combatant whose turn just ended
@@ -3807,16 +3807,6 @@ function addMonsterToCombat(m) {
   saveData(db); closeModal(); showCampaign(currentCampaignId, 'initiative');
 }
 
-function parseAttackInfo(desc) {
-  const hitMatch = desc.match(/([+-]\d+)\s+to hit/i);
-  const dmgMatch = desc.match(/(\d+d\d+(?:\s*[+-]\s*\d+)?)\)?\s+(\w+)\s+damage/i);
-  return {
-    attackBonus: hitMatch ? hitMatch[1] : null,
-    damageDice: dmgMatch ? dmgMatch[1].replace(/\s/g,'') : null,
-    damageType: dmgMatch ? dmgMatch[2] : null
-  };
-}
-
 function rollDice(diceStr) {
   const parts = diceStr.match(/^(\d+)d(\d+)([+-]\d+)?$/);
   if (!parts) return { total: 0, rolls: [], modifier: 0, formula: diceStr };
@@ -3826,83 +3816,71 @@ function rollDice(diceStr) {
   return { total: rolls.reduce((s,r)=>s+r,0)+mod, rolls, modifier: mod, formula: diceStr };
 }
 
-function showActionPopover(combatantIdx, actionIdx, actionType) {
-  // Close any existing popover
+const _ACTION_LISTS = { action: 'actions', bonus: 'bonus_actions', reaction: 'reactions', legendary: 'legendary_actions' };
+const _ACTION_KINDS = { bonus: 'Bonus action', reaction: 'Reaction', legendary: 'Legendary action' };
+// Last roll of each action, so it is still there after the screen is redrawn. Never saved.
+let _actionRolls = {};
+
+// who: a row number in the fight, or 'c:<id>' for a companion's sheet
+function _monsterAction(who, idx, type) {
+  const sb = String(who).startsWith('c:') ? (db.companions || {})[String(who).slice(2)]?.statBlock : getInitiative().combatants[who]?.statBlock;
+  return sb?.[_ACTION_LISTS[type]]?.[idx];
+}
+function _actionKey(who, idx, type) { return `${String(who).startsWith('c:') ? who : getInitiative()?.combatants?.[who]?.id}|${type}|${idx}`; }
+function _damageText(g) { return g.parts.map(p => `${p.dice || p.flat} ${p.type}`.trim()).join(' + '); }
+
+// Name of an action: unfolds what it says, and folds it away again
+function showActionPopover(who, idx, type) {
+  const action = _monsterAction(who, idx, type), row = document.getElementById(`action-btn-${who}-${type}-${idx}`)?.closest('.action-row');
+  if (!action || !row) return;
+  const open = row.querySelector('.action-popover');
   document.querySelectorAll('.action-popover').forEach(el => el.remove());
-
-  const sb = typeof combatantIdx === 'string' && combatantIdx.startsWith('c:')
-    ? (db.companions || {})[combatantIdx.slice(2)]?.statBlock
-    : getInitiative().combatants[combatantIdx]?.statBlock;
-  if (!sb) return;
-  const actionList = actionType === 'legendary' ? sb.legendary_actions :
-                     actionType === 'reaction' ? sb.reactions :
-                     actionType === 'bonus' ? sb.bonus_actions : sb.actions;
-  const action = actionList[actionIdx];
-  if (!action) return;
-
-  const attack = parseAttackInfo(action.desc || '');
-  const btn = document.getElementById(`action-btn-${combatantIdx}-${actionType}-${actionIdx}`);
-
-  let popHtml = `<div class="action-popover" id="action-popover-${combatantIdx}">`;
-  popHtml += `<div class="action-popover-header"><strong>${esc(cleanAbilityName(action.name))}</strong><button class="action-popover-close" onclick="this.closest('.action-popover').remove()">&times;</button></div>`;
-
-  if (attack.attackBonus || attack.damageDice) {
-    popHtml += `<div class="action-popover-attack">`;
-    if (attack.attackBonus) popHtml += `<span class="attack-bonus">${attack.attackBonus} to hit</span><button class="btn btn-sm dice-roll-btn attack-roll-btn" onclick="rollActionAttack(this,'${attack.attackBonus}')" title="Roll to hit">&#127919;</button>`;
-    if (attack.damageDice) {
-      popHtml += `<span class="attack-damage">${attack.damageDice} ${attack.damageType||''}</span>`;
-      popHtml += `<button class="btn btn-sm dice-roll-btn" onclick="rollActionDamage(this,'${attack.damageDice}')" title="Roll damage">&#127922;</button>`;
-    }
-    popHtml += `</div>`;
-  }
-
-  popHtml += `<div class="action-popover-desc">${esc(action.desc||'')}</div>`;
-  popHtml += `</div>`;
-
-  if (btn) btn.insertAdjacentHTML('afterend', popHtml);
+  document.querySelectorAll('.action-quick-btn[aria-expanded="true"]').forEach(el => el.setAttribute('aria-expanded', 'false'));
+  if (open) return;
+  row.querySelector('.action-quick-btn').setAttribute('aria-expanded', 'true');
+  row.insertAdjacentHTML('beforeend', `<div class="action-popover"><div class="action-popover-desc">${esc(monsterActionText(action.desc)) || 'No description.'}</div></div>`);
+}
+function _rollRow(btn) {
+  const row = btn.closest('.action-row'), { who, idx, type } = row.dataset;
+  return { row, key: _actionKey(who, idx, type), info: parseMonsterAction(_monsterAction(who, idx, type)?.desc) };
+}
+function _showActionRoll(row, key) {
+  const el = row.querySelector('.action-result'); el.innerHTML = _actionResultHtml(key);
+  el.classList.remove('dice-flash'); void el.offsetWidth; el.classList.add('dice-flash');
+}
+function rollActionAttack(btn) {
+  const { row, key, info } = _rollRow(btn), d20 = Math.floor(Math.random() * 20) + 1;
+  _actionRolls[key] = { d20, bonus: info.hit || 0 };
+  _showActionRoll(row, key);
+}
+function rollActionDamage(btn, group) {
+  const { row, key, info } = _rollRow(btn), g = info.damage[group]; if (!g) return;
+  const last = _actionRolls[key] || {}, crit = last.d20 === 20 && !g.afterSave;
+  _actionRolls[key] = { ...last, damage: { ...rollMonsterDamage(g, crit), crit, half: !!info.save?.half } };
+  _showActionRoll(row, key);
+}
+function _actionResultHtml(key) {
+  const r = _actionRolls[key]; if (!r) return '';
+  const out = [], sign = n => n ? ` ${n > 0 ? '+' : '−'} ${Math.abs(n)}` : '';
+  if (r.d20) out.push(`<span class="attack-result${r.d20 === 20 ? ' is-crit' : r.d20 === 1 ? ' is-miss' : ''}">To hit <strong>${r.d20 + r.bonus}</strong> <small>${r.d20 === 20 ? 'Critical hit!' : r.d20 === 1 ? 'Natural 1, misses' : `d20: ${r.d20}${sign(r.bonus)}`}</small></span>`);
+  if (r.damage) out.push(`<span class="damage-result">Damage <strong>${r.damage.total}</strong>${r.damage.half ? ` (half: ${Math.floor(r.damage.total / 2)})` : ''} <small>${r.damage.crit ? 'Critical, dice doubled. ' : ''}${r.damage.parts.map(p => esc(`${p.total} ${p.type}`.trim()) + (p.rolls.length ? ` (${p.rolls.join('+')}${sign(p.bonus)})` : '')).join(', ')}</small></span>`);
+  return out.join('');
 }
 
-function rollActionAttack(btnEl, bonusStr) {
-  const bonus = parseInt(bonusStr) || 0;
-  const d20 = Math.floor(Math.random() * 20) + 1;
-  let el = btnEl.parentElement.querySelector('.attack-result');
-  if (!el) { btnEl.insertAdjacentHTML('afterend', `<span class="dice-result attack-result"></span>`); el = btnEl.parentElement.querySelector('.attack-result'); }
-  el.textContent = `= ${d20 + bonus} [d20 ${d20} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)}]${d20 === 20 ? ' — critical!' : d20 === 1 ? ' — natural 1' : ''}`;
-  el.classList.add('dice-flash');
-  setTimeout(() => el.classList.remove('dice-flash'), 400);
-}
-function rollActionDamage(btnEl, diceStr) {
-  const result = rollDice(diceStr);
-  let resultEl = btnEl.closest('.action-popover-attack').querySelector('.dice-result');
-  if (!resultEl) {
-    btnEl.insertAdjacentHTML('afterend', `<span class="dice-result"></span>`);
-    resultEl = btnEl.closest('.action-popover-attack').querySelector('.dice-result');
-  }
-  resultEl.textContent = `= ${result.total} [${result.rolls.join('+')}${result.modifier?result.modifier>0?'+'+result.modifier:result.modifier:''}]`;
-  resultEl.classList.add('dice-flash');
-  setTimeout(() => resultEl.classList.remove('dice-flash'), 400);
-}
-
-// Quick-reference action buttons
+// Every action of a creature, with its rolls ready to press
 function _actionQuickBar(sb, combatantIdx, opts = {}) {
-  const allActions = [];
-  (sb.actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'action'}));
-  (sb.bonus_actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'bonus'}));
-  (sb.reactions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'reaction'}));
-  (sb.legendary_actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'legendary'}));
-
-  let html = '';
-  if (allActions.length) {
-    html += `<div class="action-quick-bar">`;
-    allActions.forEach(a => {
-      const atk = parseAttackInfo(a.desc||'');
-      const badge = atk.attackBonus ? ` <span class="action-badge">${atk.attackBonus}</span>` : '';
-      const src = opts.source ? `'${opts.source}'` : combatantIdx;
-      html += `<button class="btn btn-sm action-quick-btn" id="action-btn-${opts.source || combatantIdx}-${a.type}-${a.idx}" onclick="showActionPopover(${src},${a.idx},'${a.type}')">${esc(cleanAbilityName(a.name))}${badge}</button>`;
-    });
-    html += `</div>`;
-  }
-  return html;
+  const who = opts.source || combatantIdx, rows = [];
+  Object.entries(_ACTION_LISTS).forEach(([type, list]) => (sb[list] || []).forEach((a, idx) => {
+    const { hit, save, damage } = parseMonsterAction(a.desc), text = monsterActionText(a.desc);
+    const detail = [hit !== null ? `<span class="action-badge">${hit >= 0 ? '+' : '−'}${Math.abs(hit)} to hit</span>` : '', save ? `${save.ability} save DC ${save.dc}` : '', damage.length ? esc(_damageText(damage[0])) : ''].filter(Boolean).join(', ');
+    const named = damage.length > 1 && hit === null;   // several effects: no roll is "the" damage
+    rows.push(`<div class="action-row" data-who="${esc(who)}" data-idx="${idx}" data-type="${type}">
+      <button class="action-quick-btn" id="action-btn-${esc(who)}-${type}-${idx}" data-k="act-${esc(who)}-${type}-${idx}" aria-expanded="false" title="Read the whole action" onclick="showActionPopover(${opts.source ? `'${esc(jsStr(who))}'` : who},${idx},'${type}')"><b>${esc(cleanAbilityName(a.name))}</b>${_ACTION_KINDS[type] ? `<small class="action-kind">${_ACTION_KINDS[type]}</small>` : ''}<small class="${detail ? '' : 'action-gist'}">${detail || esc(text)}</small></button>
+      <span class="action-rolls">${hit !== null ? '<button class="btn btn-sm attack-roll-btn" onclick="rollActionAttack(this)">Hit</button>' : ''}${damage.map((g, j) => `<button class="btn btn-sm damage-roll-btn" title="Roll ${esc(_damageText(g))}" onclick="rollActionDamage(this,${j})">${j || named ? esc(_damageText(g)) : 'Damage'}</button>`).join('')}</span>
+      <div class="action-result" aria-live="polite">${_actionResultHtml(_actionKey(who, idx, type))}</div>
+    </div>`);
+  }));
+  return rows.length ? `<div class="action-quick-bar">${rows.join('')}</div>` : '';
 }
 function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
   const abilityMod = s => { const mod=Math.floor((s-10)/2); return (mod>=0?'+':'')+mod; };
@@ -3935,27 +3913,27 @@ function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
   html += `<hr class="stat-block-divider">`;
   if (sb.traits?.length) {
     html += `<div class="stat-block-section"><strong>Traits</strong>`;
-    sb.traits.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.traits.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.actions?.length) {
     html += `<div class="stat-block-section"><strong>Actions</strong>`;
-    sb.actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.bonus_actions?.length) {
     html += `<div class="stat-block-section"><strong>Bonus Actions</strong>`;
-    sb.bonus_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.bonus_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.reactions?.length) {
     html += `<div class="stat-block-section"><strong>Reactions</strong>`;
-    sb.reactions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.reactions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.legendary_actions?.length) {
     html += `<div class="stat-block-section"><strong>Legendary Actions</strong>`;
-    sb.legendary_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.legendary_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   return html;
