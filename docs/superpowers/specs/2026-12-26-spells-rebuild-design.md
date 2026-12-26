@@ -1,7 +1,7 @@
 # Spells rebuild
 
 Date: 2026-12-26
-Status: waiting for Kiana's approval
+Status: approved by Kiana, 2026-12-26
 Branch: `spells-rebuild` (from `master`)
 Look: `spells-mockups/` (two screenshots, and `spells-v2.html`, which only runs from
 `.superpowers/brainstorm/spells-2026-12-26/`, where its spell data is). Kiana approved the look.
