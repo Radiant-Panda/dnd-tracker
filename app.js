@@ -21,7 +21,6 @@ let _firestoreReady = false; // true once Firebase is initialised
 let _storageReady = false;   // true once Firebase Storage is initialised
 let _authReady = false;      // true once Firebase Auth is initialised
 let _fsWriteTimer = null;    // debounce handle
-let _spellSearchTimer = null; // debounce handle for spell search
 const _FS_DEBOUNCE = 1500;   // ms to wait before writing to Firestore
 let _FS_USER = 'local';      // authenticated user's UID (set on sign-in)
 
@@ -337,10 +336,6 @@ function _debouncedFirestoreWrite(data) {
   _fsWriteTimer = setTimeout(() => _writeChangesToFirestore(data), _FS_DEBOUNCE);
 }
 
-function _debouncedSpellSearch() {
-  clearTimeout(_spellSearchTimer);
-  _spellSearchTimer = setTimeout(updateSpellResults, 200);
-}
 
 async function _writeChangesToFirestore(data) {
   if (!_firestoreReady) return;
@@ -894,7 +889,7 @@ function migrateCharacter(ch) {
     ch._profMigrationApplied = true;
   }
   // v4: auto-calculate spell slots on first migration
-  if (!ch.spells._autoCalcApplied && typeof calculateSpellSlots === 'function') {
+  if (!ch.spells._autoCalcApplied && typeof applySlotTotals === 'function') {
     applySpellSlots(ch);
     // Remove old Pact Magic Slots resource (now handled by pact magic fields)
     ch.resources = (ch.resources || []).filter(r => r.name !== 'Pact Magic Slots');
@@ -1048,7 +1043,6 @@ function renderApp() {
   const scrollY = window.scrollY;
   const appEl = document.getElementById('app');
   const appScrollTop = appEl ? appEl.scrollTop : 0;
-  const listScrollTop = document.querySelector('.spell-api-list')?.scrollTop || 0;
   const app = appEl;
   if      (currentView === 'campaigns')  app.innerHTML = renderCampaignList();
   else if (currentView === 'campaign')   _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); });
@@ -1058,14 +1052,7 @@ function renderApp() {
   if (currentView === 'character') {
     window.scrollTo(0, scrollY);
     if (appEl) appEl.scrollTop = appScrollTop;
-    // Populate spell tab after DOM is ready, then restore spell-list scroll
-    setTimeout(() => {
-      renderSpellTabContent();
-      if (listScrollTop > 0) requestAnimationFrame(() => {
-        const listEl = document.querySelector('.spell-api-list');
-        if (listEl) listEl.scrollTop = listScrollTop;
-      });
-    }, 0);
+    if (!allSpellsDb && !spellFetching) fetchAllSpells(); // the Spells page redraws when they arrive
   }
   renderCharSelector();
   _refreshOwnCompanionModal();
@@ -1787,7 +1774,7 @@ function _ownCompanionChoices(ch) {
   const T = typeof COMPANION_TEMPLATES !== 'undefined' ? Object.values(COMPANION_TEMPLATES) : [];
   const ed = ch.edition === '2014' ? '2014' : '2024';
   const classes = (ch.classes && ch.classes.length) ? ch.classes : [{ class: ch.class, subclass: ch.subclass, level: ch.level }];
-  const spellNames = new Set([...(ch.spells?.known || []), ...(ch.spells?.prepared || [])].map(s => (s && s.name) || s));
+  const spellNames = new Set(_book(ch).entries.map(e => e.name));
   const hasPact = (ch.featuresList || []).some(f => f.name === 'Pact of the Chain');
   // Prefer the character's edition; fall back to the other one when a creature has no version in it
   const byEdition = list => {
@@ -4963,45 +4950,11 @@ const SPELL_ABILITY = {
 // ── Spellcasting ─────────────────────────────────────────────────────────────
 // Slot tables, cantrip/prepared/known progressions: spellcasting-rules.js + data/spellcasting_data.js
 
-function calculateSpellSlots(ch) {
-  const r = spellSlotMaxes(ch);
-  return { slotsMax: r.slots, pactSlots: r.pactSlots, pactSlotLevel: r.pactLevel, hasWarlock: r.hasPact };
-}
-
 // New maxes from the rules. Slots gained (a new character, a level-up) arrive ready to use;
 // slots lost are removed from what's left.
 function applySpellSlots(ch) {
   if (typeof SPELLCASTING_DATA === 'undefined') return; // never zero slots out before the rules load
   applySlotTotals(ch); // spellbook-rules.js: the rules plus any hand-made change
-}
-
-// Leveled spells that count against a spells-known limit (not feat spells or subclass-granted ones)
-function _knownSpellCount(ch) {
-  const granted = new Set();
-  _charSubclasses(ch).forEach(sub => {
-    const data = _sslDataFor(ch, sub);
-    if (!data || data.prepareType === 'expanded_list') return;
-    (function collect(v) {
-      if (typeof v === 'string') granted.add(v.toLowerCase());
-      else if (v && typeof v === 'object') Object.values(v).forEach(collect);
-    })(data.spells || data.levels || {});
-  });
-  return (ch.spells.known || []).filter(sp => typeof sp === 'object' && sp.level_int > 0 && !sp._fromFeat
-    && !granted.has(String(sp.name).toLowerCase())).length;
-}
-
-// "7/11" style summaries for the tab badges; null when the character has no such limit
-function _preparedSummary(ch) {
-  const limits = preparedLimits(ch);
-  if (!limits.length) return null;
-  const apNames = _getAlwaysPreparedNames(ch);
-  const count = (ch.spells.prepared || []).filter(sp => !apNames.has(String(typeof sp === 'object' ? sp.name : sp).toLowerCase())).length;
-  return { count, limit: limits.reduce((sum, p) => sum + p.limit, 0), parts: limits };
-}
-function _knownSummary(ch) {
-  const limits = knownLimits(ch);
-  if (!limits.length) return null;
-  return { count: _knownSpellCount(ch), limit: limits.reduce((sum, p) => sum + p.limit, 0), parts: limits };
 }
 
 const SCHOOL_COLORS = {
@@ -5012,14 +4965,9 @@ const SCHOOL_COLORS = {
 const SPELL_ALL_KEY    = practiceKey('dnd_spells_local_v1');
 const CUSTOM_SPELLS_KEY = practiceKey('dnd_custom_spells_v1');
 
-const _SPELL_SRC_DISPLAY = { "Player's Handbook (2024)":{abbr:'PHB24',color:'#c084fc'}, "Xanathar's Guide to Everything":{abbr:'XGE',color:'#3b82f6'}, "Tasha's Cauldron of Everything":{abbr:'TCE',color:'#14b8a6'}, "Explorer's Guide to Wildemount":{abbr:'EGW',color:'#f59e0b'}, "Free Basic Rules (2024)":{abbr:'BR24',color:'#9b6dff'}, "Free Basic Rules (2014)":{abbr:'BR14',color:'#9b6dff'}, "Player's Handbook":{abbr:'PHB14',color:'#6d7b9b'} };
-
 let allSpellsDb   = null; // sorted master list from API
 let customSpells  = null; // [{...}, ...]  user-created
-let spellViewTab  = 'all'; // 'all' | 'known' | 'prepared'
-let spellFilters  = { q:'', level:'all', school:'all', cls:'mine', source:'all', conc:false, ritual:false };
 let spellFetching = false;
-let spellShowCount = 100;
 
 function loadAllSpells() { /* in-memory only — spells.json is browser-cached by HTTP */ }
 function saveAllSpells() { /* no-op — removed localStorage caching to save quota */ }
@@ -5065,12 +5013,6 @@ function _spellTextCtx(sp, ch) {
   return sp && sp.level_int === 0 ? { level: parseInt(ch?.level) || 1 } : null;
 }
 
-// Class spell lists the character casts from (Eldritch Knights and Arcane Tricksters use the Wizard list)
-function _mySpellClasses(ch) {
-  const out = new Set();
-  casterEntries(ch).forEach(e => out.add(SPELLCASTING_DATA.classes[e.cls] ? e.cls : 'Wizard'));
-  return out;
-}
 
 function getMergedSpells(ch, pool) {
   loadAllSpells(); loadCustomSpells();
@@ -5094,7 +5036,7 @@ async function fetchAllSpells() {
     allSpellsDb = Array.isArray(all) ? all : [];
     saveAllSpells();
     setSpellStatus('');
-    renderSpellTabContent();
+    updateSpellsPage();
     if (_miState && _miState.step > 1) _renderMiModal();
     if (_sfState && _sfState.step > 0) _renderSfModal();
   } catch(e) {
@@ -5107,21 +5049,6 @@ function setSpellStatus(msg, isErr) {
   if (!el) return;
   el.textContent = msg;
   el.style.color = isErr ? 'var(--red-lt)' : 'var(--text-dim)';
-}
-
-function switchSpellTab(tab) {
-  spellViewTab = tab;
-  spellShowCount = 100;  // Reset to initial count when switching tabs
-  renderSpellTabContent();
-  document.querySelectorAll('.spell-tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
-}
-
-function applySpellFilter(key, value) {
-  if (typeof spellFilters[key] === 'boolean') spellFilters[key] = !spellFilters[key];
-  else spellFilters[key] = value;
-  spellShowCount = 100;
-  if (spellViewTab === 'all') updateSpellResults();
-  else renderSpellTabContent();
 }
 
 function _preserveScroll(fn) {
@@ -5138,186 +5065,6 @@ function _preserveScroll(fn) {
   });
 }
 
-function renderSpellTabContent() {
-  const el = document.getElementById('spell-tab-content'); if (!el) return;
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  // Auto-fetch spells if not loaded yet and not already fetching
-  if (spellViewTab === 'all' && !allSpellsDb && !spellFetching) {
-    fetchAllSpells();
-    return;
-  }
-  // Preserve .spell-api-list scroll across every innerHTML replacement
-  const listScroll = document.querySelector('.spell-api-list')?.scrollTop || 0;
-  if      (spellViewTab === 'all')      el.innerHTML = renderAllSpellsView(ch);
-  else if (spellViewTab === 'known')    el.innerHTML = renderKnownView(ch);
-  else if (spellViewTab === 'prepared') el.innerHTML = renderPreparedView(ch);
-  requestAnimationFrame(() => {
-    const listEl = document.querySelector('.spell-api-list');
-    if (listEl) listEl.scrollTop = listScroll;
-  });
-  // Keep tab count badges in sync
-  document.querySelectorAll('.spell-tab').forEach(btn => {
-    const tab = btn.dataset.tab;
-    const badge = btn.querySelector('.spell-count');
-    if (!badge) return;
-    const summary = tab === 'known' ? _knownSummary(ch) : tab === 'prepared' ? _preparedSummary(ch) : null;
-    if (tab === 'known' && !summary) badge.textContent = (ch.spells.known || []).length;
-    if (tab === 'prepared' && !summary) badge.textContent = (ch.spells.prepared || []).length;
-    if (summary) {
-      badge.textContent = `${summary.count}/${summary.limit}`;
-      badge.style.color = summary.count > summary.limit ? 'var(--red-lt)' : '';
-    }
-  });
-}
-
-function getFilteredAllSpells(ch) {
-  const merged = spellFilters.source !== 'all'
-    ? getMergedSpells(ch, (allSpellsDb || []).filter(sp => sp.src === spellFilters.source))
-    : getMergedSpells(ch);
-  const f = spellFilters;
-  const mine = f.cls === 'mine' ? _mySpellClasses(ch) : new Set();
-  const myExtra = new Set();
-  if (f.cls === 'mine') _charSubclasses(ch).forEach(sub => {
-    const data = _sslDataFor(ch, sub);
-    (function collect(v) {
-      if (typeof v === 'string') myExtra.add(v.toLowerCase());
-      else if (v && typeof v === 'object') Object.values(v).forEach(collect);
-    })(data && (data.spells || data.levels));
-  });
-  return merged.filter(sp => {
-    if (f.q && !sp.name.toLowerCase().includes(f.q.toLowerCase()) && !(sp.school||'').toLowerCase().includes(f.q.toLowerCase()) && !(sp.desc||'').toLowerCase().includes(f.q.toLowerCase())) return false;
-    if (f.level !== 'all' && (sp.level_int ?? -1) !== parseInt(f.level)) return false;
-    if (f.school !== 'all' && (sp.school||'').toLowerCase() !== f.school.toLowerCase()) return false;
-    if (f.cls === 'mine') {
-      // Your classes' lists, plus subclass lists; characters with no spellcasting see everything
-      if (mine.size && !myExtra.has(sp.name.toLowerCase()) && !sp._custom
-          && ![...mine].some(c => (sp.dnd_class || '').toLowerCase().includes(c.toLowerCase()))) return false;
-    } else if (f.cls !== 'all') {
-      const classes = (sp.dnd_class || sp.page || '').toLowerCase();
-      if (!classes.includes(f.cls.toLowerCase())) return false;
-    }
-    if (f.source !== 'all' && sp.src !== f.source) return false;
-    if (f.conc   && sp.concentration !== 'yes') return false;
-    if (f.ritual && sp.ritual        !== 'yes') return false;
-    return true;
-  });
-}
-
-function renderFilterBar() {
-  const schools = ['Abjuration','Conjuration','Divination','Enchantment','Evocation','Illusion','Necromancy','Transmutation'];
-  const classes = ['Barbarian','Bard','Cleric','Druid','Fighter','Monk','Paladin','Ranger','Rogue','Sorcerer','Warlock','Wizard','Artificer','Blood Hunter'];
-  const sources = [
-    {val:'phb2024',label:'PHB 2024'},
-    {val:'phb2014',label:'PHB 2014'},
-    {val:'xge',label:"Xanathar's (XGE)"},
-    {val:'tce',label:"Tasha's (TCE)"},
-    {val:'egw',label:"Explorer's Guide (EGW)"},
-  ];
-  // Every other book in the spell data, alphabetically
-  const knownSrc = new Set(sources.map(s => s.val));
-  const extra = new Map();
-  (allSpellsDb || []).forEach(sp => { if (sp.src && !knownSrc.has(sp.src)) extra.set(sp.src, sp.book || sp.src); });
-  [...extra].sort((a, b) => a[1].localeCompare(b[1])).forEach(([val, label]) => sources.push({ val, label }));
-  return `<div class="spell-filter-bar">
-    <div class="spell-search-wrap">
-      <span class="spell-search-icon">✾</span>
-      <input type="text" class="spell-filter-input" placeholder="Search spells…" value="${esc(spellFilters.q)}"
-        oninput="spellFilters.q=this.value;_debouncedSpellSearch()">
-    </div>
-    <select class="spell-filter-select" onchange="applySpellFilter('level',this.value)">
-      <option value="all"${spellFilters.level==='all'?' selected':''}>All Levels</option>
-      <option value="0"${spellFilters.level==='0'?' selected':''}>Cantrip</option>
-      ${[1,2,3,4,5,6,7,8,9].map(l=>`<option value="${l}"${spellFilters.level===String(l)?' selected':''}>${l}${['st','nd','rd','th','th','th','th','th','th'][l-1]}-level</option>`).join('')}
-    </select>
-    <select class="spell-filter-select" onchange="applySpellFilter('school',this.value)">
-      <option value="all"${spellFilters.school==='all'?' selected':''}>All Schools</option>
-      ${schools.map(s=>`<option value="${s}"${spellFilters.school===s?' selected':''}>${s}</option>`).join('')}
-    </select>
-    <select class="spell-filter-select" onchange="applySpellFilter('cls',this.value)">
-      <option value="mine"${spellFilters.cls==='mine'?' selected':''}>My class spells</option>
-      <option value="all"${spellFilters.cls==='all'?' selected':''}>All Classes</option>
-      ${classes.map(c=>`<option value="${c}"${spellFilters.cls===c?' selected':''}>${c}</option>`).join('')}
-    </select>
-    <select class="spell-filter-select" onchange="applySpellFilter('source',this.value)">
-      <option value="all"${spellFilters.source==='all'?' selected':''}>All Sources</option>
-      ${sources.map(s=>`<option value="${s.val}"${spellFilters.source===s.val?' selected':''}>${s.label}</option>`).join('')}
-    </select>
-    <label class="spell-filter-toggle${spellFilters.conc?' active':''}">
-      <input type="checkbox" ${spellFilters.conc?'checked':''} onchange="applySpellFilter('conc')"> C
-    </label>
-    <label class="spell-filter-toggle${spellFilters.ritual?' active':''}">
-      <input type="checkbox" ${spellFilters.ritual?'checked':''} onchange="applySpellFilter('ritual')"> R
-    </label>
-  </div>`;
-}
-
-function renderSpellResultsHtml(ch) {
-  if (!allSpellsDb) {
-    return `<div class="spell-loading" style="padding:1rem;text-align:center">
-      <span id="spell-status" style="font-size:0.9rem;color:var(--text-dim)">✾ Loading spells…</span>
-    </div>`;
-  }
-  const known    = new Set((ch.spells.known    ||[]).map(s=>typeof s==='object'?s.name:s));
-  const prepared = new Set((ch.spells.prepared ||[]).map(s=>typeof s==='object'?s.name:s));
-  const filtered = getFilteredAllSpells(ch);
-  const show = filtered.slice(0, spellShowCount);
-  const remaining = Math.max(0, filtered.length - spellShowCount);
-  return `<div style="display:flex;align-items:center;justify-content:space-between;margin:0.3rem 0 0.4rem;font-size:0.9rem;color:var(--text-dim)">
-      <span>${filtered.length} spells${filtered.length > spellShowCount ? ` (showing ${spellShowCount})` : ''}</span>
-      <div class="flex gap-1">
-        <button class="btn btn-sm" onclick="openCustomSpellModal()">+ Custom Spell</button>
-        <button class="btn btn-sm" onclick="fetchAllSpells()" title="Reload spells from local file">↻</button>
-      </div>
-    </div>
-    <span id="spell-status" style="font-size:0.9rem"></span>
-    <div class="spell-api-list">
-      ${show.length === 0 ? `<p class="spell-empty">No spells match filters.</p>` :
-        show.map(sp => {
-          const school = sp.school || '';
-          const sc = SCHOOL_COLORS[school] || '#7b6d8d';
-          const lvlLabel = sp.level_int === 0 ? 'Cantrip' : sp.level || '';
-          const inK = known.has(sp.name);
-          const inP = prepared.has(sp.name);
-          const srcInfo = _SPELL_SRC_DISPLAY[sp.source] || {abbr:(sp.src||'?').toUpperCase(),color:'#7b6d8d'};
-          const safeData = encodeURIComponent(JSON.stringify({name:sp.name,level_int:sp.level_int||0,school:sp.school||'',casting_time:sp.casting_time||'',range:sp.range||'',components:sp.components||'',concentration:sp.concentration||'no',ritual:sp.ritual||'no',dnd_class:sp.dnd_class||'',_custom:sp._custom||false}));
-          return `<div class="spell-browser-row">
-            <div class="spell-browser-left">
-              ${sp._custom?`<span style="font-size:0.9rem;color:var(--gold);border:1px solid rgba(var(--accent-rgb),0.4);border-radius:3px;padding:0 3px;flex-shrink:0">✏</span>`:''}
-              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name" style="font-size:0.9rem">${esc(sp.name)}</span>
-              <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.9rem">${esc(lvlLabel)}${lvlLabel&&school?' · ':''}${esc(school)}</span>
-              ${srcInfo.abbr !== '?' ? `<span class="spell-source-badge" style="background:${srcInfo.color}">${srcInfo.abbr}</span>` : ''}
-              ${sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
-              ${sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
-              ${_costTag(sp)}
-            </div>
-            <div class="flex gap-1" style="flex-shrink:0">
-              <button class="btn btn-sm" onclick="toggleSpellDesc('sd-all-${jsStr(sp.name).replace(/\s/g,'-')}')">▾</button>
-              ${sp.level_int === 0
-                ? (inK
-                    ? `<button class="btn btn-sm btn-primary" disabled style="opacity:0.6;cursor:default">✓ Known</button>`
-                    : `<button class="btn btn-sm" onclick="spellAddFromEncoded('known','${safeData}')">Learn</button>`)
-                : `<button class="btn btn-sm${inP?' btn-primary':''}" onclick="spellAddFromEncoded('prepared','${safeData}')">${inP?'✓ Prep':'Prepare'}</button>
-              <button class="btn btn-sm${inK?' btn-primary':''}" onclick="spellAddFromEncoded('known','${safeData}')">${inK?'✓ Known':'Learn'}</button>`}
-            </div>
-          </div>
-          <div class="spell-desc rules-text hidden" id="sd-all-${esc(sp.name).replace(/\s/g,'-')}" style="margin:0 0 0.3rem 0.5rem;border-top:none;padding-top:0.2rem">${renderRulesText(sp.desc, _spellTextCtx(sp, ch)) || 'No description.'}</div>`;
-        }).join('')}
-    </div>
-    ${remaining > 0 ? `<button class="btn btn-sm" style="width:100%;margin-top:0.5rem" onclick="spellShowCount+=100;updateSpellResults()">Show more (${remaining} remaining)</button>` : ''}`;
-}
-
-function updateSpellResults() {
-  const el = document.getElementById('spell-results');
-  const ch = db.characters[currentCharId];
-  if (!el || !ch) return;
-  el.innerHTML = renderSpellResultsHtml(ch);
-}
-
-function renderAllSpellsView(ch) {
-  loadAllSpells(); loadCustomSpells();
-  return `${renderFilterBar()}<div id="spell-results">${renderSpellResultsHtml(ch)}</div>`;
-}
-
 function fullSpellData(sp, ch) {
   // The spell's rules come from the database (in the character's edition); the stored copy
   // contributes only its own flags (_fromFeat, _miId, free casts…), which start with "_"
@@ -5329,219 +5076,7 @@ function fullSpellData(sp, ch) {
   return { ...(typeof sp === 'object' ? sp : {}), ...fromDb, ...own };
 }
 
-function groupSpellsByLevel(spells) {
-  const levelLabel = lvl => lvl === 0 ? 'Cantrips' : `${['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'][lvl] || lvl+'th'} Level`;
-  const groups = {};
-  const order = [];
-  spells.forEach(entry => {
-    const lvl = typeof entry.full === 'object' ? (entry.full.level_int ?? 99) : 99;
-    const key = levelLabel(lvl);
-    if (!groups[key]) { groups[key] = []; order.push({ key, lvl }); }
-    groups[key].push(entry);
-  });
-  order.sort((a, b) => a.lvl - b.lvl);
-  return order.map(({ key }) => ({ label: key, spells: groups[key] }));
-}
-
-function renderKnownView(ch) {
-  const known    = ch.spells.known    || [];
-  const prepared = new Set((ch.spells.prepared||[]).map(s=>typeof s==='object'?s.name:s));
-  if (known.length === 0) return `<p class="spell-empty" style="padding:1rem 0">No known spells. Add some from All Spells ↑</p>`;
-  const entries = known.map((sp, i) => ({ full: fullSpellData(sp, ch), i }));
-  const castsFromKnown = casterEntries(ch).some(e => e.prog.known);
-  const castBtn = sp => `<button class="btn btn-sm btn-primary btn-cast" onclick="spellCastFx(this);openCastModal('${jsStr(sp.name)}',${sp.level_int || 0})">Cast</button>`;
-  const grouped = groupSpellsByLevel(entries);
-  return `<div>${grouped.map(({ label, spells }) => `
-    <div class="spell-group">
-      <div class="spell-group-heading">${label} <span class="spell-count">${spells.length}</span></div>
-      ${spells.map(({ full: sp, i }) => {
-        const isObj = typeof sp === 'object';
-        const name = isObj ? sp.name : sp;
-        const inPrep = prepared.has(name);
-        const sc = SCHOOL_COLORS[isObj?sp.school:''] || '#7b6d8d';
-        const lvlLabel = isObj ? (sp.level_int===0?'Cantrip':sp.level_int?`Lv ${sp.level_int}`:'') : '';
-        const id = `sd-known-${i}`;
-        return `<div class="spell-card" style="border-left-color:${sc}">
-          <div class="spell-card-top">
-            <div class="spell-card-left">
-              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name">${esc(name)}</span>
-              ${lvlLabel||isObj&&sp.school?`<span class="spell-badge" style="border-color:${sc};color:${sc}">${lvlLabel}${lvlLabel&&isObj&&sp.school?' · ':''}${esc(isObj?sp.school||'':'')}</span>`:''}
-              ${isObj&&sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
-              ${isObj&&sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
-              ${isObj?_costTag(sp):''}
-              ${isObj&&sp._fromFeat?`<span style="font-size:0.9rem;color:#9b6dff;border:1px solid rgba(155,109,255,0.35);border-radius:3px;padding:0 3px;flex-shrink:0" title="${esc(sp._fromFeat)}">${_featBadgeAbbr(sp._fromFeat)}</span>`:''}
-            </div>
-            <div class="spell-card-right">
-              ${isObj && (sp.level_int === 0 || castsFromKnown || inPrep || sp._fromFeat) ? castBtn(sp) : ''}
-              ${isObj && sp.level_int === 0
-                ? ''
-                : isObj && sp._miFreeCast
-                ? `<span style="font-size:0.9rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Always available — cast free 1/LR or use a spell slot">✓ MI Spell</span>`
-                : isObj && sp._sfFreeCast
-                ? `<span style="font-size:0.9rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Free cast 1/Long Rest — from ${esc(sp._fromFeat||'')}">✓ Feat Spell</span>`
-                : `<button class="btn btn-sm${inPrep?' btn-primary':''}" onclick="togglePrepareFromKnown(${i})" title="${inPrep?'Remove from Prepared':'Add to Prepared'}">${inPrep?'✓ Prep':'Prepare'}</button>`}
-              <button class="btn btn-sm" onclick="toggleSpellCard('${id}',this)" title="Toggle description">▾</button>
-              <button class="btn btn-icon btn-danger" onclick="removeSpellEntry('known',${i})">&times;</button>
-            </div>
-          </div>
-          ${isObj&&(sp.casting_time||sp.range||sp.components)?`<div class="spell-meta">${[sp.casting_time,sp.range,sp.components].filter(Boolean).map(esc).join(' · ')}</div>`:''}
-          ${isObj?`<div class="spell-desc rules-text hidden" id="${id}">${renderRulesText(sp.desc, _spellTextCtx(sp, ch)) || 'No description available.'}</div>`:''}
-        </div>`;
-      }).join('')}
-    </div>`).join('')}</div>`;
-}
-
-function renderPreparedView(ch) {
-  const prepared = ch.spells.prepared || [];
-  // Known cantrips are listed too so they can be cast from here; they aren't prepared,
-  // so they don't count toward the limit and are removed from the Known tab instead
-  const prepNames = new Set(prepared.map(sp => typeof sp === 'object' ? sp.name : sp));
-  const cantrips = (ch.spells.known || []).map((sp, i) => ({ full: fullSpellData(sp, ch), i, cantrip: true }))
-    .filter(e => typeof e.full === 'object' && e.full.level_int === 0 && !prepNames.has(e.full.name));
-  if (prepared.length === 0 && cantrips.length === 0) return `<p class="spell-empty" style="padding:1rem 0">No prepared spells. Mark spells as Prepared from Known ↑ or All Spells.</p>`;
-  const entries = [...cantrips, ...prepared.map((sp, i) => ({ full: fullSpellData(sp, ch), i }))];
-  const grouped = groupSpellsByLevel(entries);
-  const empty = prepared.length === 0 ? `<p class="spell-empty" style="padding:0.5rem 0">No prepared spells yet. Mark spells as Prepared from Known ↑ or All Spells.</p>` : '';
-  return `<div>${grouped.map(({ label, spells }) => `
-    <div class="spell-group">
-      <div class="spell-group-heading">${label} <span class="spell-count">${spells.length}</span></div>
-      ${spells.map(({ full: sp, i, cantrip }) => {
-        const isObj = typeof sp === 'object';
-        const name = isObj ? sp.name : sp;
-        const sc = SCHOOL_COLORS[isObj?sp.school:''] || '#7b6d8d';
-        const lvlLabel = isObj ? (sp.level_int===0?'Cantrip':sp.level_int?`Lv ${sp.level_int}`:'') : '';
-        const id = cantrip ? `sd-prepc-${i}` : `sd-prep-${i}`;
-        const castAction = cantrip ? `openCastModal('${jsStr(name)}',0)` : `castPreparedByIdx(${i})`;
-        return `<div class="spell-card" style="border-left-color:${sc}">
-          <div class="spell-card-top">
-            <div class="spell-card-left">
-              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name">${esc(name)}</span>
-              ${lvlLabel||isObj&&sp.school?`<span class="spell-badge" style="border-color:${sc};color:${sc}">${lvlLabel}${lvlLabel&&isObj&&sp.school?' · ':''}${esc(isObj?sp.school||'':'')}</span>`:''}
-              ${isObj&&sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
-              ${isObj&&sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
-              ${isObj?_costTag(sp):''}
-            </div>
-            <div class="spell-card-right">
-              <button class="btn btn-sm btn-primary btn-cast" onclick="spellCastFx(this);${castAction}">Cast</button>
-              <button class="btn btn-sm" onclick="toggleSpellCard('${id}',this)" title="Toggle description">▾</button>
-              ${cantrip ? '' : `<button class="btn btn-icon btn-danger" onclick="removeSpellEntry('prepared',${i})">&times;</button>`}
-            </div>
-          </div>
-          ${isObj&&(sp.casting_time||sp.range||sp.components)?`<div class="spell-meta">${[sp.casting_time,sp.range,sp.components].filter(Boolean).map(esc).join(' · ')}</div>`:''}
-          ${isObj?`<div class="spell-desc rules-text hidden" id="${id}">${renderRulesText(sp.desc, _spellTextCtx(sp, ch)) || 'No description available.'}</div>`:''}
-        </div>`;
-      }).join('')}
-    </div>`).join('')}${empty}</div>`;
-}
-
-function _updateCantripCountDisplay() {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const _cMax = _cantripMax(ch);
-  const _cCount = _cantripCount(ch);
-  // Update the cantrip count in the spells section (e.g., "5 / 5")
-  const countElements = document.querySelectorAll('.sheet-panel:has(.spell-tabs) > div');
-  for (const el of countElements) {
-    if (el.textContent.includes('Cantrips')) {
-      const spans = el.querySelectorAll('span');
-      for (const sp of spans) {
-        if (sp.textContent.match(/\d+\s*\/\s*\d+/)) {
-          sp.textContent = `${_cCount} / ${_cMax}`;
-          sp.style.color = _cCount > _cMax ? 'var(--red-lt)' : 'var(--text)';
-        }
-      }
-    }
-  }
-  // Update the Known tab badge
-  const knownTabBtn = document.querySelector('.spell-tab[data-tab="known"]');
-  if (knownTabBtn) {
-    const badge = knownTabBtn.querySelector('.spell-count');
-    if (badge) badge.textContent = (ch.spells.known || []).length;
-  }
-}
-
-function spellAddFromEncoded(listType, encoded) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  let sp = JSON.parse(decodeURIComponent(encoded));
-  // A custom spell is stored whole on the character, so it shows up on every device
-  if (sp._custom) { loadCustomSpells(); const full = customSpells.find(c => c.name === sp.name); if (full) sp = { ...full, _custom: true }; }
-  // Cantrip limit check — only when adding a genuinely new cantrip
-  if (sp.level_int === 0) {
-    const alreadyKnown = (ch.spells.known||[])
-      .some(s => (typeof s==='object' ? s.name : s) === sp.name);
-    if (!alreadyKnown) {
-      const max = _cantripMax(ch);
-      if (max !== null && _cantripCount(ch) >= max) {
-        const who = casterEntries(ch).filter(e => e.prog.cantrips).map(e => `${e.cls} ${e.level}`).join(' + ') || (ch.class || 'this class');
-        showToast(`Cantrip limit reached (${max} cantrips for ${who})`);
-        return;
-      }
-    }
-  }
-  if (sp.level_int === 0) {
-    // Cantrips: surgical update instead of full re-render
-    const appEl = document.getElementById('app');
-    const st = appEl ? appEl.scrollTop : 0;
-    const listSt = document.querySelector('.spell-api-list')?.scrollTop || 0;
-
-    ch.spells.known = ch.spells.known || [];
-    const already = ch.spells.known.some(s => (typeof s==='object'?s.name:s) === sp.name);
-    if (!already) ch.spells.known.push(sp);
-
-    saveData(db);
-    _updateCantripCountDisplay();
-
-    // Update visible tab content synchronously
-    if (spellViewTab === 'all') {
-      // Re-render just the spell results (updates Learn → ✓ Known button)
-      updateSpellResults();
-      // .spell-api-list was replaced by updateSpellResults — restore its scroll on the new element
-      const newListEl = document.querySelector('.spell-api-list');
-      if (newListEl && listSt > 0) newListEl.scrollTop = listSt;
-    } else if (spellViewTab === 'known') {
-      const tabContentEl = document.getElementById('spell-tab-content');
-      if (tabContentEl) tabContentEl.innerHTML = renderKnownView(ch);
-    }
-
-    // Restore app scroll synchronously
-    if (appEl) appEl.scrollTop = st;
-    return;
-  }
-  // Leveled spells — toggle: clicking ✓ Prep / ✓ Known removes the spell; clicking Prepare / Learn adds it
-  ch.spells[listType] = ch.spells[listType] || [];
-  const existIdx = ch.spells[listType].findIndex(s => (typeof s==='object'?s.name:s) === sp.name);
-  if (existIdx >= 0) {
-    ch.spells[listType].splice(existIdx, 1);
-  } else {
-    ch.spells[listType].push(sp);
-    if (listType === 'prepared') {
-      ch.spells.known = ch.spells.known || [];
-      const inKnown = ch.spells.known.some(s => (typeof s==='object'?s.name:s) === sp.name);
-      if (!inKnown) ch.spells.known.push(sp);
-    }
-  }
-  _preserveScroll(() => { saveData(db); renderSpellTabContent(); });
-}
-
-function togglePrepareFromKnown(knownIdx) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const sp = ch.spells.known[knownIdx]; if (!sp) return;
-  // Cantrips live only in known — never toggle them to prepared
-  if (typeof sp === 'object' && sp.level_int === 0) return;
-  const name = typeof sp==='object' ? sp.name : sp;
-  ch.spells.prepared = ch.spells.prepared || [];
-  const pIdx = ch.spells.prepared.findIndex(s => (typeof s==='object'?s.name:s) === name);
-  if (pIdx >= 0) ch.spells.prepared.splice(pIdx, 1);
-  else ch.spells.prepared.push(typeof sp==='object' ? {...sp} : sp);
-  _preserveScroll(() => { saveData(db); renderSpellTabContent(); });
-}
-
 // ── Subclass Spell Lists & Special Tables (modal) ────────────────────────────
-const _SUBCLASS_TERRAIN_VARIANTS = new Set(['Circle of the Land', 'Circle of the Land (2024)']);
-let _subclassTerrainPick = {}; // { "Subclass": "TerrainName" }
-
-function _getSubclassSpellLists() {
-  return (typeof SUBCLASS_SPELL_LISTS !== 'undefined') ? SUBCLASS_SPELL_LISTS : {};
-}
 function _getSubclassTables() {
   return (typeof SUBCLASS_TABLES !== 'undefined') ? SUBCLASS_TABLES : {};
 }
@@ -5554,198 +5089,10 @@ function _charSubclasses(ch) {
   if (ch.subclass && !seen.has(ch.subclass)) out.push(ch.subclass);
   return out;
 }
-function _subclassTargetList(prepareType) {
-  return prepareType === 'always_prepared' ? 'prepared' : 'known';
-}
-function _resolveSpellByName(name) {
-  return _spellByName(name);
-}
-function _spellListHasCI(list, name) {
-  const lc = String(name).toLowerCase();
-  return (list || []).some(s => String(typeof s === 'object' ? s.name : s).toLowerCase() === lc);
-}
-function _isTerrainSubclass(sub) {
-  return _SUBCLASS_TERRAIN_VARIANTS.has(sub);
-}
-
-// Look up the spell list for a subclass, preferring the "(2024)" variant for
-// 2024-edition characters (SUBCLASS_DATA stores 2024 subclasses under plain names)
-function _sslDataFor(ch, sub) {
-  const lists = _getSubclassSpellLists();
-  if (((ch && ch.edition) || '2024') !== '2014' && lists[sub + ' (2024)']) return lists[sub + ' (2024)'];
-  return lists[sub] || null;
-}
-
-function _getAlwaysPreparedNames(ch) {
-  const names = new Set();
-  const lists = _getSubclassSpellLists();
-  _charSubclasses(ch).forEach(sub => {
-    const data = _sslDataFor(ch, sub); if (!data) return;
-    if ((data.prepareType || 'always_prepared') !== 'always_prepared') return;
-    let spellsByLevel = data.spells || data.levels || {};
-    if (_isTerrainSubclass(sub)) {
-      // Terrain subclasses nest lists one level deeper: { Terrain: { lvl: [...] } }
-      const picked = (ch.terrainPicks || {})[sub] || _subclassTerrainPick[sub];
-      spellsByLevel = (picked && spellsByLevel[picked]) || {};
-    }
-    Object.entries(spellsByLevel).forEach(([lvlKey, spells]) => {
-      const lvl = parseInt(lvlKey, 10);
-      if (!isFinite(lvl) || ch.level < lvl) return;
-      const list = Array.isArray(spells) ? spells : (Array.isArray(spells.spells) ? spells.spells : null);
-      if (!list) return;
-      list.forEach(name => names.add(String(name).toLowerCase()));
-    });
-  });
-  return names;
-}
-
-function pickSubclassTerrain(subclass, terrain, charId) {
-  _subclassTerrainPick[subclass] = terrain;
-  const ch = charId && db.characters[charId];
-  if (ch) {
-    ch.terrainPicks = ch.terrainPicks || {};
-    ch.terrainPicks[subclass] = terrain;
-    saveData(db);
-  }
-  if (charId) openSubclassModal(charId);
-}
-
-function addSubclassSpellOne(charId, spellName, prepareType) {
-  const ch = db.characters[charId]; if (!ch) return;
-  ch.spells = ch.spells || {};
-  ch.spells.known    = ch.spells.known    || [];
-  ch.spells.prepared = ch.spells.prepared || [];
-  const target = _subclassTargetList(prepareType);
-  const sp = _resolveSpellByName(spellName) || spellName;
-  if (target === 'prepared') {
-    if (!_spellListHasCI(ch.spells.prepared, spellName)) ch.spells.prepared.push(sp);
-    if (!_spellListHasCI(ch.spells.known, spellName))    ch.spells.known.push(sp);
-  } else {
-    if (!_spellListHasCI(ch.spells.known, spellName))    ch.spells.known.push(sp);
-  }
-  saveData(db);
-  openSubclassModal(charId); // re-render modal
-}
-
-function applySubclassSpells(charId) {
-  const ch = db.characters[charId]; if (!ch) return;
-  const lists = _getSubclassSpellLists();
-  ch.spells = ch.spells || {};
-  ch.spells.known    = ch.spells.known    || [];
-  ch.spells.prepared = ch.spells.prepared || [];
-  _charSubclasses(ch).forEach(sub => {
-    if (_isTerrainSubclass(sub)) return; // user picks manually
-    const data = _sslDataFor(ch, sub); if (!data) return;
-    const prepareType = data.prepareType || 'always_prepared';
-    const spellsByLevel = data.spells || data.levels || {};
-    Object.entries(spellsByLevel).forEach(([lvlKey, spells]) => {
-      const lvl = parseInt(lvlKey, 10);
-      if (!isFinite(lvl) || ch.level < lvl) return;
-      const list = Array.isArray(spells) ? spells : (Array.isArray(spells.spells) ? spells.spells : null);
-      if (!list) return;
-      list.forEach(spName => {
-        const sp = _resolveSpellByName(spName) || spName;
-        if (prepareType === 'always_prepared') {
-          if (!_spellListHasCI(ch.spells.prepared, spName)) ch.spells.prepared.push(sp);
-          if (!_spellListHasCI(ch.spells.known, spName))    ch.spells.known.push(sp);
-        } else {
-          if (!_spellListHasCI(ch.spells.known, spName))    ch.spells.known.push(sp);
-        }
-      });
-    });
-  });
-  saveData(db);
-  openSubclassModal(charId); // re-render modal
-}
 
 function _hasSubclassData(ch) {
-  const lists = _getSubclassSpellLists();
   const tables = _getSubclassTables();
-  return _charSubclasses(ch).some(sub => _sslDataFor(ch, sub) || tables[sub]);
-}
-
-function _renderSubclassSpellRow(charId, ch, spellName, prepareType) {
-  const inK = _spellListHasCI(ch.spells?.known    || [], spellName);
-  const inP = _spellListHasCI(ch.spells?.prepared || [], spellName);
-  const have = (prepareType === 'always_prepared') ? (inK && inP) : inK;
-  return `<div class="subclass-spell-row" style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.3rem 0.5rem;border-bottom:1px dashed rgba(var(--accent-rgb),0.12)">
-    <span style="font-size:0.88rem">${esc(spellName)}</span>
-    ${have
-      ? `<span style="font-size:0.9rem;color:#4ade80;font-weight:bold">✓</span>`
-      : `<button class="btn btn-sm btn-primary" onclick="addSubclassSpellOne('${charId}', '${spellName.replace(/'/g, "\\'")}', '${prepareType}')" style="font-size:0.9rem;padding:0.1rem 0.5rem">+ Add</button>`}
-  </div>`;
-}
-
-function _renderSubclassSpellsSection(charId, ch, sub, data) {
-  const prepareType = data.prepareType || 'always_prepared';
-  const spellsByLevel = data.spells || data.levels || {};
-  const isTerrain = _isTerrainSubclass(sub);
-  const prepLabel = ({ always_prepared: 'Always prepared', expanded_list: 'Expanded spell list', always_known: 'Always known' })[prepareType] || prepareType;
-  const noteHtml = data.note ? `<div style="font-size:0.9rem;color:var(--text-dim);margin:0.4rem 0 0.6rem;font-style:italic">${esc(data.note)}</div>` : '';
-
-  // Terrain variant: spellsByLevel = { "Arctic": { 3: [...], 5: [...] }, ... }
-  if (isTerrain) {
-    const terrainNames = Object.keys(spellsByLevel);
-    if (!terrainNames.length) return '';
-    const picked = (ch.terrainPicks || {})[sub] || _subclassTerrainPick[sub] || terrainNames[0];
-    const opts = terrainNames.map(t => `<option value="${esc(t)}"${t === picked ? ' selected' : ''}>${esc(t)}</option>`).join('');
-    const terrainData = spellsByLevel[picked] || {};
-    const levelEntries = Object.entries(terrainData)
-      .map(([k, v]) => [parseInt(k, 10), v])
-      .filter(([n]) => isFinite(n))
-      .sort((a, b) => a[0] - b[0])
-      .filter(([n]) => ch.level >= n);
-
-    const groups = levelEntries.map(([lvl, spells]) => {
-      const list = Array.isArray(spells) ? spells : [];
-      const rows = list.map(sp => _renderSubclassSpellRow(charId, ch, sp, prepareType)).join('');
-      return `<div style="margin-top:0.6rem">
-        <strong style="font-size:0.9rem;color:var(--gold-lt)">Level ${lvl}</strong>
-        <div style="margin-top:0.2rem">${rows}</div>
-      </div>`;
-    }).join('');
-
-    return `<div class="subclass-spell-section" style="margin-bottom:1rem">
-      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
-        <strong style="color:var(--gold);font-size:1rem">${esc(sub)}</strong>
-        <span style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
-      </div>
-      ${noteHtml}
-      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
-        <label style="font-size:0.9rem;color:var(--text-dim)">Land:</label>
-        <select onchange="pickSubclassTerrain(${JSON.stringify(sub)}, this.value, ${JSON.stringify(charId)})" style="font-size:0.9rem;padding:0.15rem 0.35rem">${opts}</select>
-      </div>
-      ${groups || '<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
-    </div>`;
-  }
-
-  // Standard subclass: spellsByLevel = { 3: [...], 5: [...] }
-  const levelEntries = Object.entries(spellsByLevel)
-    .map(([k, v]) => [parseInt(k, 10), v])
-    .filter(([n]) => isFinite(n))
-    .sort((a, b) => a[0] - b[0])
-    .filter(([n]) => ch.level >= n);
-
-  const groups = levelEntries.map(([lvl, spells]) => {
-    const list = Array.isArray(spells) ? spells : (Array.isArray(spells.spells) ? spells.spells : []);
-    const rows = list.map(sp => _renderSubclassSpellRow(charId, ch, sp, prepareType)).join('');
-    return `<div style="margin-top:0.6rem">
-      <strong style="font-size:0.9rem;color:var(--gold-lt)">Level ${lvl}</strong>
-      <div style="margin-top:0.2rem">${rows}</div>
-    </div>`;
-  }).join('');
-
-  const addAllBtn = `<button class="btn btn-primary" onclick="applySubclassSpells('${charId}')" style="margin-top:0.8rem;width:100%">Add all unlocked spells</button>`;
-
-  return `<div class="subclass-spell-section" style="margin-bottom:1rem">
-    <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
-      <strong style="color:var(--gold);font-size:1rem">${esc(sub)}</strong>
-      <span style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
-    </div>
-    ${noteHtml}
-    ${groups || '<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
-    ${levelEntries.length ? addAllBtn : ''}
-  </div>`;
+  return _charSubclasses(ch).some(sub => tables[sub] || (ch.classes || []).some(c => c.subclass === sub && grantSub(c.class, sub, ch.edition)));
 }
 
 function _renderSubclassTablesSection(sub, data) {
@@ -5779,200 +5126,17 @@ function _renderSubclassTablesSection(sub, data) {
 
 function openSubclassModal(charId) {
   const ch = db.characters[charId]; if (!ch) return;
-  const lists = _getSubclassSpellLists();
   const tables = _getSubclassTables();
-  const subs = _charSubclasses(ch);
-
-  const spellsBlocks = subs.filter(sub => _sslDataFor(ch, sub))
-    .map(sub => _renderSubclassSpellsSection(charId, ch, sub, _sslDataFor(ch, sub)))
-    .filter(Boolean).join('');
-
-  const tablesBlocks = subs.filter(sub => tables[sub])
-    .map(sub => _renderSubclassTablesSection(sub, tables[sub]))
-    .filter(Boolean).join('');
-
-  if (!spellsBlocks && !tablesBlocks) {
-    openModal(`<h2>✦ Subclass Spells &amp; Tables</h2>
-      <p style="color:var(--text-dim)">No subclass spell list or special tables found for this character's subclass.</p>
-      <div class="form-actions"><button class="btn" onclick="closeModal()">Close</button></div>`);
-    // Widen the modal anyway
-    const modalEl = document.querySelector('#modal-overlay .modal');
-    if (modalEl) modalEl.style.maxWidth = '640px';
-    return;
-  }
-
-  const spellsHeading = spellsBlocks ? `<h3 style="color:var(--gold-lt);font-size:1rem;margin:0.4rem 0 0.6rem;border-bottom:1px solid rgba(var(--accent-rgb),0.25);padding-bottom:0.3rem">Subclass Spells</h3>${spellsBlocks}` : '';
-  const tablesHeading = tablesBlocks ? `<h3 style="color:var(--gold-lt);font-size:1rem;margin:1rem 0 0.6rem;border-bottom:1px solid rgba(var(--accent-rgb),0.25);padding-bottom:0.3rem">Special Tables</h3>${tablesBlocks}` : '';
-
-  openModal(`<h2 style="margin-bottom:0.4rem">✦ Subclass Spells &amp; Tables</h2>
-    ${spellsHeading}
-    ${tablesHeading}
+  const tablesHtml = _charSubclasses(ch).filter(sub => tables[sub]).map(sub => _renderSubclassTablesSection(sub, tables[sub])).join('');
+  const spells = (ch.classes || []).filter(c => grantSub(c.class, c.subclass, ch.edition)).map(c => c.subclass);
+  openModal(`<h2>Subclass spells and tables</h2>
+    ${spells.length ? `<p>${spells.map(esc).join(' and ')} spells are on the Spells tab at the right level, and can be swapped there.</p>
+      <button class="btn" onclick="closeModal();showSheetTab('spells')">Go to spells</button>` : ''}
+    ${tablesHtml ? `<h3 style="margin:1rem 0 0.6rem">Special tables</h3>${tablesHtml}` : ''}
+    ${spells.length || tablesHtml ? '' : '<p>This subclass has no spells or special tables.</p>'}
     <div class="form-actions" style="margin-top:1rem"><button class="btn" onclick="closeModal()">Close</button></div>`);
-
-  // Widen the modal for this specific use
   const modalEl = document.querySelector('#modal-overlay .modal');
   if (modalEl) modalEl.style.maxWidth = '640px';
-}
-
-// ── Cast Modal ────────────────────────────────────────────────────────────────
-function castPreparedByIdx(idx) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const sp = (ch.spells.prepared || [])[idx]; if (!sp) return;
-  const name = typeof sp === 'object' ? sp.name : sp;
-  const lvl = typeof sp === 'object' ? (sp.level_int || 0) : 0;
-  openCastModal(name, lvl);
-}
-
-function openCastModal(spellName, minLevel) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  // Cantrips don't use slots — cast directly
-  if (minLevel === 0) { castCantrip(spellName); return; }
-  const slots = ch.spells.slots || {};
-  const availableLevels = [];
-  for (let lvl = Math.max(1, minLevel); lvl <= 9; lvl++) {
-    if ((slots[lvl] || 0) > 0) availableLevels.push(lvl);
-  }
-  const pactCur = ch.spells.pactSlots || 0;
-  const pactMax = ch.spells.pactSlotsMax || 0;
-  const pactLvl = ch.spells.pactSlotLevel || 0;
-  const pactAvail = pactCur > 0 && pactLvl >= minLevel;
-  const ordinals = ['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
-  const pactOrd = ordinals[pactLvl] || `${pactLvl}th`;
-  const noSlots = availableLevels.length === 0 && !pactAvail;
-  const full = fullSpellData(spellName, ch) || {};
-  const upcast = String(full.desc || '').split(/\n{2,}/).find(b => /^\*\*(Using a Higher-Level Spell Slot|At Higher Levels)\.\*\*/.test(b));
-  const ritualHtml = full.ritual === 'yes' ? `
-    <div style="border-top:1px solid var(--border);padding-top:0.6rem;margin-top:0.2rem">
-      <button class="btn" onclick="confirmCastRitual('${jsStr(spellName)}')">Cast as a ritual</button>
-      <span style="font-size:0.9rem;color:var(--text-dim);margin-left:0.4rem">No slot · takes 10 minutes longer</span>
-    </div>` : '';
-  const upcastHtml = upcast ? `<div class="rules-text" style="margin-top:0.6rem;font-size:0.9rem;color:var(--text-dim)">${renderRulesText(upcast)}</div>` : '';
-  openModal(`<h2>Cast ${esc(spellName)}</h2>
-    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.9rem">Choose a slot level:</p>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:1rem">
-      ${[1,2,3,4,5,6,7,8,9].map(lvl => {
-        const cur = slots[lvl] || 0;
-        const available = cur > 0 && lvl >= minLevel;
-        return `<button class="btn${available?' btn-primary':''}" ${!available?'disabled style="opacity:0.35"':''}
-          onclick="confirmCast('${jsStr(spellName)}',${lvl})">
-          <div style="font-size:0.9rem">${ordinals[lvl]}</div>
-          <div style="font-size:0.9rem;opacity:0.7">${cur} slot${cur!==1?'s':''}</div>
-        </button>`;
-      }).join('')}
-    </div>
-    ${pactMax > 0 ? `
-      <div style="border-top:1px solid var(--border);padding-top:0.6rem;margin-top:0.2rem">
-        <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.4rem;text-transform:uppercase;letter-spacing:0.05em">Pact Magic · short rest</div>
-        <button class="btn${pactAvail?' btn-primary':''}" ${!pactAvail?'disabled style="opacity:0.35"':''}
-          onclick="confirmCastPact('${jsStr(spellName)}')">
-          <div style="font-size:0.9rem">Pact Slot (${pactOrd})</div>
-          <div style="font-size:0.9rem;opacity:0.7">${pactCur}/${pactMax} remaining</div>
-        </button>
-        ${!pactAvail && pactCur === 0 ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.25rem">No pact slots remaining</p>` : ''}
-        ${!pactAvail && pactCur > 0 ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.25rem">Spell level too high for pact slot (${pactOrd})</p>` : ''}
-      </div>` : ''}
-    ${noSlots?`<p style="color:var(--red-lt);font-size:0.9rem;margin-top:0.4rem">No spell slots available!</p>`:''}
-    ${upcastHtml}
-    ${ritualHtml}
-    <div class="form-actions"><button class="btn" onclick="closeModal()">Cancel</button></div>`);
-}
-
-function confirmCastPact(spellName) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  if ((ch.spells.pactSlots || 0) <= 0) { showAlert('No pact slots remaining!'); return; }
-  const isConc = fullSpellData(spellName, ch)?.concentration === 'yes';
-  const pactLvl = ch.spells.pactSlotLevel || 1;
-  const ordinals = ['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
-  const docast = () => {
-    CharacterStore.usePactSlot(currentCharId);
-    const entry = `${spellName} cast at ${ordinals[pactLvl]} level (pact)`;
-    ch.sessionLog = ch.sessionLog || [];
-    ch.sessionLog.unshift({ text: entry, ts: Date.now() });
-    if (ch.sessionLog.length > 100) ch.sessionLog = ch.sessionLog.slice(0, 100);
-    if (isConc) { ch.activeConcentration = { spellName, castLevel: pactLvl }; syncCompanionState(ch); }
-    saveData(db);
-    closeModal();
-    _preserveScroll(() => renderApp());
-    _afterCastCompanion(ch, spellName, pactLvl);
-  };
-  if (isConc && ch.activeConcentration && ch.activeConcentration.spellName !== spellName) {
-    showConfirm(`This will end your concentration on ${esc(ch.activeConcentration.spellName)}. Continue?`, docast);
-  } else {
-    docast();
-  }
-}
-
-function confirmCastRitual(spellName) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const isConc = fullSpellData(spellName, ch)?.concentration === 'yes';
-  const docast = () => {
-    ch.sessionLog = ch.sessionLog || [];
-    ch.sessionLog.unshift({ text: `${spellName} (ritual)`, ts: Date.now() });
-    if (ch.sessionLog.length > 100) ch.sessionLog = ch.sessionLog.slice(0, 100);
-    if (isConc) { ch.activeConcentration = { spellName, castLevel: fullSpellData(spellName, ch)?.level_int || 1 }; syncCompanionState(ch); }
-    saveData(db);
-    closeModal();
-    showToast(`<strong>${esc(spellName)}</strong> cast as a ritual`);
-    _preserveScroll(() => renderApp());
-    _afterCastCompanion(ch, spellName, fullSpellData(spellName, ch)?.level_int || 1);
-  };
-  if (isConc && ch.activeConcentration && ch.activeConcentration.spellName !== spellName) {
-    showConfirm(`This will end your concentration on ${esc(ch.activeConcentration.spellName)}. Continue?`, docast);
-  } else {
-    docast();
-  }
-}
-
-function castCantrip(spellName) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const isConc = fullSpellData(spellName, ch)?.concentration === 'yes';
-  const docast = () => {
-    const appEl = document.getElementById('app');
-    const st = appEl ? appEl.scrollTop : 0;
-
-    ch.sessionLog = ch.sessionLog || [];
-    ch.sessionLog.unshift({ text: `${spellName} (cantrip)`, ts: Date.now() });
-    if (ch.sessionLog.length > 100) ch.sessionLog = ch.sessionLog.slice(0, 100);
-    if (isConc) { ch.activeConcentration = { spellName, castLevel: 0 }; syncCompanionState(ch); }
-    saveData(db);
-    showToast(`<strong>${esc(spellName)}</strong> cast!`);
-
-    if (isConc) {
-      // Concentration change requires updating combat info + spells section
-      renderCharacterSheet();
-      if (appEl) appEl.scrollTop = st;
-    }
-  };
-  if (isConc && ch.activeConcentration && ch.activeConcentration.spellName !== spellName) {
-    showConfirm(`This will end your concentration on ${esc(ch.activeConcentration.spellName)}. Continue?`, docast);
-  } else {
-    docast();
-  }
-}
-
-function confirmCast(spellName, slotLevel) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  if ((ch.spells.slots[slotLevel] || 0) <= 0) { showAlert('No slots at that level!'); return; }
-  // Find the spell to check concentration
-  const isConc = fullSpellData(spellName, ch)?.concentration === 'yes';
-  const docast = () => {
-    CharacterStore.useSpellSlot(currentCharId, slotLevel);
-    const ordinals = ['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
-    const entry = `${spellName} cast at ${ordinals[slotLevel]} level`;
-    ch.sessionLog = ch.sessionLog || [];
-    ch.sessionLog.unshift({ text: entry, ts: Date.now() });
-    if (ch.sessionLog.length > 100) ch.sessionLog = ch.sessionLog.slice(0, 100);
-    if (isConc) { ch.activeConcentration = { spellName, castLevel: slotLevel }; syncCompanionState(ch); }
-    saveData(db);
-    closeModal();
-    _preserveScroll(() => renderApp()); // refresh slots, combat pill, everything
-    _afterCastCompanion(ch, spellName, slotLevel);
-  };
-  if (isConc && ch.activeConcentration && ch.activeConcentration.spellName !== spellName) {
-    showConfirm(`This will end your concentration on ${esc(ch.activeConcentration.spellName)}. Continue?`, docast);
-  } else {
-    docast();
-  }
 }
 
 // ── Custom Spell ──────────────────────────────────────────────────────────────
@@ -6047,168 +5211,15 @@ function saveCustomSpell(editIdx) {
     saveData(db);
   }
   closeModal();
-  renderSpellTabContent();
+  updateSpellsPage();
 }
 
 function deleteCustomSpell(idx) {
-  showConfirm('Delete this custom spell?', () => {
+  showConfirm('Delete this custom spell from your list? Characters who already have it keep it.', () => {
     customSpells.splice(idx, 1);
     saveCustomSpells();
-    renderSpellTabContent();
+    updateSpellsPage();
   });
-}
-
-function _cantripCount(ch) {
-  return (ch.spells.known || []).filter(s => typeof s === 'object' && s.level_int === 0 && !s._fromFeat).length;
-}
-
-function _cantripMax(ch) {
-  return cantripMax(ch);
-}
-
-function renderSpellsSection(ch) {
-  const pb = profBonus(ch.level);
-  const known    = (ch.spells.known    || []).length;
-  const apNames  = _getAlwaysPreparedNames(ch);
-  const prepared = (ch.spells.prepared || []).filter(sp => !apNames.has(String(typeof sp === 'object' ? sp.name : sp).toLowerCase())).length;
-
-  const casters = casterEntries(ch);
-  const isSpellcaster = casters.length > 0;
-  const prepSummary = _preparedSummary(ch);
-  const knownSummary = _knownSummary(ch);
-  const limitText = (summary, verb) => {
-    if (!summary) return '';
-    const detail = summary.parts.map(p => p.how === 'formula'
-      ? `${p.cls} ${p.level}: half/full level ${p.mod >= 0 ? '+' : ''}${p.mod} ${p.ability.toUpperCase()} = ${p.limit}`.replace('half/full level', p.divisor === 2 ? 'half level' : 'level')
-      : `${p.cls} ${p.level}: ${p.limit}`).join(', ');
-    return `${verb} up to ${summary.limit} spells (${detail})`;
-  };
-  const prepareLimitFormula = [limitText(prepSummary, 'Prepare'), limitText(knownSummary, 'Know')].filter(Boolean).join(' · ');
-
-  // Item bonuses (Wand of the War Mage, Rod of the Pact Keeper…) apply to every spell DC/attack
-  const bonus = { dc: parseInt(ch.spellBonus?.dc) || 0, atk: parseInt(ch.spellBonus?.atk) || 0 };
-  // Feat spells (Magic Initiate, Fey Touched…) use the ability chosen for the feat
-  const featAbilities = [...new Set((ch.spells.known || []).map(sp => sp && (sp._miAbility || sp._sfAbility))
-    .filter(ab => ab && ABILITY_SHORT[ab]))];
-  const featRows = featAbilities.filter(ab => !casters.some(e => e.prog.ability === ab)).map(ab => {
-    const sMod = mod(ch.abilities[ab]);
-    return `<div class="spell-stat-row">
-      <div class="spell-stat-box"><div class="spell-stat-label">Feat spells</div><div class="spell-stat-val">${ABILITY_SHORT[ab]}</div></div>
-      <div class="spell-stat-box"><div class="spell-stat-label">Spell Save DC</div><div class="spell-stat-val">${8 + pb + sMod + bonus.dc}</div></div>
-      <div class="spell-stat-box"><div class="spell-stat-label">Spell Attack</div><div class="spell-stat-val">${(pb + sMod + bonus.atk) >= 0 ? '+' : ''}${pb + sMod + bonus.atk}</div></div>
-    </div>`;
-  }).join('');
-  const bonusHtml = (isSpellcaster || featRows) ? `<div class="spell-bonus-row">
-      <span>Item bonus</span>
-      <label>DC <input type="number" id="spell-bonus-dc" value="${bonus.dc}" onchange="setSpellBonus('dc',this.value)"></label>
-      <label>Attack <input type="number" id="spell-bonus-atk" value="${bonus.atk}" onchange="setSpellBonus('atk',this.value)"></label>
-    </div>` : '';
-
-  // Per-class spellcasting stat rows (one per casting ability)
-  let headerStats = '';
-  if (isSpellcaster) {
-    const seen = new Set();
-    headerStats = casters.map(e => {
-      const ab = e.prog.ability;
-      if (!ab || seen.has(ab)) return '';
-      seen.add(ab);
-      const sMod = mod(ch.abilities[ab]);
-      const dc = 8 + pb + sMod + bonus.dc;
-      const atk = pb + sMod + bonus.atk;
-      return `<div class="spell-stat-row">
-        <div class="spell-stat-box"><div class="spell-stat-label">${esc(e.cls)}</div><div class="spell-stat-val">${ABILITY_SHORT[ab]}</div></div>
-        <div class="spell-stat-box"><div class="spell-stat-label">Spell Save DC</div><div class="spell-stat-val">${dc}</div></div>
-        <div class="spell-stat-box"><div class="spell-stat-label">Spell Attack</div><div class="spell-stat-val">${atk>=0?'+':''}${atk}</div></div>
-      </div>`;
-    }).join('') + (prepareLimitFormula ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">${esc(prepareLimitFormula)}</div>` : '');
-  } else if (!featRows) {
-    headerStats = `<p class="text-dim" style="font-size:0.9rem;margin-bottom:0.8rem">${esc(ch.class)} does not use spellcasting.</p>`;
-  }
-  headerStats += featRows + bonusHtml;
-
-  // Cantrips line — shown above spell slots when the character's class has a cantrip table
-  const _cMax = _cantripMax(ch);
-  const _cCount = _cantripCount(ch);
-  const cantripsLineHtml = isSpellcaster && _cMax !== null ? `
-    <div style="display:flex;align-items:baseline;gap:0.45rem;margin-bottom:0.45rem">
-      <span class="cs-field-label" style="margin-bottom:0">Cantrips</span>
-      <span style="font-size:0.88rem;font-weight:bold;color:${_cCount > _cMax ? 'var(--red-lt)' : 'var(--text)'}">${_cCount} / ${_cMax}</span>
-    </div>` : '';
-
-  // Regular spell slots (hide grid if all zeros and has pact magic)
-  const hasRegularSlots = [1,2,3,4,5,6,7,8,9].some(l => (ch.spells.slotsMax||{})[l] > 0);
-  const slotsHtml = isSpellcaster && hasRegularSlots ? `
-    <div class="spell-slots-section">
-      <div class="cs-field-label" style="margin-bottom:0.55rem">Spell Slots</div>
-      <div class="spell-slots-grid">
-        ${[1,2,3,4,5,6,7,8,9].map(lvl => {
-          const cur = (ch.spells.slots||{})[lvl] || 0;
-          const max = (ch.spells.slotsMax||{})[lvl] || 0;
-          const ordinal = ['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'][lvl];
-          return `<div class="spell-slot-row${max === 0 ? ' spell-slot-row-empty' : ''}">
-            <span class="spell-slot-lbl">${ordinal}</span>
-            <div class="spell-slot-bubbles">
-              ${Array.from({length:Math.max(max,0)},(_,i)=>`<div class="spell-bubble ${i<cur?'filled':''}" onclick="toggleSpellBubble(${lvl},${i})" title="Click to use/restore slot ${i+1}"></div>`).join('')}
-            </div>
-            <div class="slot-max-ctrl">
-              <button class="slot-adj-btn" onclick="slotMaxAdj(${lvl},-1)">−</button>
-              <span class="slot-max-val">${max}</span>
-              <button class="slot-adj-btn" onclick="slotMaxAdj(${lvl},1)">+</button>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>` : '';
-
-  // Pact Magic (Warlock)
-  const pactMax = ch.spells.pactSlotsMax || 0;
-  const pactCur = ch.spells.pactSlots || 0;
-  const pactLvl = ch.spells.pactSlotLevel || 0;
-  const pactOrd = ['','1st','2nd','3rd','4th','5th'][pactLvl] || `${pactLvl}th`;
-  const pactHtml = pactMax > 0 ? `
-    <div class="pact-magic-section">
-      <div class="cs-field-label" style="margin-bottom:0.55rem">Pact Magic · ${pactOrd}-level · short rest</div>
-      <div class="spell-slot-row">
-        <span class="spell-slot-lbl">Pact</span>
-        <div class="spell-slot-bubbles">
-          ${Array.from({length:pactMax},(_,i)=>`<div class="spell-bubble pact-bubble ${i<pactCur?'filled':''}" onclick="togglePactBubble(${i})" title="Pact slot ${i+1}"></div>`).join('')}
-        </div>
-        <div class="slot-max-ctrl">
-          <button class="slot-adj-btn" onclick="pactSlotMaxAdj(-1)">−</button>
-          <span class="slot-max-val">${pactMax}</span>
-          <button class="slot-adj-btn" onclick="pactSlotMaxAdj(1)">+</button>
-        </div>
-      </div>
-    </div>` : '';
-
-  return `<div class="sheet-panel">
-    <div class="cs-section-label">Spells</div>
-    ${headerStats}
-    ${cantripsLineHtml}
-    ${slotsHtml}
-    ${pactHtml}
-    <div class="spell-tabs">
-      <button class="spell-tab${spellViewTab==='all'?' active':''}" data-tab="all" onclick="switchSpellTab('all')">All spells</button>
-      <button class="spell-tab${spellViewTab==='known'?' active':''}" data-tab="known" onclick="switchSpellTab('known')">Known <span class="spell-count" style="${knownSummary && knownSummary.count > knownSummary.limit ? 'color:var(--red-lt)' : ''}">${knownSummary ? `${knownSummary.count}/${knownSummary.limit}` : known}</span></button>
-      <button class="spell-tab${spellViewTab==='prepared'?' active':''}" data-tab="prepared" onclick="switchSpellTab('prepared')">Prepared <span class="spell-count" style="${prepSummary && prepSummary.count > prepSummary.limit ? 'color:var(--red-lt)' : ''}">${prepSummary ? `${prepSummary.count}/${prepSummary.limit}` : prepared}</span></button>
-    </div>
-    <div id="spell-tab-content"></div>
-  </div>`;
-}
-
-function setSpellBonus(kind, value) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  ch.spellBonus = { ...(ch.spellBonus || {}), [kind]: parseInt(value) || 0 };
-  saveData(db); renderApp();
-}
-
-function toggleSpellDesc(id) { document.getElementById(id)?.classList.toggle('hidden'); }
-
-function toggleSpellCard(descId, btn) {
-  const el = document.getElementById(descId);
-  if (!el) return;
-  const nowHidden = el.classList.toggle('hidden');
-  if (btn) btn.textContent = nowHidden ? '▾' : '▴';
 }
 
 function spellCastFx(el) {
@@ -6227,76 +5238,6 @@ function spellCastFx(el) {
   });
   document.body.appendChild(fx);
   setTimeout(() => fx.remove(), 1000);
-}
-
-function removeSpellEntry(listType, idx) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const sp = (ch.spells[listType] || [])[idx];
-  const isCantrip = typeof sp === 'object' && sp.level_int === 0;
-  ch.spells[listType].splice(idx, 1);
-  // A spell you no longer know can't stay prepared
-  if (listType === 'known' && sp) {
-    const name = typeof sp === 'object' ? sp.name : sp;
-    ch.spells.prepared = (ch.spells.prepared || []).filter(p => (typeof p === 'object' ? p.name : p) !== name);
-  }
-
-  if (isCantrip) {
-    // Surgical update for cantrip removal
-    const appEl = document.getElementById('app');
-    const st = appEl ? appEl.scrollTop : 0;
-    const listSt = document.querySelector('.spell-api-list')?.scrollTop || 0;
-
-    saveData(db);
-    _updateCantripCountDisplay();
-
-    // Update visible tab content synchronously
-    if (spellViewTab === 'all') {
-      updateSpellResults();
-      const newListEl = document.querySelector('.spell-api-list');
-      if (newListEl && listSt > 0) newListEl.scrollTop = listSt;
-    } else if (spellViewTab === 'known') {
-      const tabContentEl = document.getElementById('spell-tab-content');
-      if (tabContentEl) tabContentEl.innerHTML = renderKnownView(ch);
-    }
-
-    // Restore app scroll synchronously
-    if (appEl) appEl.scrollTop = st;
-  } else {
-    _preserveScroll(() => { saveData(db); renderSpellTabContent(); });
-  }
-}
-
-function toggleSpellBubble(level, index) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const cur = ch.spells.slots[level] || 0;
-  ch.spells.slots[level] = index < cur ? index : index + 1;
-  saveData(db); renderApp();
-  _popSpellSlot(level, index);
-}
-
-
-function slotMaxAdj(level, delta) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  ch.spells.slotsMax = ch.spells.slotsMax || {};
-  const newMax = Math.min(9, Math.max(0, (ch.spells.slotsMax[level] || 0) + delta));
-  ch.spells.slotsMax[level] = newMax;
-  if ((ch.spells.slots[level] || 0) > newMax) ch.spells.slots[level] = newMax;
-  saveData(db); renderApp();
-}
-
-function togglePactBubble(index) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const cur = ch.spells.pactSlots || 0;
-  ch.spells.pactSlots = index < cur ? index : index + 1;
-  saveData(db); renderApp();
-}
-
-function pactSlotMaxAdj(delta) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const newMax = Math.min(9, Math.max(0, (ch.spells.pactSlotsMax || 0) + delta));
-  ch.spells.pactSlotsMax = newMax;
-  if ((ch.spells.pactSlots || 0) > newMax) ch.spells.pactSlots = newMax;
-  saveData(db); renderApp();
 }
 
 function restorePactSlots() {
@@ -7677,11 +6618,11 @@ function _miConfirm() {
   if (editIdx >= 0) ch.featuresList[editIdx] = featEntry;
   else ch.featuresList.push(featEntry);
   cantrips.forEach(sp => {
-    if (!ch.spells.known.some(s => (typeof s === 'object' ? s.name : s) === sp.name))
+    if (!ch.spells.known.some(s => s && s._miId === miId && s.name === sp.name))
       ch.spells.known.push({ ...sp, _fromFeat: 'Magic Initiate', _miId: miId, _miAbility: ability });
   });
   if (spell1) {
-    if (!ch.spells.known.some(s => (typeof s === 'object' ? s.name : s) === spell1.name))
+    if (!ch.spells.known.some(s => s && s._miId === miId && s.name === spell1.name))
       ch.spells.known.push({ ...spell1, _fromFeat: 'Magic Initiate', _miId: miId, _miAbility: ability, _miFreeCast: true });
     const resIdx = ch.resources.findIndex(r => r._miId === miId);
     const AB_SHORT = { int: 'INT', wis: 'WIS', cha: 'CHA' };
@@ -8007,7 +6948,7 @@ function _sfAddSpells(ch, featName, config, sfId, ability, archetype, pickNamesA
   fixedList.forEach(fx => {
     const sp = resolve(fx.name, fx.level);
     const spLevel = fx.level ?? sp.level_int;
-    if (!ch.spells.known.some(s => (typeof s === 'object' ? s.name : s) === sp.name))
+    if (!ch.spells.known.some(s => s && s._sfId === sfId && s.name === sp.name))
       ch.spells.known.push({ ...sp, _fromFeat: featName, _sfId: sfId, _sfAbility: ability, _sfFixed: true, _sfFreeCast: !!fx.freeCast });
     if (fx.freeCast && spLevel > 0) {
       const res = { name: `${featName}: ${sp.name}`, max: 1, current: 1, recharge: 'long', type: 'pips', custom: true, _fromFeat: featName, _sfId: sfId, desc: `Free cast 1/Long Rest.${abStr ? ' Ability: ' + abStr + '.' : ''}` };
@@ -8019,7 +6960,7 @@ function _sfAddSpells(ch, featName, config, sfId, ability, archetype, pickNamesA
   (config.picks || []).forEach((pick, pi) => {
     (pickNamesArr[pi] || []).forEach(name => {
       const sp = resolve(name, pick.level ?? 0);
-      if (!ch.spells.known.some(s => (typeof s === 'object' ? s.name : s) === sp.name))
+      if (!ch.spells.known.some(s => s && s._sfId === sfId && s.name === sp.name))
         ch.spells.known.push({ ...sp, _fromFeat: featName, _sfId: sfId, _sfAbility: ability, _sfPickIdx: pi, _sfFreeCast: !!pick.freeCast });
       if (pick.freeCast) {
         const res = { name: `${featName}: ${sp.name}`, max: 1, current: 1, recharge: 'long', type: 'pips', custom: true, _fromFeat: featName, _sfId: sfId, desc: `Free cast 1/Long Rest.${abStr ? ' Ability: ' + abStr + '.' : ''}` };
@@ -8511,8 +7452,6 @@ function setCarryOther(value) {
   el.querySelector('.enc-status')?.remove();
   const status = next.querySelector('.enc-status'); if (status) el.querySelector('.hp-bar-wrap').after(status);
 }
-
-
 
 function addFeatureInline() {
   const ch = db.characters[currentCharId]; if (!ch) return;
@@ -9158,7 +8097,7 @@ function renderCharacterSheet() {
       </aside>
       <div class="cs-tabs">
         <div class="sheet-tabs" role="tablist" aria-label="Character sheet" onkeydown="_sheetTabKey(event)">
-          ${SHEET_TABS.map(([key, label]) => `<button class="sheet-tab" role="tab" id="sheet-tab-${key}" data-sheet-tab="${key}" aria-controls="sheet-panel-${key}" aria-selected="${key === open}" tabindex="${key === open ? 0 : -1}" onclick="showSheetTab('${key}')">${label}</button>`).join('')}
+          ${SHEET_TABS.map(([key, label]) => `<button class="sheet-tab" role="tab" id="sheet-tab-${key}" data-sheet-tab="${key}" aria-controls="sheet-panel-${key}" aria-selected="${key === open}" tabindex="${key === open ? 0 : -1}" onclick="showSheetTab('${key}')">${label}${key === 'spells' ? `<span class="tab-extra">${_spTabLabel(ch)}</span>` : ''}</button>`).join('')}
         </div>
         ${SHEET_TABS.map(([key]) => `<div class="sheet-tab-panel" role="tabpanel" id="sheet-panel-${key}" data-sheet-panel="${key}" aria-labelledby="sheet-tab-${key}"${key === open ? '' : ' hidden'}>${panels[key]}</div>`).join('')}
       </div>
@@ -9336,9 +8275,8 @@ function renderClassEditor(ch, idx) {
   const eSubclasses = (typeof SUBCLASS_DATA !== 'undefined' && SUBCLASS_DATA[eClass]) ? Object.keys(SUBCLASS_DATA[eClass]) : [];
   function eSuffix(sn) { const src = SUBCLASS_DATA?.[eClass]?.[sn]?.source||''; if(src.includes('2024')) return ' (2024)'; if(src.includes('2014')||src==='PHB') return ' (2014)'; if(src) return ` (${src})`; return ''; }
   const ALL_CLASSES = ['Barbarian','Bard','Cleric','Druid','Fighter','Monk','Paladin','Ranger','Rogue','Sorcerer','Warlock','Wizard','Artificer','Blood Hunter'];
-  const subSpellLists = _getSubclassSpellLists();
   const subTables = _getSubclassTables();
-  const hasModalData = eSub && (subSpellLists[eSub] || subTables[eSub]);
+  const hasModalData = eSub && (grantSub(eClass, eSub, ch.edition) || subTables[eSub]);
   const modalBtn = hasModalData
     ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.9rem;padding:0.15rem 0.45rem" title="Subclass spell list & special tables">✦ Spells &amp; Tables</button>`
     : '';
@@ -9961,10 +8899,10 @@ function _cantripInfo(name, ch) {
 // The ability a cantrip is cast with: a feat's chosen ability, else the class whose list has it
 function _cantripAbility(ch, name) {
   const lc = String(name).toLowerCase();
-  const sp = (ch.spells?.known || []).find(s => s && typeof s === 'object' && String(s.name).toLowerCase() === lc);
-  if (sp && (sp._miAbility || sp._sfAbility)) return sp._miAbility || sp._sfAbility;
-  const casters = casterEntries(ch);
-  const lists = String(sp?.dnd_class || (typeof _spellByName === 'function' && _spellByName(name, ch)?.dnd_class) || '');
+  const casters = casterEntries(ch), sp = _book(ch).entries.find(e => e.name.toLowerCase() === lc);
+  if (sp?.ability) return sp.ability;
+  const by = sp && casters.find(c => c.cls === sp.cls); if (by) return by.prog.ability;
+  const lists = String(sp?.spell?.dnd_class || (typeof _spellByName === 'function' && _spellByName(name, ch)?.dnd_class) || '');
   const e = casters.find(c => lists.includes(c.cls)) || casters[0];
   return e?.prog?.ability || SPELL_ABILITY[ch.class] || 'int';
 }
@@ -10230,7 +9168,7 @@ function pickWeapon(idx) {
 // ── Cantrip Picker ────────────────────────────────────────────────────────────
 // Damage cantrips the character knows (or every damage cantrip, if they know none) as auto attack rows
 function _cantripChoices(ch) {
-  const known = [...new Set((ch.spells?.known || []).map(s => typeof s === 'object' && s ? s.name : s)
+  const known = [...new Set(_book(ch).entries.map(e => e.name)
     .map(n => _cantripInfo(n, ch)?.name).filter(Boolean))];
   if (known.length) return { names: known.sort(), all: false };
   const ed = ch.edition === '2014' ? '2014' : '2024';
@@ -11713,15 +10651,6 @@ function _hpFx(change) {
   Look.burst(r.x + r.width / 2, r.y + r.height / 2, change < 0 ? '#e0564a' : '#8fdc84', change < 0 ? .09 : -.05, Math.abs(change) === 1 ? 10 : 46);
 }
 
-function _popSpellSlot(level, index) {
-  if (_prefersReducedMotion()) return;
-  const rows = document.querySelectorAll('.spell-slot-row');
-  const bubbles = rows[level - 1]?.querySelectorAll('.spell-bubble');
-  const el = bubbles && bubbles[index];
-  if (!el) return;
-  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
-  setTimeout(() => el.classList.remove('pop'), 240);
-}
 
 function _shimmerLongRestBtn() {
   if (_prefersReducedMotion()) return;
