@@ -4972,17 +4972,7 @@ function calculateSpellSlots(ch) {
 // slots lost are removed from what's left.
 function applySpellSlots(ch) {
   if (typeof SPELLCASTING_DATA === 'undefined') return; // never zero slots out before the rules load
-  const calc = calculateSpellSlots(ch);
-  const adjust = (cur, oldMax, newMax) => Math.max(0, Math.min(newMax, (cur || 0) + Math.max(0, newMax - (oldMax || 0))));
-  for (let lvl = 1; lvl <= 9; lvl++) {
-    const newMax = calc.slotsMax[lvl] || 0;
-    ch.spells.slots[lvl] = adjust(ch.spells.slots[lvl], ch.spells.slotsMax[lvl], newMax);
-    ch.spells.slotsMax[lvl] = newMax;
-  }
-  const pactMax = calc.hasWarlock ? calc.pactSlots : 0;
-  ch.spells.pactSlots = adjust(ch.spells.pactSlots, ch.spells.pactSlotsMax, pactMax);
-  ch.spells.pactSlotsMax = pactMax;
-  ch.spells.pactSlotLevel = calc.hasWarlock ? calc.pactSlotLevel : 0;
+  applySlotTotals(ch); // spellbook-rules.js: the rules plus any hand-made change
 }
 
 // Leveled spells that count against a spells-known limit (not feat spells or subclass-granted ones)
@@ -5584,23 +5574,6 @@ function _sslDataFor(ch, sub) {
   const lists = _getSubclassSpellLists();
   if (((ch && ch.edition) || '2024') !== '2014' && lists[sub + ' (2024)']) return lists[sub + ' (2024)'];
   return lists[sub] || null;
-}
-
-// Removes the spells a subclass list adds. Matched by name because these spells were never
-// tagged when stored; spells granted by a feat are kept even if the name matches.
-function _removeSubclassSpells(ch, sub) {
-  const data = _sslDataFor(ch, sub);
-  if (!data || !ch.spells) return;
-  const names = new Set();
-  (function collect(v) {
-    if (typeof v === 'string') names.add(v.toLowerCase());
-    else if (Array.isArray(v)) v.forEach(collect);
-    else if (v && typeof v === 'object') Object.values(v).forEach(collect);
-  })(data.spells || data.levels || {});
-  const keep = s => (typeof s === 'object' && (s._fromFeat || s._sfId)) ||
-    !names.has(String(typeof s === 'object' ? s.name : s).toLowerCase());
-  ch.spells.known = (ch.spells.known || []).filter(keep);
-  ch.spells.prepared = (ch.spells.prepared || []).filter(keep);
 }
 
 function _getAlwaysPreparedNames(ch) {
@@ -9393,7 +9366,7 @@ function applySubclassForClass(charId, idx, className, subclassName) {
   const oldSubs = new Set((ch.featuresList || []).filter(f => f._subclass && f._forClass === className).map(f => f._subclass));
   if (ch.classes[idx]?.subclass) oldSubs.add(ch.classes[idx].subclass);
   oldSubs.delete(subclassName);
-  oldSubs.forEach(sub => _removeSubclassSpells(ch, sub));
+  oldSubs.forEach(sub => dropFreeCopies(ch, className, sub));
   ch.featuresList = (ch.featuresList || []).filter(f => !(f._subclass && f._forClass === className));
   ch.resources = (ch.resources || []).filter(r => !(r._subclass && r._forClass === className));
   if (ch.classes[idx]) ch.classes[idx].subclass = subclassName;
@@ -9411,10 +9384,11 @@ function applySubclassForClass(charId, idx, className, subclassName) {
 function chClassField(idx, field, value) {
   const ch = db.characters[currentCharId]; if (!ch) return;
   if (!ch.classes[idx]) return;
+  captureSlotExtra(ch); // hand-made slot changes, before the rules move under them
   const oldClass = ch.classes[idx].class;
   if (field === 'class') {
     // Remove old class resources/features, and spells the old subclass added
-    if (ch.classes[idx].subclass) _removeSubclassSpells(ch, ch.classes[idx].subclass);
+    if (ch.classes[idx].subclass) dropFreeCopies(ch, oldClass, ch.classes[idx].subclass);
     if (!ch.classes.some((c, i) => i !== idx && c.class === oldClass)) {
       ch.resources = (ch.resources || []).filter(r => r._forClass !== oldClass && r.source !== oldClass);
       ch.featuresList = (ch.featuresList || []).filter(f => f._forClass !== oldClass);
@@ -9492,6 +9466,7 @@ function confirmMulticlassSkill(charId, cls, count) {
 function addCharClass() {
   const ch = db.characters[currentCharId]; if (!ch) return;
   if (ch.level >= 20) return;
+  captureSlotExtra(ch);
   ch.classes.push({ class: 'Fighter', subclass: '', level: 1 });
   syncClassFields(ch);
   syncClassResources(ch);
@@ -9506,8 +9481,9 @@ function addCharClass() {
 function removeCharClass(idx) {
   const ch = db.characters[currentCharId]; if (!ch) return;
   if (ch.classes.length <= 1) return;
+  captureSlotExtra(ch);
   const removed = ch.classes[idx];
-  if (removed.subclass) _removeSubclassSpells(ch, removed.subclass);
+  if (removed.subclass) dropFreeCopies(ch, removed.class, removed.subclass);
   if (idx > 0) {
     _revokeProficiencies(ch, `${removed.class} (multiclass)`);
     ch.skillProficiencies = (ch.skillProficiencies || []).filter(e => !(typeof e === 'object' && e._class === removed.class && e._multiclass));
@@ -10482,6 +10458,7 @@ function _levelUpGainHP(classIdx, hpGain, rollInfo) {
   if (ch.level >= 20) { closeModal(); return; }
   const gained = Math.max(1, Math.round(hpGain));
   const entry = ch.classes[classIdx];
+  captureSlotExtra(ch);
   if (entry) {
     const otherSum = ch.classes.reduce((s, c, i) => i === classIdx ? s : s + c.level, 0);
     entry.level = Math.min(entry.level + 1, 20 - otherSum);

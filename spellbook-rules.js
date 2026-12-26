@@ -193,19 +193,105 @@ function spellbookView(ch, find) {
     const kind = spellKind(e), mine = entries.filter(x => x.cls === e.cls && x.origin === 'own'), alone = _sbAlone(ch, e);
     const sub = grantSub(e.cls, e.subclass, ch.edition), open = choices.filter(c => c.cls === e.cls);
     const extra = _sbSources(ch, e).flatMap(s => s.data.choose || []).filter(c => c.l <= e.level && _sbIsBookChoice(e, c)).reduce((n, c) => n + c.count, 0);
-    const counts = { cantrips: mine.filter(x => x.level === 0).length, known: mine.filter(x => x.level > 0).length, prepared: mine.filter(x => x.level > 0 && x.prepared).length };
+    const counts = { cantrips: mine.filter(x => x.level === 0).length, known: mine.filter(x => x.level > 0).length, prepared: mine.filter(x => x.level > 0 && x.prepared).length,
+      arcanum: entries.filter(x => x.cls === e.cls && x.origin === 'arcanum').length };
     const sum = l => l.length ? l.reduce((n, x) => n + x.limit, 0) : null;
     const limits = { cantrips: e.prog && e.prog.cantrips ? e.prog.cantrips[e.level - 1] || 0 : null,
-      prepared: e.prog ? sum(preparedLimits(alone)) : null, known: kind === 'book' ? bookGuide(e.level) + extra : kind === 'known' ? sum(knownLimits(alone)) : null };
+      prepared: e.prog ? sum(preparedLimits(alone)) : null, known: kind === 'book' ? bookGuide(e.level) + extra : kind === 'known' ? sum(knownLimits(alone)) : null,
+      arcanum: e.prog && e.prog.caster === 'pact' && e.level > 10 ? maxSpellLevel(ch, e) - 5 : null };
     const short = k => Math.max(0, (limits[k] || 0) - counts[k]);
     return { cls: e.cls, subclass: e.subclass, level: e.level, kind, max: maxSpellLevel(ch, e), ability: e.prog ? e.prog.ability : null, counts, limits,
-      left: short('cantrips') + short(limits.known !== null ? 'known' : 'prepared') + open.length, choices: open,
+      left: short('cantrips') + short(limits.known !== null ? 'known' : 'prepared') + short('arcanum') + open.length, choices: open,
       removed: removed.filter(x => x.cls === e.cls).map(({ id, name, source }) => ({ id, name, source })),
       variant: sub && sub.variants ? { sub: e.subclass, options: Object.keys(sub.variants), picked: Object.prototype.hasOwnProperty.call(sub.variants, (ch.terrainPicks || {})[e.subclass]) ? ch.terrainPicks[e.subclass] : null } : null };
   });
   return { entries, sections };
 }
-/* CHANGES */
+// ── Changes ── each takes an entry from a fresh spellbookView(ch, find)
+// Saved copies stay small (rules text comes from the spell list); custom spells are saved whole
+function _sbSmall(spell, cls) {
+  if (spell._custom) return { ...spell, _cls: cls };
+  const out = { name: spell.name, level_int: spell.level_int };
+  for (const k of ['school', 'casting_time', 'range', 'components', 'concentration', 'ritual', 'dnd_class']) out[k] = spell[k] || '';
+  return { ...out, _cls: cls };
+}
+function _sbStore(ch) {
+  ch.spells = ch.spells || {}; ch.spells.known = ch.spells.known || []; ch.spells.prepared = ch.spells.prepared || [];
+  return ch.spells;
+}
+function addSpell(ch, spell, cls, find) {
+  const sp = _sbStore(ch);
+  if (spellbookView(ch, x => find(x) || (_sbName(x) === spell.name ? spell : null)).entries.some(e => e.cls === cls && e.name === spell.name && e.origin !== 'grant' && e.origin !== 'feat')) return;
+  const kind = spellKind(_sbClasses(ch).find(e => e.cls === cls)), item = _sbSmall(spell, cls === 'other' ? '' : cls);
+  sp.known.push(item);
+  if (spell.level_int > 0 && kind !== 'known' && kind !== 'book') sp.prepared.push({ ...item });
+}
+function setSwap(ch, id, name) {
+  const swaps = { ...(_sbStore(ch).swaps || {}) };
+  if (name === undefined) delete swaps[id]; else swaps[id] = name;
+  if (Object.keys(swaps).length) ch.spells.swaps = swaps; else delete ch.spells.swaps;
+}
+function removeSpell(ch, entry) {
+  if (entry.origin === 'grant') { setSwap(ch, entry.id, entry.choice ? undefined : null); return; }
+  const sp = _sbStore(ch);
+  if (entry.known >= 0) sp.known.splice(entry.known, 1);
+  if (entry.prep >= 0) sp.prepared.splice(entry.prep, 1);
+  if (entry.origin === 'feat' && entry.free) ch.resources.splice(entry.free.res, 1);
+}
+function setPrepared(ch, entry, on) {
+  const sp = _sbStore(ch);
+  if (!on && entry.prep >= 0) sp.prepared.splice(entry.prep, 1);
+  if (on && entry.prep < 0) {
+    const item = sp.known[entry.known];
+    sp.prepared.push(item && typeof item === 'object' ? { ...item } : _sbSmall(entry.spell || { name: entry.name }, entry.cls === 'other' ? '' : entry.cls));
+  }
+}
+function moveSpell(ch, entry, cls) {
+  const sp = _sbStore(ch);
+  for (const [list, i] of [[sp.known, entry.known], [sp.prepared, entry.prep]]) {
+    if (i >= 0) list[i] = typeof list[i] === 'object' ? { ...list[i], _cls: cls } : _sbSmall(entry.spell || { name: entry.name }, cls);
+  }
+}
+// Leaving a subclass: its free spells that were once added by hand go too; spells chosen for a class stay
+function dropFreeCopies(ch, cls, subclass) {
+  const sub = grantSub(cls, subclass, ch.edition), sp = _sbStore(ch); if (!sub) return;
+  const names = new Set([sub, ...Object.values(sub.variants || {})].flatMap(s => s.spells.map(x => _sbLc(x.n))));
+  const keep = it => (it && typeof it === 'object' && (it._cls || it._fromFeat)) || !names.has(_sbLc(_sbName(it)));
+  sp.known = sp.known.filter(keep); sp.prepared = sp.prepared.filter(keep);
+}
+
+// Slot totals: the rules plus the GM's or player's own changes
+function slotTotals(ch) {
+  const base = spellSlotMaxes(ch), sp = ch.spells || {}, extra = sp.slotExtra || {}, clamp = n => Math.max(0, Math.min(9, n));
+  const slots = {}; let changed = false;
+  for (let l = 1; l <= 9; l++) { slots[l] = clamp(base.slots[l] + (parseInt(extra[l]) || 0)); if (slots[l] !== base.slots[l]) changed = true; }
+  const pact = base.hasPact ? clamp(base.pactSlots + (parseInt(sp.pactExtra) || 0)) : 0;
+  return { slots, pact, pactLevel: base.pactLevel, hasPact: base.hasPact, changed: changed || (base.hasPact && pact !== base.pactSlots) };
+}
+// Store the new totals. Slots gained arrive ready to use; slots lost come off what's left.
+function applySlotTotals(ch) {
+  const t = slotTotals(ch), sp = _sbStore(ch); sp.slots = sp.slots || {}; sp.slotsMax = sp.slotsMax || {};
+  const fit = (cur, was, now) => Math.max(0, Math.min(now, (cur || 0) + Math.max(0, now - (was || 0))));
+  for (let l = 1; l <= 9; l++) { sp.slots[l] = fit(sp.slots[l], sp.slotsMax[l], t.slots[l]); sp.slotsMax[l] = t.slots[l]; }
+  sp.pactSlots = fit(sp.pactSlots, sp.pactSlotsMax, t.pact); sp.pactSlotsMax = t.pact; sp.pactSlotLevel = t.hasPact ? t.pactLevel : 0;
+}
+function adjustSlots(ch, level, by) {
+  captureSlotExtra(ch);
+  const base = spellSlotMaxes(ch), t = slotTotals(ch), sp = ch.spells, to = n => Math.max(0, Math.min(9, n + by));
+  if (level === 'pact') { const x = to(t.pact) - base.pactSlots; if (x) sp.pactExtra = x; else delete sp.pactExtra; }
+  else { const x = to(t.slots[level]) - base.slots[level], next = { ...(sp.slotExtra || {}) }; if (x) next[level] = x; else delete next[level]; sp.slotExtra = next; }
+  applySlotTotals(ch);
+}
+function normalSlots(ch) { const sp = _sbStore(ch); sp.slotExtra = {}; delete sp.pactExtra; applySlotTotals(ch); }
+// Slots added by hand before these fields existed: remember them once, before the class changes
+function captureSlotExtra(ch) {
+  const sp = _sbStore(ch); if (sp.slotExtra) return;
+  const base = spellSlotMaxes(ch), extra = {};
+  for (let l = 1; l <= 9; l++) { const x = ((sp.slotsMax || {})[l] || 0) - base.slots[l]; if (x > 0) extra[l] = x; }
+  sp.slotExtra = extra;
+  if (base.hasPact && sp.pactExtra === undefined && (sp.pactSlotsMax || 0) > base.pactSlots) sp.pactExtra = sp.pactSlotsMax - base.pactSlots;
+}
 if (typeof module !== 'undefined') {
-  module.exports = { spellKind, maxSpellLevel, bookGuide, grantSub, grantsFor, spellMatches, onSpellList, spellReason, spellbookView };
+  module.exports = { spellKind, maxSpellLevel, bookGuide, grantSub, grantsFor, spellMatches, onSpellList, spellReason, spellbookView,
+    addSpell, removeSpell, setPrepared, moveSpell, setSwap, dropFreeCopies, slotTotals, applySlotTotals, adjustSlots, normalSlots, captureSlotExtra };
 }

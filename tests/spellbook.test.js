@@ -83,6 +83,8 @@ test('Mystic Arcanum', () => {
   const e = one(ch, 'Eyebite');
   assert.deepStrictEqual([e.origin, e.free, e.castable, e.note], ['arcanum', { res: 0, left: 1 }, true, '']);
   assert.strictEqual(sec(ch, 'Warlock').counts.prepared, 0);
+  assert.deepStrictEqual([sec(ch, 'Warlock').counts.arcanum, sec(ch, 'Warlock').limits.arcanum], [1, 1]);
+  assert.deepStrictEqual([sec(mk('2024', 'Warlock 13'), 'Warlock').limits.arcanum, sec(mk('2024', 'Warlock 10'), 'Warlock').limits.arcanum], [2, null]);
 });
 test('feat spells keep their free cast', () => {
   const res = [{ name: 'Fey-Touched: Misty Step', max: 1, current: 1, _sfId: 'x' }];
@@ -137,5 +139,64 @@ test('looking changes nothing', () => {
   const ch = mk('2024', 'Cleric 5 Life Domain, Wizard 3', ['Bless', 'Shield'], ['Bless', 'Shield']);
   const before = JSON.stringify(ch); view(ch); B.slotTotals && B.slotTotals(ch); assert.strictEqual(JSON.stringify(ch), before);
 });
-/* CHANGES */
+const add = (ch, n, c) => B.addSpell(ch, finder(ch)(n), c, finder(ch));
+const lists = ch => [ch.spells.known.map(s => s.name), ch.spells.prepared.map(s => s.name)];
+test('adding puts a spell where its class keeps it', () => {
+  let ch = mk('2024', 'Cleric 3'); add(ch, 'Command', 'Cleric');
+  assert.deepStrictEqual(lists(ch), [['Command'], ['Command']]); assert.strictEqual(ch.spells.known[0]._cls, 'Cleric');
+  assert.strictEqual(ch.spells.known[0].desc, undefined, 'saved small, as before');
+  add(ch, 'Command', 'Cleric'); assert.deepStrictEqual(lists(ch), [['Command'], ['Command']]);
+  ch = mk('2024', 'Wizard 3'); add(ch, 'Shield', 'Wizard'); assert.deepStrictEqual(lists(ch), [['Shield'], []]);
+  ch = mk('2014', 'Sorcerer 3'); add(ch, 'Shield', 'Sorcerer'); assert.deepStrictEqual(lists(ch), [['Shield'], []]);
+  ch = mk('2024', 'Sorcerer 3'); add(ch, 'Shield', 'Sorcerer'); add(ch, 'Fire Bolt', 'Sorcerer'); assert.deepStrictEqual(lists(ch), [['Shield', 'Fire Bolt'], ['Shield']]);
+  ch = mk('2024', 'Fighter 3'); add(ch, 'Shield', 'other'); assert.ok(one(ch, 'Shield').castable);
+});
+test('custom spells are saved whole', () => {
+  const ch = mk('2024', 'Wizard 3'), zap = { name: 'Zap', level_int: 1, desc: 'Boom', duration: '1 round', _custom: true };
+  B.addSpell(ch, zap, 'Wizard', () => null); assert.strictEqual(ch.spells.known[0].desc, 'Boom');
+});
+test('one spell can belong to two classes; removing one keeps the other', () => {
+  const ch = mk('2024', 'Sorcerer 3, Wizard 3'); add(ch, 'Shield', 'Sorcerer'); add(ch, 'Shield', 'Wizard');
+  assert.deepStrictEqual(all(ch, 'Shield').map(e => e.cls).sort(), ['Sorcerer', 'Wizard']);
+  B.removeSpell(ch, all(ch, 'Shield').find(e => e.cls === 'Sorcerer'));
+  assert.deepStrictEqual([one(ch, 'Shield').cls, one(ch, 'Shield').prepared], ['Wizard', false]);
+});
+test('prepare, unprepare and move', () => {
+  const ch = mk('2024', 'Sorcerer 3, Wizard 3', ['Shield'], ['Shield']);
+  B.setPrepared(ch, one(ch, 'Shield'), false); assert.strictEqual(one(ch, 'Shield').prepared, false);
+  B.moveSpell(ch, one(ch, 'Shield'), 'Wizard'); assert.strictEqual(one(ch, 'Shield').cls, 'Wizard');
+  B.setPrepared(ch, one(ch, 'Shield'), true); assert.deepStrictEqual([one(ch, 'Shield').cls, one(ch, 'Shield').prepared], ['Wizard', true]);
+  const old = mk('2024', 'Cleric 3, Wizard 3', [{ raw: 'Shield' }], [{ raw: 'Shield' }]);
+  B.moveSpell(old, one(old, 'Shield'), 'Cleric'); assert.deepStrictEqual([one(old, 'Shield').cls, one(old, 'Shield').level], ['Cleric', 1]);
+});
+test('removing a free spell can be undone', () => {
+  const ch = mk('2024', 'Cleric 3 Life Domain', ['Bless'], ['Bless']);
+  B.removeSpell(ch, one(ch, 'Bless')); assert.strictEqual(ch.spells.swaps['Life Domain|Bless'], null); assert.strictEqual(all(ch, 'Bless').length, 0);
+  B.setSwap(ch, 'Life Domain|Bless', undefined); assert.strictEqual(one(ch, 'Bless').origin, 'grant'); assert.strictEqual(ch.spells.swaps, undefined);
+  B.setSwap(ch, 'Life Domain|Bless', 'Alarm'); assert.strictEqual(one(ch, 'Alarm').was, 'Bless');
+});
+test('removing a feat spell takes its free cast with it', () => {
+  const ch = mk('2024', 'Fighter 4', [{ name: 'Hex', _fromFeat: 'Fey-Touched', _sfId: 'x' }], [], { resources: [{ name: 'Fey-Touched: Hex', current: 1, max: 1, _sfId: 'x' }, { name: 'Second Wind' }] });
+  B.removeSpell(ch, one(ch, 'Hex')); assert.strictEqual(all(ch, 'Hex').length, 0); assert.deepStrictEqual(ch.resources.map(r => r.name), ['Second Wind']);
+});
+test('changing subclass drops its free copies and keeps chosen spells', () => {
+  const ch = mk('2024', 'Cleric 3 Life Domain', ['Bless', own('Aid', 'Cleric'), 'Command'], ['Bless', own('Aid', 'Cleric')]);
+  B.dropFreeCopies(ch, 'Cleric', 'Life Domain'); assert.deepStrictEqual(lists(ch), [['Aid', 'Command'], ['Aid']]);
+});
+test('hand-changed slot totals follow the rules as they grow', () => {
+  const ch = mk('2024', 'Wizard 3'); ch.spells.slotsMax = { 1: 4, 2: 2 }; ch.spells.slots = { 1: 4, 2: 2 };
+  assert.strictEqual(B.slotTotals(ch).changed, false);
+  B.adjustSlots(ch, 1, 1); assert.deepStrictEqual([B.slotTotals(ch).slots[1], ch.spells.slotsMax[1], ch.spells.slots[1]], [5, 5, 5]);
+  ch.classes[0].level = 5; assert.deepStrictEqual([B.slotTotals(ch).slots[1], B.slotTotals(ch).slots[3], B.slotTotals(ch).changed], [5, 2, true]);
+  B.adjustSlots(ch, 1, -1); assert.strictEqual(B.slotTotals(ch).changed, false);
+  B.adjustSlots(ch, 9, -1); assert.strictEqual(B.slotTotals(ch).slots[9], 0); assert.strictEqual(B.slotTotals(ch).changed, false);
+  B.adjustSlots(ch, 2, 1); B.normalSlots(ch); assert.deepStrictEqual([B.slotTotals(ch).changed, ch.spells.slotsMax[2]], [false, 3]);
+  const w = mk('2024', 'Warlock 5'); Object.assign(w.spells, { pactSlots: 1, pactSlotsMax: 2 }); B.adjustSlots(w, 'pact', 1);
+  assert.deepStrictEqual([B.slotTotals(w).pact, w.spells.pactSlots, w.spells.pactSlotsMax], [3, 2, 3]);
+});
+test('extra slots added in the old version are kept', () => {
+  const ch = mk('2024', 'Wizard 3'); ch.spells.slotsMax = { 1: 5, 2: 1 };
+  B.captureSlotExtra(ch); assert.deepStrictEqual(ch.spells.slotExtra, { 1: 1 });
+  B.captureSlotExtra(ch); assert.deepStrictEqual(ch.spells.slotExtra, { 1: 1 });
+});
 console.log(`\n${passed} passed`);
