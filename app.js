@@ -1,6 +1,6 @@
 // ── Data Layer ────────────────────────────────────────────────────────────────
-const STORAGE_KEY = 'dnd_tracker_v1';
-const STORAGE_KEY_BACKUP = 'dnd_tracker_v1_backup';
+const STORAGE_KEY = practiceKey('dnd_tracker_v1');
+const STORAGE_KEY_BACKUP = practiceKey('dnd_tracker_v1_backup');
 
 // Firebase configuration — replace placeholder values with your project's config
 const FIREBASE_CONFIG = {
@@ -683,12 +683,11 @@ function _pvShowError(msg) {
 function _pvUpdateHeader(charName) {
   const actions = document.querySelector('.header-actions');
   if (actions) {
-    actions.innerHTML = `
-      <span style="color:var(--muted);font-size:0.8rem;white-space:nowrap">Player View — <strong style="color:var(--gold-lt)">${esc(charName)}</strong></span>
-      <div class="theme-wrap">
-        <button class="btn btn-sm theme-btn" id="theme-btn" onclick="toggleThemeDropdown(event)" title="Change color theme" aria-label="Change color theme">🎨</button>
-        <div class="theme-dropdown hidden" id="theme-dropdown"></div>
-      </div>`;
+    // Players keep the theme and calm settings; exporting, importing and signing out are the GM's
+    actions.querySelectorAll('.gm-only').forEach(el => el.remove());
+    let who = actions.querySelector('.player-view-name');
+    if (!who) { who = document.createElement('span'); who.className = 'player-view-name'; actions.prepend(who); }
+    who.innerHTML = `Player View — <strong>${esc(charName)}</strong>`;
   }
 }
 
@@ -723,9 +722,9 @@ function openShareModal(charId) {
   const url = `${base}?campaign=${encodeURIComponent(currentCampaignId)}&player=${encodeURIComponent(charId)}&token=${encodeURIComponent(ch.shareToken)}&gm=${encodeURIComponent(_FS_USER)}`;
   openModal(`<div style="text-align:center">
     <h3 style="margin:0 0 0.75rem;color:var(--gold)">Share Character</h3>
-    <p style="color:var(--muted);font-size:0.85rem;margin:0 0 1rem">Share this link with your player. They'll see their character sheet and the combat tracker.</p>
+    <p style="color:var(--muted);font-size:0.9rem;margin:0 0 1rem">Share this link with your player. They'll see their character sheet and the combat tracker.</p>
     <input type="text" id="share-url-input" value="${esc(url)}" readonly
-      style="width:100%;padding:0.5rem;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;margin-bottom:0.75rem"
+      style="width:100%;padding:0.5rem;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.9rem;margin-bottom:0.75rem"
       onclick="this.select()">
     <div class="form-actions" style="justify-content:center">
       <button class="btn" onclick="closeModal()">Close</button>
@@ -1010,6 +1009,7 @@ function showCampaigns() {
   renderBreadcrumb(); renderApp();
 }
 function showCampaign(id, tab) {
+  _combatPreview = false;
   currentView = 'campaign'; currentCampaignId = id; currentCharId = null; currentNpcId = null;
   if (tab) { const c = db.campaigns.find(c => c.id === id); if (c) c.campaignTab = tab; }
   renderBreadcrumb(); renderApp();
@@ -1051,9 +1051,10 @@ function renderApp() {
   const listScrollTop = document.querySelector('.spell-api-list')?.scrollTop || 0;
   const app = appEl;
   if      (currentView === 'campaigns')  app.innerHTML = renderCampaignList();
-  else if (currentView === 'campaign')   app.innerHTML = renderCampaignDetail();
+  else if (currentView === 'campaign')   _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); });
   else if (currentView === 'character')  app.innerHTML = IS_PLAYER_VIEW ? _pvCharacterViewHtml() : renderCharacterSheet();
   else if (currentView === 'npc')        app.innerHTML = renderNpcSheet();
+  document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top') ? 'combat' : currentView;
   if (currentView === 'character') {
     window.scrollTo(0, scrollY);
     if (appEl) appEl.scrollTop = appScrollTop;
@@ -1087,13 +1088,13 @@ function renderCampaignList() {
       <button class="btn btn-primary" onclick="openNewCampaignModal()">+ New Campaign</button>
     </div>
     ${db.campaigns.length === 0 ? `<div class="empty"><div class="empty-icon">&#9876;</div><p>No campaigns yet. Create one to get started!</p></div>` : `
-    <div class="card-grid">
+    <div class="card-grid is-campaigns">
       ${db.campaigns.map(c => {
         const charCount = (c.characters||[]).length, npcCount = (c.npcs||[]).length;
         return `<div class="card" onclick="showCampaign('${c.id}')">
-          <div class="badge">${charCount} PC${charCount!==1?'s':''} &bull; ${npcCount} NPC${npcCount!==1?'s':''}</div>
           <div class="card-title">${esc(c.name)}</div>
           ${c.description?`<div class="card-sub">${esc(c.description)}</div>`:''}
+          <div class="badge">${charCount} character${charCount!==1?'s':''}, ${npcCount} NPC${npcCount!==1?'s':''}</div>
           <div class="card-actions" onclick="event.stopPropagation()">
             <button class="btn btn-sm" onclick="openEditCampaignModal('${c.id}')">Edit</button>
             <button class="btn btn-sm btn-danger" onclick="deleteCampaign('${c.id}')">Delete</button>
@@ -1154,13 +1155,12 @@ function renderCampaignDetail() {
       <div class="flex gap-1 flex-wrap">
         ${!IS_PLAYER_VIEW && tab==='characters'?`<button class="btn btn-primary" onclick="openNewCharModal()">+ Add Character</button>`:''}
         ${!IS_PLAYER_VIEW && tab==='npcs'?`<button class="btn btn-primary" onclick="openNewNpcModal()">+ Add NPC</button>`:''}
-        ${!IS_PLAYER_VIEW && tab==='initiative'?`<button class="btn btn-primary" onclick="openAddCombatantModal()">+ Add Combatant</button><button class="btn btn-sm" onclick="nextTurn()">Next Turn &#8594;</button><button class="btn btn-sm btn-danger" onclick="clearInitiative()">End Combat</button>`:''}
         ${!IS_PLAYER_VIEW && tab==='journal'?`<button class="btn btn-primary" onclick="addJournalEntry()">+ New Entry</button>`:''}
         ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openMagicItemRandomizer()">🎲 Magic Items</button>` : ''}
         ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openSetupLinkModal()" title="Generate a link players can use to create their own characters">✦ Player Setup Link</button>` : ''}
       </div>
     </div>
-    ${campaign.description?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}
+    ${campaign.description && tab !== 'initiative' ?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}
     <div class="tabs">
       <div class="tab ${tab==='characters'?'active':''}" onclick="showCampaign('${campaign.id}','characters')">Characters</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='npcs'?'active':''}" onclick="showCampaign('${campaign.id}','npcs')">NPCs</div>` : ''}
@@ -1175,6 +1175,7 @@ function renderCampaignDetail() {
 
 // ── Player Setup Link (GM-side) ──────────────────────────────────────────────
 function openSetupLinkModal() {
+  if (PRACTICE_MODE) { showToast('Setup links are switched off in the practice copy.'); return; }
   const camp = db.campaigns.find(c => c.id === currentCampaignId);
   if (!camp) return;
   const hasToken = !!camp.setupToken;
@@ -1190,7 +1191,7 @@ function openSetupLinkModal() {
       Characters they create will appear in this campaign automatically.
     </p>
     ${hasToken ? `
-      <div style="margin:1rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.85rem">
+      <div style="margin:1rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.9rem">
         ${esc(link)}
       </div>
       <button class="btn btn-primary" onclick="navigator.clipboard.writeText('${safeLink}').then(()=>showToast('Link copied!'))">Copy Link</button>
@@ -1224,21 +1225,30 @@ function _revokeSetupToken() {
 function renderCharacterCards(campaign) {
   const chars = (campaign.characters||[]).map(id => db.characters[id]).filter(Boolean);
   if (chars.length === 0) return `<div class="empty"><div class="empty-icon">&#9876;</div><p>No characters yet.</p></div>`;
-  return `<div class="card-grid">${chars.map(ch => {
-    const pct = ch.combat.maxHP>0?Math.round((ch.combat.currentHP/ch.combat.maxHP)*100):100;
-    return `<div class="card" onclick="showCharacter('${ch.id}')">
-      <div class="card-title">${esc(ch.name||'Unnamed')}</div>
-      <div class="card-sub">Level ${ch.level} ${esc(ch.race)} ${formatClassLine(ch)}</div>
-      <div style="margin-top:0.6rem;font-size:0.8rem;color:var(--text-dim)">HP ${ch.combat.currentHP}/${ch.combat.maxHP}</div>
-      ${(() => { const names = (ch.companionIds || []).map(id => (db.companions || {})[id]?.name).filter(Boolean); return names.length ? `<div class="card-sub">Companions: ${names.map(esc).join(', ')}</div>` : ''; })()}
-      <div class="hp-bar-wrap"><div class="hp-bar ${pct<=25?'low':pct<=50?'mid':''}" style="width:${pct}%"></div></div>
-      <div class="card-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-sm" onclick="showCharacter('${ch.id}')">Open</button>
-        ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openShareModal('${ch.id}')" title="Share with player">Share</button>` : ''}
-        ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm btn-danger" onclick="deleteCharacter('${ch.id}')">Delete</button>` : ''}
+  return `<div class="card-grid is-party">${chars.map(ch => {
+    const { currentHP: hp, maxHP: max } = ch.combat, companions = (ch.companionIds || []).map(id => (db.companions || {})[id]?.name).filter(Boolean);
+    return `<div class="card who-card${hp <= 0 ? ' is-down' : ''}" onclick="showCharacter('${ch.id}')">
+      ${_whoPic(ch.portrait ? portraitImgHtml(ch.portrait, _portraitPose(ch)) : Look.shade(), hp, max, `<span class="who-hp">${hp}/${max}</span>`)}
+      <div class="who-text">
+        <div class="card-title">${esc(ch.name||'Unnamed')}</div>
+        <div class="card-sub">Level ${ch.level} ${esc(ch.race)} ${formatClassLine(ch)}</div>
+        ${companions.length ? `<div class="card-sub">Companions: ${companions.map(esc).join(', ')}</div>` : ''}
+        <div class="card-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-sm" onclick="showCharacter('${ch.id}')">Open</button>
+          ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openShareModal('${ch.id}')" title="Share with player">Share</button>` : ''}
+          ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm btn-danger" onclick="deleteCharacter('${ch.id}')">Delete</button>` : ''}
+        </div>
       </div>
     </div>`;
   }).join('')}</div>`;
+}
+// A round picture in its health ring, for cards
+function _whoPic(pic, hp, max, under = '') {
+  return `<div class="who-pic"><span class="cbt-mini"><span class="cbt-mini-pic">${pic}</span>${Look.miniRing(max > 0 ? hp / max : 1)}</span>${under}</div>`;
+}
+// Someone's own picture, or the shadow of what their stat block says they are
+function _creaturePic(o, name, statBlock) {
+  return o?.portrait ? portraitImgHtml(o.portrait, _portraitPose(o)) : Look.creature(_creatureKind({ name, statBlock, companionId: o?.id }));
 }
 
 function openNewCharModal() { openCharWizard(); }
@@ -1282,25 +1292,29 @@ function _npcGridHtml(npcs) {
   const shown = npcs.filter(n => (!_npcDisp || n.disposition === _npcDisp)
     && (!q || [n.name, n.role, n.location, n.race].some(v => (v || '').toLowerCase().includes(q))));
   if (!shown.length) return `<p class="text-dim">No NPCs match.</p>`;
-  if (!_npcGroup) return `<div class="card-grid">${shown.map(_npcCardHtml).join('')}</div>`;
+  if (!_npcGroup) return `<div class="card-grid is-npcs">${shown.map(_npcCardHtml).join('')}</div>`;
   const key = n => (_npcGroup === 'location' ? n.location : n.disposition) || (_npcGroup === 'location' ? 'No location' : 'Unknown');
   const groups = {};
   shown.forEach(n => (groups[key(n)] = groups[key(n)] || []).push(n));
   return Object.keys(groups).sort((a, b) => a.localeCompare(b)).map(k => `<div class="npc-group">
       <div class="npc-group-heading">${esc(k)} <span class="spell-count">${groups[k].length}</span></div>
-      <div class="card-grid">${groups[k].map(_npcCardHtml).join('')}</div>
+      <div class="card-grid is-npcs">${groups[k].map(_npcCardHtml).join('')}</div>
     </div>`).join('');
 }
 function _npcCardHtml(npc) {
   const sub = [npc.role, npc.race, npc.location].filter(Boolean).map(esc).join(' &bull; ');
-  return `<div class="card" onclick="showNpc('${npc.id}')">
-      <div class="card-title npc-card-title">${esc(_npcName(npc))}</div>
-      ${sub ? `<div class="card-sub">${sub}</div>` : ''}
-      ${npc.statBlock ? `<div class="card-sub npc-card-stats">⚔ ${esc(npc.statSource || 'Stat block')} &middot; AC ${npc.ac ?? 10} &middot; HP ${npc.hp ?? 0}/${npc.maxHP ?? 0}</div>` : ''}
-      ${npc.disposition || _companionForNpc(npc) ? `<div class="npc-card-disp">${npc.disposition ? `<span class="npc-disposition npc-disp-${esc(npc.disposition.toLowerCase())}">${esc(npc.disposition)}</span>` : ''}${_companionForNpc(npc) ? ` <span class="companion-tag">Companion · ${esc(_companionOwnerName(_companionForNpc(npc)))}</span>` : ''}</div>` : ''}
-      <div class="card-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-sm" onclick="showNpc('${npc.id}')">Open</button>
-        <button class="btn btn-sm btn-danger" onclick="deleteNpc('${npc.id}')">Delete</button>
+  const comp = _companionForNpc(npc), hp = comp ? comp.hp : npc.hp ?? 0, max = (comp ? comp.maxHP : npc.maxHP) ?? 0;   // while linked, the companion card has the real HP
+  return `<div class="card who-card${hp <= 0 && max > 0 ? ' is-down' : ''}" onclick="showNpc('${npc.id}')">
+      ${_whoPic(_creaturePic(comp || npc, npc.name, npc.statBlock), hp, max)}
+      <div class="who-text">
+        <div class="card-title npc-card-title">${esc(_npcName(npc))}</div>
+        ${sub ? `<div class="card-sub">${sub}</div>` : ''}
+        ${npc.statBlock ? `<div class="card-sub npc-card-stats">⚔ ${esc(npc.statSource || 'Stat block')} &middot; AC ${npc.ac ?? 10} &middot; HP ${hp}/${max}</div>` : ''}
+        ${npc.disposition || comp ? `<div class="npc-card-disp">${npc.disposition ? `<span class="npc-disposition npc-disp-${esc(npc.disposition.toLowerCase())}">${esc(npc.disposition)}</span>` : ''}${comp ? ` <span class="companion-tag">Companion · ${esc(_companionOwnerName(comp))}</span>` : ''}</div>` : ''}
+        <div class="card-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-sm" onclick="showNpc('${npc.id}')">Open</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteNpc('${npc.id}')">Delete</button>
+        </div>
       </div>
     </div>`;
 }
@@ -1399,73 +1413,91 @@ function renderJournalTab(campaign) {
     const cid = esc(campaign.id);
     const eid = esc(entry.id);
     const displayDate = entry.date ? entry.date.replace(/-/g,'/') : '—';
-    return `<div class="sheet-panel journal-entry" id="jentry-${eid}" style="margin-bottom:0.75rem;padding:0.6rem 0.75rem 0.6rem 1rem">
-      <div class="journal-header" onclick="toggleJournalEntry('${eid}')" style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;user-select:none">
+    return `<div class="sheet-panel journal-entry" id="jentry-${eid}">
+      <div class="journal-header" onclick="toggleJournalEntry('${eid}')">
         <input type="date" class="journal-date-input" value="${esc(entry.date||'')}"
           onclick="event.stopPropagation()"
-          oninput="updateJournalEntry('${cid}','${eid}','date',this.value)"
-          style="background:none;border:none;color:var(--gold);font-size:0.78rem;cursor:pointer;padding:0;width:120px;flex-shrink:0">
+          oninput="updateJournalEntry('${cid}','${eid}','date',this.value)">
         <input type="text" class="journal-title-input" value="${esc(entry.title||'')}" placeholder="Session title…"
           onclick="event.stopPropagation()"
-          oninput="updateJournalEntry('${cid}','${eid}','title',this.value)"
-          style="flex:1;background:none;border:none;font-size:0.92rem;font-weight:600;color:var(--text);padding:0">
-        <button class="btn btn-icon btn-danger" onclick="event.stopPropagation();deleteJournalEntry('${cid}','${eid}')" style="flex-shrink:0">&times;</button>
-        <span id="jchev-${eid}" style="color:var(--text-dim);font-size:0.75rem;flex-shrink:0">${isNewest?'▴':'▾'}</span>
+          oninput="updateJournalEntry('${cid}','${eid}','title',this.value)">
+        <button class="btn btn-icon btn-danger" onclick="event.stopPropagation();deleteJournalEntry('${cid}','${eid}')" aria-label="Delete this entry">&times;</button>
+        <span id="jchev-${eid}" class="journal-chevron">${isNewest?'▴':'▾'}</span>
       </div>
-      <div id="jbody-${eid}" style="display:${isNewest?'':'none'};margin-top:0.5rem">
+      <div id="jbody-${eid}" style="display:${isNewest?'':'none'}">
         <textarea class="journal-body-input" placeholder="What happened this session…"
-          oninput="updateJournalEntry('${cid}','${eid}','body',this.value)"
-          style="width:100%;min-height:140px;resize:vertical;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:4px;padding:0.5rem;color:var(--text);font-size:0.85rem;line-height:1.5;font-family:inherit"
-        >${esc(entry.body||'')}</textarea>
+          oninput="updateJournalEntry('${cid}','${eid}','body',this.value)">${esc(entry.body||'')}</textarea>
       </div>
     </div>`;
   }).join('')}</div>`;
 }
 
+// ── Pieces shared by the NPC and companion pages (they borrow the character sheet's look) ──
+function _emblemHtml(shape, label, inner, extra = '') {
+  return `<div class="combat-stat-card"><div class="emblem">${Look.emblem(shape)}${inner}</div><div class="emblem-label"><span class="stat-label">${label}</span></div>${extra}</div>`;
+}
+// The walking speed goes on the emblem; flying, swimming and so on go underneath
+function _speedEmblem(sb) {
+  if (!sb) return '';
+  const text = typeof sb.speed === 'string' ? sb.speed : Object.entries(sb.speed || {}).map(([k, v]) => k === 'walk' ? `${v}` : `${k} ${v}`).join(', ');
+  if (!text) return '';
+  const [first, ...rest] = text.split(','), num = first.match(/\d+/), walk = num && !/[a-z]/i.test(first.slice(0, num.index).replace(/walk/i, ''));
+  return _emblemHtml('wing', 'Speed', `<span class="emblem-num">${walk ? num[0] : '0'}</span>`, walk && !rest.length ? '' : `<small class="emblem-more">${esc((walk ? rest.join(',') : text).trim())}</small>`);
+}
+// Picture inside the leafy health ring. plate: what goes in the frame underneath
+function _pagePortraitHtml({ pic, has, hp, max, upload, plate, steps }) {
+  return `<div class="cs-portrait${hp <= 0 ? ' is-down' : ''}" role="group" aria-label="${esc(hp)} of ${esc(max)} hit points">
+    <span class="ring-slot">${Look.ring(hp, max)}</span>
+    <div class="portrait-frame${has ? '' : ' is-empty'}">${pic}${upload ? `<label class="portrait-upload">${has ? 'Change picture' : 'Add a picture'}<input type="file" accept="image/*" onchange="${upload}"></label>` : ''}</div>
+    <div class="hp-plate">${steps ? `<button class="hp-step hp-step-down" onclick="${steps[0]}" aria-label="Lose 1 hit point">−</button>` : ''}
+      <div class="hp-plate-frame framed"><div class="hp-numbers">${plate}</div><div class="hp-status">Hit points</div></div>
+      ${steps ? `<button class="hp-step hp-step-up" onclick="${steps[1]}" aria-label="Regain 1 hit point">+</button>` : ''}</div>
+  </div>`;
+}
+const _NPC_NOTES = [['Personality Traits', 'personality', 'How do they speak, act, carry themselves?'], ['Goals & Motivations', 'goals', 'What do they want?'], ['Secrets (DM only)', 'secrets', 'What are they hiding?'],
+  ['Relationships', 'relationships', 'Allies, enemies, family connections...'], ['Notes', 'notes', 'Session appearances, dialogue, plot hooks...']];
 function renderNpcSheet() {
   const npc = db.npcs[currentNpcId];
   if (!npc) return '<p>NPC not found.</p>';
-  const comp = _companionForNpc(npc);
-  return `
-    <div class="section-header">
-      <div><h2>${esc(_npcName(npc))}</h2><div class="text-dim" style="font-size:0.85rem">${[npc.role || 'NPC', npc.race, npc.location || 'Unknown location'].filter(Boolean).map(esc).join(' &bull; ')}</div></div>
-      <button id="npc-save-btn" class="btn btn-primary btn-sm" onclick="saveNpcSheet()">Save</button>
-    </div>
-    <div class="sheet-grid">
-      <div>
-        <div class="sheet-panel">
-          <div class="panel-title">Info</div>
-          <div class="form-group"><label>Name</label><input type="text" value="${esc(npc.name)}" oninput="npc_field('name',this.value)"></div>
-          <div class="form-group"><label>Race</label><input type="text" value="${esc(npc.race)}" oninput="npc_field('race',this.value)"></div>
-          <div class="form-group"><label>Role</label><input type="text" value="${esc(npc.role)}" oninput="npc_field('role',this.value)"></div>
-          <div class="form-group"><label>Location</label><input type="text" value="${esc(npc.location)}" oninput="npc_field('location',this.value)"></div>
-          <div class="form-group"><label>Disposition</label>
-            <select onchange="npc_field('disposition',this.value)">${['Friendly','Neutral','Hostile','Unknown'].map(d=>`<option${npc.disposition===d?' selected':''}>${d}</option>`).join('')}</select>
-          </div>
+  const comp = _companionForNpc(npc), who = comp || npc, hp = comp ? comp.hp : (npc.hp ?? 10), max = npc.maxHP ?? 10, init = _npcInitBonus(npc);
+  const text = (label, field) => `<div class="form-group"><label>${label}<input type="text" value="${esc(npc[field])}" oninput="npc_field('${field}',this.value)"></label></div>`;
+  return `<div class="cs-sheet npc-page npc-combat-stats">
+    <section class="cs-top">
+      ${_pagePortraitHtml({ pic: _creaturePic(who, npc.name, npc.statBlock), has: !!who.portrait, hp, max, upload: `uploadNpcPortrait(event,'${npc.id}')`, steps: ['npcStepHP(-1)', 'npcStepHP(1)'],
+        plate: `<input type="number" data-field="hp" min="0" value="${esc(hp)}" aria-label="Current hit points" oninput="npc_field('hp',+this.value)"><span>/</span><input type="number" class="hp-max" data-field="maxHP" min="0" value="${esc(max)}" aria-label="Maximum hit points" oninput="npc_field('maxHP',+this.value)">` })}
+      <div class="cs-top-main">
+        <div class="cs-header-name"><input type="text" value="${esc(npc.name)}" placeholder="Unnamed NPC" aria-label="NPC name" oninput="npc_field('name',this.value)"></div>
+        <div class="npc-sub">${[npc.role || 'NPC', npc.race, npc.location || 'Unknown location'].filter(Boolean).map(esc).join(' &bull; ')}</div>
+        <div class="cs-subrow">
+          <span class="npc-disposition npc-disp-${esc((npc.disposition || 'Unknown').toLowerCase())}">${esc(npc.disposition || 'Unknown')}</span>
+          ${comp ? `<span class="companion-tag">Companion · ${esc(_companionOwnerName(comp))}</span>` : ''}
+          ${who.portrait ? `<button class="btn btn-sm" onclick="adjustNpcPortrait('${npc.id}')">Adjust picture</button>` : ''}
+          <button id="npc-save-btn" class="btn btn-primary btn-sm" onclick="saveNpcSheet()">Save</button>
         </div>
-        <div class="sheet-panel npc-combat-stats" style="margin-top:0.8rem">
-          <div class="panel-title">Combat Stats</div>
-          <div class="form-row">
-            <div class="form-group"><label>AC</label><input type="number" data-field="ac" value="${npc.ac ?? 10}" oninput="npc_field('ac',+this.value)"></div>
-            <div class="form-group"><label>Max HP</label><input type="number" data-field="maxHP" value="${npc.maxHP ?? 10}" oninput="npc_field('maxHP',+this.value)"></div>
-            <div class="form-group"><label>Current HP</label><input type="number" data-field="hp" value="${comp ? comp.hp : (npc.hp ?? 10)}" oninput="npc_field('hp',+this.value)"></div>
+        <div class="emblems">
+          ${_emblemHtml('shield', 'Armor', `<input type="number" data-field="ac" value="${npc.ac ?? 10}" aria-label="Armor class" oninput="npc_field('ac',+this.value)">`)}
+          ${npc.statBlock ? _emblemHtml('bolt', 'Initiative', `<span class="emblem-num" title="DEX, from the stat block">${init >= 0 ? '+' : ''}${init}</span>`)
+            : _emblemHtml('bolt', 'Initiative', `<input type="number" data-field="initBonus" value="${npc.initBonus ?? 0}" aria-label="Initiative bonus" oninput="npc_field('initBonus',+this.value)">`)}
+          ${_speedEmblem(npc.statBlock)}
+        </div>
+        ${comp ? `<p class="page-hint">HP is shared with the companion sheet.</p>` : ''}
+      </div>
+    </section>
+    <div class="cs-low"><div class="cs-body">
+      <div class="cs-side">
+        <div class="sheet-panel"><div class="cs-section-label">Who they are</div>
+          ${text('Role', 'role')}${text('Race', 'race')}${text('Location', 'location')}
+          <div class="form-group"><label>Disposition
+            <select onchange="npc_field('disposition',this.value)">${['Friendly','Neutral','Hostile','Unknown'].map(d=>`<option${npc.disposition===d?' selected':''}>${d}</option>`).join('')}</select></label>
           </div>
-          ${comp ? `<div class="text-dim" style="font-size:0.78rem;margin-bottom:0.4rem">HP is shared with the companion sheet.</div>` : ''}
-          ${npc.statBlock
-            ? `<div class="text-dim" style="font-size:0.8rem">Initiative ${_npcInitBonus(npc) >= 0 ? '+' : ''}${_npcInitBonus(npc)} (DEX, from the stat block)</div>`
-            : `<div class="form-group"><label>Initiative bonus</label><input type="number" data-field="initBonus" value="${npc.initBonus ?? 0}" oninput="npc_field('initBonus',+this.value)"></div>`}
         </div>
         ${_renderNpcCompanionPanel(npc, comp)}
       </div>
-      <div>
-        ${['Personality Traits|personality|How do they speak, act, carry themselves?','Goals & Motivations|goals|What do they want?','Secrets (DM only)|secrets|What are they hiding?','Relationships|relationships|Allies, enemies, family connections...','Notes|notes|Session appearances, dialogue, plot hooks...'].map(s => {
-          const [label, field, ph] = s.split('|');
-          return `<div class="sheet-panel" style="margin-bottom:0.8rem"><div class="panel-title">${label}</div><textarea class="sheet-textarea" rows="3" oninput="npc_field('${field}',this.value)" placeholder="${ph}">${esc(npc[field])}</textarea></div>`;
-        }).join('')}
-      </div>
-    </div>
-        <div class="sheet-panel npc-stat-block" style="margin-top:0.8rem">
-          <div class="panel-title">Stat Block</div>
+      <div class="cs-main">
+        <div class="npc-notes">${_NPC_NOTES.map(([label, field, ph]) =>
+          `<div class="sheet-panel"><div class="cs-section-label">${label}</div><textarea class="sheet-textarea" rows="4" aria-label="${label}" oninput="npc_field('${field}',this.value)" placeholder="${ph}">${esc(npc[field])}</textarea></div>`).join('')}</div>
+        <div class="sheet-panel npc-stat-block">
+          <div class="cs-section-label">Stat block</div>
           ${npc.statBlock ? `
             <div class="npc-sb-source">${esc(npc.statSource || 'Custom')}</div>
             <div class="npc-sb-body">${renderCombatantStatBlock(npc.statBlock, null, { quickBar: false })}</div>
@@ -1473,16 +1505,47 @@ function renderNpcSheet() {
               <button class="btn btn-sm" onclick="openNpcStatBlockPicker('${npc.id}')">Change</button>
               <button class="btn btn-sm btn-danger" onclick="removeNpcStatBlock('${npc.id}')">Remove</button>
             </div>`
-          : `<p class="text-dim" style="font-size:0.82rem;margin:0 0 0.6rem">Give ${esc(_npcName(npc))} a monster's stats (e.g. Bandit Captain, Mage, Noble) to fill in AC, HP and actions for combat.</p>
+          : `<p class="page-hint">Give ${esc(_npcName(npc))} a monster's stats (e.g. Bandit Captain, Mage, Noble) to fill in AC, HP and actions for combat.</p>
             <button class="btn btn-sm" onclick="openNpcStatBlockPicker('${npc.id}')">Choose stat block</button>`}
-        </div>`;
+        </div>
+      </div>
+    </div></div>
+  </div>`;
 }
+// Redraws only the ring, so typing a number keeps its place
+function _npcRing(npc) {
+  const comp = _companionForNpc(npc), hp = comp ? comp.hp : npc.hp ?? 10, slot = document.querySelector('.npc-page .ring-slot'); if (!slot) return;
+  slot.innerHTML = Look.ring(hp, npc.maxHP ?? 10); slot.parentElement.classList.toggle('is-down', hp <= 0);
+}
+function npcStepHP(d) {
+  const npc = db.npcs[currentNpcId]; if (!npc) return;
+  const comp = _companionForNpc(npc), now = Math.max(0, Math.min(npc.maxHP ?? 10, (comp ? comp.hp : npc.hp ?? 10) + d)), box = document.querySelector('.npc-page [data-field="hp"]');
+  npc_field('hp', now); if (box) box.value = now;
+}
+// An NPC's picture. While they are someone's companion it lives on the companion card, which both pages show.
+function setNpcPortrait(npcId, dataUrl) {
+  const npc = db.npcs[npcId], comp = _companionForNpc(npc); if (!npc) return;
+  if (comp) { setCompanionPortrait(comp.id, dataUrl); return; }
+  Object.assign(npc, { portrait: dataUrl, portraitZoom: 100, portraitX: 50, portraitY: 50 }); delete npc.portraitTilt;
+  saveData(db); renderApp();
+}
+function removeNpcPortrait(npcId) {
+  const npc = db.npcs[npcId], comp = _companionForNpc(npc); if (!npc) return;
+  if (comp) { removeCompanionPortrait(comp.id); return; }
+  ['portrait', 'portraitZoom', 'portraitX', 'portraitY', 'portraitTilt'].forEach(k => delete npc[k]);
+  saveData(db); renderApp();
+}
+function _npcPortraitTarget(npcId) { const comp = _companionForNpc(db.npcs[npcId]); return comp ? { companionId: comp.id } : { npcId }; }
+function uploadNpcPortrait(event, npcId) { _portraitTarget = _npcPortraitTarget(npcId); uploadPortrait(event); }
+function adjustNpcPortrait(npcId) { _portraitTarget = _npcPortraitTarget(npcId); openPortraitFramer(null); }
 function npc_field(field, value) {
   const npc = db.npcs[currentNpcId]; if (!npc) return;
   const comp = _companionForNpc(npc);
-  if (comp && (field === 'hp' || field === 'tempHP')) { comp[field] = value; _queueSave(); return; }
+  if (comp && (field === 'hp' || field === 'tempHP')) { comp[field] = value; _queueSave(); _npcRing(npc); return; }
   npc[field] = value;
   _syncCompanionFromNpc(npc);
+  if (field === 'hp' || field === 'maxHP') _npcRing(npc);
+  if (field === 'disposition') renderApp();   // the label at the top
   _queueSave();
 }
 // ── Companions (GM side) ─────────────────────────────────────────────────────
@@ -1523,7 +1586,7 @@ function endCompanionship(npcId) {
   const npc = db.npcs[npcId], comp = _companionForNpc(npc);
   if (!comp) return;
   npc.hp = comp.hp; npc.tempHP = comp.tempHP || 0;
-  if (comp.portrait) { npc.portrait = comp.portrait; npc.portraitZoom = comp.portraitZoom; npc.portraitX = comp.portraitX; npc.portraitY = comp.portraitY; }
+  if (comp.portrait) { npc.portrait = comp.portrait; npc.portraitZoom = comp.portraitZoom; npc.portraitX = comp.portraitX; npc.portraitY = comp.portraitY; if (comp.portraitTilt) npc.portraitTilt = comp.portraitTilt; else delete npc.portraitTilt; }
   const owner = db.characters[comp.ownerCharId];
   if (owner) owner.companionIds = (owner.companionIds || []).filter(x => x !== comp.id);
   db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.companionId === comp.id) delete cb.companionId; }));
@@ -1568,7 +1631,7 @@ function _companionWrite(comp, patch) {
   // Own companions live on the character record; only play state, art and the name are stored
   if (comp._own) {
     const f = _findOwnCompanion(comp.id); if (!f) return;
-    const allowed = ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY', 'name', 'hitDiceUsed'];
+    const allowed = ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY', 'portraitTilt', 'name', 'hitDiceUsed'];
     for (const [k, v] of Object.entries(patch)) if (allowed.includes(k)) f.oc[k] = v;
     Object.assign(comp, patch);
     saveData(db);
@@ -1695,7 +1758,7 @@ function _ownCompanionView(ch, oc) {
   const t = _ownTemplate(oc), r = t && _ownResolve(ch, oc);
   const common = { id: oc.id, _own: { charId: ch.id }, ownerCharId: ch.id, name: oc.name || t?.name || 'Unknown creature',
     tempHP: oc.tempHP || 0, conditions: oc.conditions || [], uses: oc.uses || {}, portrait: oc.portrait, portraitZoom: oc.portraitZoom,
-    portraitX: oc.portraitX, portraitY: oc.portraitY, playerAccess: 'play', location: '', race: '', legendaryMax: 0 };
+    portraitX: oc.portraitX, portraitY: oc.portraitY, portraitTilt: oc.portraitTilt || 0, playerAccess: 'play', location: '', race: '', legendaryMax: 0 };
   if (!r) return { ...common, _missing: true, role: 'unknown creature', ac: 10, maxHP: 1, hp: 0, statBlock: null, statSource: '', initBonus: 0 };
   return { ...common, _tpl: t, _res: r, role: _ownCompanionLabel(t, oc), ac: r.ac ?? 10, maxHP: r.maxHP ?? 1,
     hp: Math.min(oc.hp, r.maxHP ?? oc.hp), statBlock: _statBlockFromMonster(r.monster).statBlock, statSource: t.name,
@@ -1798,7 +1861,7 @@ function renderOwnCompanionsPanel(ch) {
       ${_confirmDismissOwn === c.id
         ? `<span class="npc-companion-confirm">Dismiss ${esc(c.name)}? <button class="btn btn-sm btn-danger" onclick="_confirmDismissOwn=null;dismissOwnCompanion('${ch.id}','${c.id}');renderApp()">Dismiss</button><button class="btn btn-sm" onclick="_confirmDismissOwn=null;renderApp()">Keep</button></span>`
         : `<button class="btn btn-sm" onclick="askDismissOwnCompanion('${ch.id}','${c.id}')">Dismiss</button>`}
-    </div>`).join('') || '<p class="text-dim" style="font-size:0.82rem;margin:0">No companions.</p>'}
+    </div>`).join('') || '<p class="text-dim" style="font-size:0.9rem;margin:0">No companions.</p>'}
     <button class="btn btn-sm" style="margin-top:0.5rem" onclick="openAddOwnCompanionModal('${ch.id}')">+ Add companion</button>
   </div>`;
 }
@@ -2132,8 +2195,7 @@ function renderCompanionSheet(comp) {
   const can = _companionEditable(comp);
   const id = comp.id, sb = comp.statBlock;
   const bonus = comp.initBonus || 0;
-  const speed = sb ? (typeof sb.speed === 'string' ? sb.speed : Object.entries(sb.speed || {}).map(([k, v]) => `${k} ${v}`).join(', ')) : '';
-  const sub = [comp.role, comp.race, comp.location].filter(Boolean).map(esc).join(' &bull; ');
+  const sub = [comp._own ? '' : comp.role, comp.race, comp.location].filter(Boolean).map(esc).join(' &bull; ');
   const down = comp.hp <= 0;
   const hpEdit = can.has('hp');
   const defs = parseUses(sb);
@@ -2151,7 +2213,7 @@ function renderCompanionSheet(comp) {
     }).join('')}</div></div>` : '';
   const conds = comp.conditions || [];
   const condHtml = `<div class="sheet-panel"><div class="cs-section-label">Conditions</div>
-    <div class="condition-row">${conds.map(c => `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(condName(c)))}')">${getConditionEmoji(c)} ${esc(condName(c))}${hpEdit ? ` <button class="companion-cond-remove" onclick="event.stopPropagation();companionToggleCondition('${id}','${esc(jsStr(condName(c)))}')" title="Remove">×</button>` : ''}</span>`).join('') || '<span class="text-dim" style="font-size:0.8rem">None</span>'}
+    <div class="condition-row">${conds.map(c => `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(condName(c)))}')">${getConditionEmoji(c)} ${esc(condName(c))}${hpEdit ? ` <button class="companion-cond-remove" onclick="event.stopPropagation();companionToggleCondition('${id}','${esc(jsStr(condName(c)))}')" title="Remove">×</button>` : ''}</span>`).join('') || '<span class="text-dim" style="font-size:0.9rem">None</span>'}
       ${hpEdit ? `<select class="companion-cond-add" onchange="if(this.value){companionToggleCondition('${id}',this.value)}"><option value="">+ Condition</option>${CONDITIONS.filter(c => !conds.some(x => condName(x) === c)).map(c => `<option>${c}</option>`).join('')}</select>` : ''}
     </div></div>`;
   const field = (label, key, type = 'text') => can.has(key) && IS_PLAYER_VIEW
@@ -2162,65 +2224,68 @@ function renderCompanionSheet(comp) {
   const artEdit = can.has('portrait') ? `<div class="flex gap-1" style="flex-wrap:wrap;margin-top:0.4rem">
       <label class="btn btn-sm">${comp.portrait ? 'Change art' : 'Upload art'}<input type="file" accept="image/*" style="display:none" onchange="uploadCompanionPortrait(event,'${id}')"></label>
       ${comp.portrait ? `<button class="btn btn-sm" onclick="adjustCompanionPortrait('${id}')">Adjust</button><button class="btn btn-sm" onclick="removeCompanionPortrait('${id}')">Remove</button>` : ''}</div>` : '';
-  return `<div class="companion-sheet">
-    <div class="sheet-panel companion-head">
-      ${_companionArtHtml(comp, 96)}
-      <div class="companion-head-text">
+  return `<div class="companion-sheet"><div class="cs-sheet">
+    <section class="cs-top">
+      ${_pagePortraitHtml({ pic: _creaturePic(comp, `${comp.name} ${comp.statSource || ''}`, sb), has: !!comp.portrait, hp: comp.hp, max: comp.maxHP, upload: can.has('portrait') ? `uploadCompanionPortrait(event,'${id}')` : '',
+        steps: hpEdit ? [`companionDamage('${id}',1)`, `companionHeal('${id}',1)`] : null, plate: `<span>${esc(comp.hp)} / ${esc(comp.maxHP)}</span>` })}
+      <div class="cs-top-main">
         <h2 class="companion-name">${esc(comp.name)}${down ? ' <span class="defeated-tag">Down</span>' : ''}</h2>
-        ${sub ? `<div class="card-sub">${sub}</div>` : ''}
+        ${sub ? `<div class="npc-sub">${sub}</div>` : ''}
         <div class="companion-owner">${comp._own ? `${esc(comp.role)} &middot; ${esc(_companionOwnerName(comp))}'s` : `Companion of ${esc(_companionOwnerName(comp))}`}${comp.statSource ? ` &middot; ${esc(comp.statSource)} stats` : ''}</div>
         ${artEdit}
+        ${IS_PLAYER_VIEW && comp.playerAccess === 'view' ? `<p class="companion-note">Your GM is tracking this companion — you can view it and roll its attacks.</p>` : ''}
+        <div class="emblems">
+          ${_emblemHtml('shield', 'Armor', `<span class="emblem-num">${esc(comp.ac)}</span>`)}
+          ${_emblemHtml('bolt', 'Initiative', `<span class="emblem-num">${bonus >= 0 ? '+' : ''}${esc(bonus)}</span>`)}
+          ${_speedEmblem(sb)}
+        </div>
+        ${comp.tempHP ? `<p class="temp-hp-display">+${esc(comp.tempHP)} temporary hit points</p>` : ''}
+        ${hpEdit ? `<div class="companion-hp-controls">
+          <input type="number" min="0" id="cdmg-${id}" placeholder="0" aria-label="Damage" onkeydown="if(event.key==='Enter')companionDamage('${id}',this.value)"><button class="btn btn-danger hp-dmg-btn" onclick="companionDamage('${id}',document.getElementById('cdmg-${id}').value)">Damage</button>
+          <input type="number" min="0" id="cheal-${id}" placeholder="0" aria-label="Healing" onkeydown="if(event.key==='Enter')companionHeal('${id}',this.value)"><button class="btn cbt-heal" onclick="companionHeal('${id}',document.getElementById('cheal-${id}').value)">Heal</button>
+          <label class="companion-temp">Temporary<input type="number" min="0" id="ctemp-${id}" placeholder="0" value="${comp.tempHP || ''}" onchange="companionSetTemp('${id}',this.value)"></label>
+        </div>
+        <div class="companion-rests"><button class="btn btn-sm" onclick="companionRest('${id}','short')">Short Rest</button><button class="btn btn-sm" onclick="companionRest('${id}','long')">Long Rest</button></div>` : ''}
       </div>
-    </div>
-    ${IS_PLAYER_VIEW && comp.playerAccess === 'view' ? `<p class="companion-note">Your GM is tracking this companion — you can view it and roll its attacks.</p>` : ''}
-    <div class="sheet-panel companion-vitals">
-      <div class="companion-stat"><span class="stat-label">AC</span><span class="companion-stat-val">${esc(comp.ac)}</span></div>
-      <div class="companion-stat"><span class="stat-label">Initiative</span><span class="companion-stat-val">${bonus >= 0 ? '+' : ''}${bonus}</span></div>
-      ${speed ? `<div class="companion-stat"><span class="stat-label">Speed</span><span class="companion-stat-val companion-speed">${esc(speed)}</span></div>` : ''}
-      <div class="companion-stat companion-hp"><span class="stat-label">HP</span><span class="companion-stat-val">${esc(comp.hp)} / ${esc(comp.maxHP)}${comp.tempHP ? ` <span class="temp-hp-display">+${esc(comp.tempHP)} temp</span>` : ''}</span></div>
-      ${hpEdit ? `<div class="companion-hp-controls">
-        <input type="number" min="0" id="cdmg-${id}" placeholder="0" onkeydown="if(event.key==='Enter')companionDamage('${id}',this.value)"><button class="btn btn-sm btn-danger hp-dmg-btn" onclick="companionDamage('${id}',document.getElementById('cdmg-${id}').value)">Damage</button>
-        <input type="number" min="0" id="cheal-${id}" placeholder="0" onkeydown="if(event.key==='Enter')companionHeal('${id}',this.value)"><button class="btn btn-sm" onclick="companionHeal('${id}',document.getElementById('cheal-${id}').value)">Heal</button>
-        <input type="number" min="0" id="ctemp-${id}" placeholder="Temp" value="${comp.tempHP || ''}" onchange="companionSetTemp('${id}',this.value)">
-      </div>
-      <div class="companion-rests"><button class="btn btn-sm" onclick="companionRest('${id}','short')">Short Rest</button><button class="btn btn-sm" onclick="companionRest('${id}','long')">Long Rest</button></div>` : ''}
-    </div>
+    </section>
+    <div class="cs-low"><div class="cs-body is-single">
     ${comp._own ? renderOwnSheetExtras(comp) : ''}
     ${condHtml}
     ${usesHtml}
     ${fullEdit}
     <div class="sheet-panel"><div class="cs-section-label">Stat Block</div>
-      ${sb ? `<div class="npc-sb-body">${renderCombatantStatBlock(sb, null, { quickBar: true, source: 'c:' + id })}</div>` : `<p class="text-dim" style="font-size:0.82rem;margin:0">No stat block yet.</p>`}
+      ${sb ? `<div class="npc-sb-body">${renderCombatantStatBlock(sb, null, { quickBar: true, source: 'c:' + id })}</div>` : `<p class="page-hint">No stat block yet.</p>`}
     </div>
-  </div>`;
+    </div></div>
+  </div></div>`;
 }
 function setCompanionPortrait(companionId, dataUrl, zoom = 100, x = 50, y = 50) {
   const comp = _companionById(companionId); if (!comp) return;
-  _companionWrite(comp, { portrait: dataUrl, portraitZoom: zoom, portraitX: x, portraitY: y });
+  _companionWrite(comp, { portrait: dataUrl, portraitZoom: zoom, portraitX: x, portraitY: y, ..._tiltPatch(comp, 0) });
   renderApp();
 }
 function removeCompanionPortrait(companionId) {
   const comp = _companionById(companionId); if (!comp) return;
-  _companionWrite(comp, { portrait: null, portraitZoom: 100, portraitX: 50, portraitY: 50 });
+  _companionWrite(comp, { portrait: null, portraitZoom: 100, portraitX: 50, portraitY: 50, ..._tiltPatch(comp, 0) });
   renderApp();
 }
-// Art uploads and framing reuse the character portrait tools, aimed at a companion
-let _portraitTarget = null;   // { companionId } while editing a companion's art
+// Tilt is only written when it changes, so other picture changes never depend on it
+function _tiltPatch(comp, tilt) { return (comp.portraitTilt || 0) === tilt ? {} : { portraitTilt: tilt }; }
+// Art uploads and framing reuse the character portrait tools, aimed at a companion or an NPC
+let _portraitTarget = null;   // { companionId } or { npcId } while editing their picture
 function uploadCompanionPortrait(event, companionId) { _portraitTarget = { companionId }; uploadPortrait(event); }
 function adjustCompanionPortrait(companionId) { _portraitTarget = { companionId }; openPortraitFramer(null); }
 function _companionArtHtml(comp, size = 72) {
-  if (!comp?.portrait) return `<div class="companion-art companion-art-empty" style="width:${size}px;height:${size}px">✦</div>`;
-  const z = comp.portraitZoom || 100, x = comp.portraitX ?? 50, y = comp.portraitY ?? 50;
-  return `<div class="companion-art" style="width:${size}px;height:${size}px"><img src="${esc(comp.portrait)}" alt="${esc(comp.name)}" style="object-position:${x}% ${y}%;transform:scale(${z / 100});transform-origin:${x}% ${y}%"></div>`;
+  return `<div class="companion-art" style="width:${size}px;height:${size}px">${_creaturePic(comp, comp?.name, comp?.statBlock)}</div>`;
 }
 function _renderNpcCompanionPanel(npc, comp) {
   const chars = (getCampaign()?.characters || []).map(id => db.characters[id]).filter(Boolean);
   if (!comp) {
     if (!chars.length) return `<div class="sheet-panel npc-companion-panel" style="margin-top:0.8rem"><div class="panel-title">Companion</div>
-      <p class="text-dim" style="font-size:0.82rem;margin:0">Add a character to this campaign to give them ${esc(_npcName(npc))} as a companion.</p></div>`;
+      <p class="text-dim" style="font-size:0.9rem;margin:0">Add a character to this campaign to give them ${esc(_npcName(npc))} as a companion.</p></div>`;
     return `<div class="sheet-panel npc-companion-panel" style="margin-top:0.8rem">
       <div class="panel-title">Companion</div>
-      ${npc.statBlock ? '' : `<p class="text-dim" style="font-size:0.8rem;margin:0 0 0.5rem">Tip: choose a stat block first, so the player sees ${esc(_npcName(npc))}'s actions — without one they only see AC and HP.</p>`}
+      ${npc.statBlock ? '' : `<p class="text-dim" style="font-size:0.9rem;margin:0 0 0.5rem">Tip: choose a stat block first, so the player sees ${esc(_npcName(npc))}'s actions — without one they only see AC and HP.</p>`}
       <div class="form-group"><label>Make companion of</label>
         <select id="npc-companion-owner">${chars.map(c => `<option value="${c.id}">${esc(c.name || 'Unnamed')}</option>`).join('')}</select>
       </div>
@@ -2512,129 +2577,6 @@ function combatLog(text, extra) {
   const panel = document.getElementById('combat-log-entries');
   if (panel) panel.innerHTML = _renderCombatLogEntries(init);
 }
-function _renderCombatLogEntries(init) {
-  const log = [...(init.log||[])].reverse();
-  if (!log.length) return `<p style="color:var(--text-dim);font-size:0.78rem;text-align:center;padding:0.4rem">No events yet.</p>`;
-  return log.map(e =>
-    `<div style="display:flex;align-items:baseline;gap:0.4rem;padding:0.15rem 0">
-      <span style="font-size:0.6rem;background:rgba(var(--accent-rgb),0.25);color:#c4b5fd;border:1px solid rgba(var(--accent-rgb),0.35);border-radius:99px;padding:1px 5px;flex-shrink:0;white-space:nowrap">R${e.round}</span>
-      <span style="font-size:0.75rem;color:var(--text-dim)">${esc(e.text)}${_undoLinkHtml(init, e.undoId)}</span>
-    </div>`
-  ).join('');
-}
-
-function renderInitiativeTracker(campaign) {
-  const init = campaign.initiative || {round:1,currentIndex:0,combatants:[]};
-  if (_ensureCombatIds(init)) setTimeout(() => saveData(db));
-  _syncLinkedCombatants(init);
-  const combatants = init.combatants || [];
-  if (combatants.length === 0) return IS_PLAYER_VIEW
-    ? `<div class="empty-frame"><div class="empty-frame-header">✦ ───── ✾ ───── ✦</div><div class="empty"><div class="empty-icon">&#9876;</div><p>No active combat.</p></div></div>`
-    : `<div class="empty-frame"><div class="empty-frame-header">✦ ───── ✾ ───── ✦</div><div class="empty"><div class="empty-icon">&#9876;</div><p>No combatants yet.</p>
-      <div style="margin-top:1rem;display:flex;gap:0.5rem;justify-content:center;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="openAddCombatantModal()">+ Add Combatant</button>
-        <button class="btn" onclick="openMonsterSearchModal()">&#128269; Monster Search</button>
-        <button class="btn" onclick="addAllPcsToInitiative()">Add All PCs</button>
-      </div>
-    </div></div>`;
-  return `
-    <div class="initiative-header">
-      <span class="round-badge">Round ${init.round}</span>
-      ${!IS_PLAYER_VIEW ? `<div class="flex gap-1">
-        <button class="btn btn-sm" onclick="openMonsterSearchModal()">&#128269; Monster Search</button>
-        <button class="btn btn-sm" onclick="openAoeDamageModal()">&#128165; AoE Damage</button>
-        <button class="btn btn-sm" onclick="addAllPcsToInitiative()">Add All PCs</button>
-        <button class="btn btn-sm" onclick="sortInitiative()">Sort &#8595;</button>
-        <button class="btn btn-sm${_combatLogOpen?' btn-primary':''}" onclick="toggleCombatLog()">📜 Log${(init.log||[]).length>0?` (${init.log.length})`:''}</button>
-        <label class="req-auto" title="Apply players' damage and healing as soon as it arrives. Save effects still wait for you to mark saves."><input type="checkbox" id="req-auto-toggle" ${init.autoApply ? 'checked' : ''} onchange="toggleAutoApply()"> Auto-apply</label>
-      </div>` : ''}
-    </div>
-    ${IS_PLAYER_VIEW ? _pvRequestBarHtml(init) : _renderRequestsPanel(init)}
-    <div class="initiative-list">
-      ${combatants.map((cb,i) => {
-        const isActive = i===(init.currentIndex%combatants.length);
-        const hpPct = cb.maxHP>0?Math.round((cb.hp/cb.maxHP)*100):100;
-        const defeated = _isDefeated(cb);
-        // Players see how a monster is doing, not its numbers
-        const hideNumbers = IS_PLAYER_VIEW && !cb.charId && !cb.companionId && !cb.ownCompanion && cb.type !== 'player';
-        const ownRow = _ownForRow(cb), follower = ownRow?.oc.turnMode === 'afterOwner';
-        const cbComp = cb.companionId && (db.companions || {})[cb.companionId];
-        const health = defeated ? 'Defeated' : (cb.maxHP > 0 && cb.hp / cb.maxHP <= 0.5 ? 'Bloodied' : 'Healthy');
-        return `<div class="initiative-row ${isActive?'active':''}${defeated?' defeated':''}${follower?' init-follower':''}">
-          <div class="init-order">${IS_PLAYER_VIEW ? `<span class="init-order-input" style="text-align:center">${cb.initiative}</span>` : `<input type="number" class="init-order-input" value="${cb.initiative}" min="1" max="30" title="Click to edit initiative" oninput="updateCombatantInitiative(${i},+this.value)"><button class="btn-reroll-init" onclick="rerollCombatantInitiative(${i})" title="Re-roll initiative">🎲</button>`}</div>
-          <div class="init-body">
-            <div class="init-top">
-              <span class="init-name">${esc(cb.name)}</span>
-              <span class="init-type ${cb.type}">${cb.type}</span>
-              ${cb.companionId ? `<span class="companion-tag">Companion · ${esc(cbComp ? _companionOwnerName(cbComp) : 'party')}</span>` : ''}
-              ${(cb.companionId || ownRow) && cb.hp <= 0 ? '<span class="defeated-tag">Down</span>' : ''}
-              ${ownRow ? `<span class="companion-tag init-owner-tag">${esc(ownRow.ch.name)}'s</span>${!IS_PLAYER_VIEW ? `<button class="btn btn-sm own-turn-toggle" onclick="toggleOwnTurnMode(${i})" title="Switch between acting right after its owner and rolling its own initiative">${follower ? 'Acts after owner' : 'Own turn'}</button>` : ''}` : ''}
-              ${(()=>{ const cs = _getConcentrationSpell(cb); const canClear = !IS_PLAYER_VIEW || cb.charId === _PV_PLAYER; return cs ? `<span class="conc-badge" title="Concentrating on ${esc(cs)}">C: ${esc(cs)}</span>${canClear ? `<button class="btn btn-sm conc-clear-combat" onclick="clearConcentrationForCombatant('${cb.charId}')" title="End concentration" style="font-size:0.6rem;padding:0.1rem 0.3rem;margin-left:0.25rem;opacity:0.7">&times;</button>` : ''}` : ''; })()}
-              ${isActive?'<span class="active-arrow">&#9654; Active</span>':''}
-              ${defeated?'<span class="defeated-tag">Defeated</span>':''}
-            </div>
-            <div class="init-stats">
-              <span>AC <strong>${esc(cb.ac)}</strong></span>
-              ${IS_PLAYER_VIEW
-                ? (hideNumbers ? `<span class="hp-status hp-status-${health.toLowerCase()}">${health}</span>`
-                  : `<span>HP <strong>${cb.hp}</strong> / ${cb.maxHP}${cb.tempHP > 0 ? ` (<span class="temp-hp-display">+${cb.tempHP} temp</span>)` : ''}</span>`)
-                : `<span>HP <input type="number" class="hp-input" value="${cb.hp}" min="0" max="${cb.maxHP}" onchange="updateCombatantHP(${i},+this.value)" onkeydown="if(event.key==='Enter')this.blur()"> / ${cb.maxHP}${cb.tempHP > 0 ? ` (<span class="temp-hp-display">+${cb.tempHP} temp</span>)` : ''}<button class="btn btn-sm" style="padding:0.2rem 0.35rem; font-size:0.75rem; margin-left:0.3rem;" onclick="openTempHPInput(${i})" title="Add temp HP">+T</button></span>
-              <span><button class="btn btn-sm" onclick="toggleCombatantHP(${i})" title="Apply damage or healing">HP</button></span>`}
-            </div>
-            ${hideNumbers ? '' : `<div class="hp-bar-wrap" style="position:relative; overflow:hidden;"><div class="hp-bar ${hpPct<=25?'low':hpPct<=50?'mid':''}" style="width:${hpPct}%; position:relative; z-index:2;"></div>${cb.tempHP > 0 && cb.maxHP > 0 ? '<div class="hp-bar-temp" style="width:'+Math.min(100, Math.round(((cb.hp + cb.tempHP) / cb.maxHP) * 100))+'%; position:absolute; top:0; left:0; z-index:1;"></div>' : ''}</div>`}
-            ${cb._hpOpen ? `<div class="cb-hp-popover" tabindex="-1" onfocusout="if(!this.contains(event.relatedTarget))closeCombatantHP(${i})">
-              <div class="cb-hp-popover-row">
-                <input type="number" class="cb-hp-input cb-hp-dmg" id="cb-hp-dmg-${i}" placeholder="0" min="1"
-                  onkeydown="if(event.key==='Enter'){applyCombatantDamage(${i})}else if(event.key==='Escape'){closeCombatantHP(${i})}">
-                <button class="btn btn-sm btn-danger" onclick="applyCombatantDamage(${i})">Damage</button>
-                <input type="number" class="cb-hp-input cb-hp-heal" id="cb-hp-heal-${i}" placeholder="0" min="1"
-                  onkeydown="if(event.key==='Enter'){applyCombatantHeal(${i})}else if(event.key==='Escape'){closeCombatantHP(${i})}">
-                <button class="btn btn-sm cb-hp-heal-btn" onclick="applyCombatantHeal(${i})">Heal</button>
-              </div>
-            </div>` : ''}
-            ${cb._concCheck ? `<div class="conc-warning">&#9888; Concentration check required — DC ${cb._concCheck.dc} (${esc(cb._concCheck.spell)})<button class="conc-dismiss" onclick="dismissConcCheck(${i})">&times;</button></div>` : ''}
-            ${cb.legendaryMax ? `<div class="legendary-pips" id="leg-pips-${i}" title="Legendary Actions — reset at the start of this creature's turn">
-              ${Array.from({length: cb.legendaryMax}, (_,j) => {
-                const available = j >= (cb.legendaryUsed||0);
-                return `<button class="leg-pip ${available?'available':'spent'}" onclick="spendLegendary(${i},${j})">${available?'◆':'◇'}</button>`;
-              }).join('')}
-              <button class="btn btn-sm leg-reset-btn" onclick="resetLegendary(${i})">Reset</button>
-            </div>` : ''}
-            <div class="condition-row">
-              ${_conditionRowHtml(i, cb.conditions, _condOpts(cb))}
-            </div>
-            ${cb.notes && !IS_PLAYER_VIEW ? `<div class="combatant-notes-collapsed">📝 <span class="notes-preview">${esc(cb.notes)}</span></div>` : ''}
-            ${cb._notesOpen && !IS_PLAYER_VIEW ? `<div class="combatant-notes-expanded">
-              <input type="text" class="notes-input" value="${esc(cb.notes||'')}" placeholder="Add notes (bloodied, hiding, etc.)"
-                oninput="setCombatantNotes(${i},this.value)" onblur="closeCombatantNotes(${i})">
-            </div>` : ''}
-            ${cb.statBlock && !IS_PLAYER_VIEW?`<button class="btn btn-sm stat-block-toggle" onclick="toggleStatBlock(${i})">&#128214; Stat Block</button>
-            <div class="stat-block-panel" id="stat-block-${i}">${renderCombatantStatBlock(cb.statBlock, i)}</div>`:''}
-          </div>
-          ${!IS_PLAYER_VIEW ? `<div class="combatant-actions">
-            <button class="btn btn-icon note-btn ${cb.notes ? 'has-notes' : ''}" onclick="toggleCombatantNotes(${i})" title="Notes">${cb.notes ? '●' : ''}📝</button>
-            <button class="btn btn-icon btn-danger" onclick="removeCombatant(${i})">&times;</button>
-          </div>` : ''}
-        </div>`;
-      }).join('')}
-    </div>
-    ${_combatLogOpen ? `<div id="combat-log-panel" style="margin-top:0.75rem;background:rgba(0,0,0,0.25);border:1px solid rgba(var(--accent-rgb),0.25);border-radius:6px;padding:0.5rem 0.6rem">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem">
-        <span style="font-size:0.72rem;font-weight:700;color:#c4b5fd;letter-spacing:0.05em">COMBAT LOG</span>
-        <div style="display:flex;gap:0.3rem">
-          <button class="btn btn-sm" onclick="copyCombatLog()" title="Copy to clipboard">📋 Copy</button>
-          <button class="btn btn-sm btn-danger" onclick="clearCombatLog()" style="padding:0.15rem 0.4rem;font-size:0.72rem">Clear</button>
-        </div>
-      </div>
-      <div id="combat-log-entries" style="max-height:200px;overflow-y:auto">${_renderCombatLogEntries(init)}</div>
-    </div>` : ''}
-    ${!IS_PLAYER_VIEW ? `<div style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap">
-      <button class="btn btn-primary" onclick="nextTurn()">Next Turn &#8594;</button>
-      <button class="btn btn-sm" onclick="openAddCombatantModal()">+ Add Combatant</button>
-      <button class="btn btn-sm btn-danger" onclick="clearInitiative()">End Combat</button>
-    </div>` : ''}`;
-}
-
 function openAddCombatantModal() {
   const campaign = getCampaign();
   const pcs = (campaign.characters||[]).map(id=>db.characters[id]).filter(Boolean);
@@ -2785,16 +2727,6 @@ function dismissConcCheck(i) {
   if (cb) { delete cb._concCheck; saveData(db); renderApp(); }
 }
 
-function toggleCombatantNotes(i) {
-  const cb = getInitiative().combatants[i];
-  if (cb) {
-    cb._notesOpen = !cb._notesOpen;
-    saveData(db);
-    renderApp();
-    if (cb._notesOpen) setTimeout(() => document.querySelector(`.notes-input`)?.focus(), 50);
-  }
-}
-
 function setCombatantNotes(i, text) {
   const cb = getInitiative().combatants[i];
   if (cb) {
@@ -2803,39 +2735,70 @@ function setCombatantNotes(i, text) {
   }
 }
 
-function closeCombatantNotes(i) {
-  const cb = getInitiative().combatants[i];
-  if (cb) {
-    cb._notesOpen = false;
-    saveData(db);
-    renderApp();
-  }
+function _combatAmount() {
+  const box = document.getElementById('cb-amount'), n = parseInt(box?.value) || 0;
+  if (n > 0) box.value = '';
+  else { box?.focus(); showToast('Type an amount first, or use the − and + in the turn order.'); }
+  return n;
 }
+function applyCombatantDamage(i) { const n = _combatAmount(); if (n > 0) damageCombatant(i, n); }
+function applyCombatantHeal(i) { const n = _combatAmount(); if (n > 0) healCombatant(i, n); }
 
-function toggleCombatantHP(i) {
+// Runs a change the GM can take back. The first new log line gets the Undo link.
+function _undoable(rows, act, text) {
+  const log = getInitiative().log, at = log.length, snapshots = rows.filter(Boolean).map(_snapshotRow);
+  act();
+  const init = getInitiative(), entry = init.log[at]; if (!entry) return null;
+  return _addUndo(init, entry, text || entry.text, snapshots);
+}
+function _addUndo(init, entry, text, snapshots) {
+  const undo = { id: uid(), text, snapshots };
+  entry.undoId = undo.id;
+  init.undo = [undo, ...(init.undo || [])].slice(0, 10);
+  return undo;
+}
+// − and + on a row: a quick correction, so temporary HP goes first and it never counts as a failed death save.
+// Quick presses on the same creature share one log line and one undo.
+let _stepRun = null;
+function stepCombatantHP(cbId, delta) {
+  const init = getInitiative(), cb = init.combatants.find(c => c.id === cbId); if (!cb) return;
+  const ch = cb.charId && db.characters[cb.charId], from = { hp: cb.hp, temp: cb.tempHP || 0 }, snapshot = _snapshotRow(cb);
+  if (delta < 0) { if (from.temp > 0) cb.tempHP = from.temp - 1; else cb.hp = Math.max(0, cb.hp - 1); }
+  else cb.hp = Math.max(cb.hp, Math.min(cb.maxHP, cb.hp + 1));
+  const change = cb.hp + (cb.tempHP || 0) - from.hp - from.temp; if (!change) return;
+  if (ch) { if (from.hp <= 0 && cb.hp > 0) ch.deathSaves = { successes: 0, failures: 0 }; ch.combat.currentHP = cb.hp; ch.combat.tempHP = cb.tempHP; }
+  else _pushLinked(cb);
+  let run = _stepRun;
+  if (!run || run.cbId !== cbId || Date.now() - run.ts > 4000 || init.log.at(-1) !== run.entry || init.undo?.[0] !== run.undo) run = _stepRun = { cbId, from };
+  const parts = []; if (run.from.temp !== (cb.tempHP || 0)) parts.push(`temporary HP ${run.from.temp}→${cb.tempHP || 0}`); if (run.from.hp !== cb.hp) parts.push(`HP ${run.from.hp}→${cb.hp}`);
+  const text = `${cb.name}: ${parts.join(', ') || 'HP unchanged'}`;
+  if (run.entry) run.entry.text = run.undo.text = text;
+  else { combatLog(text); run.entry = getInitiative().log.at(-1); run.undo = _addUndo(getInitiative(), run.entry, text, [snapshot]); }
+  run.ts = Date.now();
+  saveData(db); renderApp(); _combatFx(cbId, change);
+}
+function _combatFx(cbId, change) {
   const init = getInitiative();
-  init.combatants.forEach((cb, idx) => { if (idx !== i) cb._hpOpen = false; });
-  const cb = init.combatants[i];
-  if (cb) {
-    cb._hpOpen = !cb._hpOpen;
+  _rowFx(cbId, change);
+  if (init.combatants[init.currentIndex || 0]?.id === cbId) _hpFx(change);
+}
+// Maximum HP and armor typed in the side panel go to the sheet or card the row belongs to
+function setCombatantStat(i, field, value) {
+  const cb = getInitiative().combatants[i], n = parseInt(value);
+  if (cb && !cb.ownCompanion && Number.isFinite(n) && ['maxHP', 'ac'].includes(field)) {
+    const v = Math.max(field === 'maxHP' ? 1 : 0, Math.min(9999, n)), ch = db.characters[cb.charId];
+    const home = ch ? ch.combat : (db.companions || {})[cb.companionId] || db.npcs[cb.npcId];
+    cb[field] = v; if (home) home[field] = v;
     saveData(db);
-    renderApp();
-    if (cb._hpOpen) setTimeout(() => document.getElementById(`cb-hp-dmg-${i}`)?.focus(), 50);
   }
+  renderApp();
 }
-function closeCombatantHP(i) {
-  const cb = getInitiative().combatants[i];
-  if (cb) { cb._hpOpen = false; saveData(db); renderApp(); }
-}
-function applyCombatantDamage(i) {
-  const val = parseInt(document.getElementById(`cb-hp-dmg-${i}`)?.value) || 0;
-  if (val > 0) damageCombatant(i, val);
-  closeCombatantHP(i);
-}
-function applyCombatantHeal(i) {
-  const val = parseInt(document.getElementById(`cb-hp-heal-${i}`)?.value) || 0;
-  if (val > 0) healCombatant(i, val);
-  closeCombatantHP(i);
+function loseConcentration(i) {
+  const cb = getInitiative().combatants[i]; if (!cb) return;
+  const spell = cb._concCheck?.spell;
+  delete cb._concCheck;
+  if (spell) combatLog(`${cb.name} lost concentration on ${spell}`);
+  if (cb.charId) clearConcentrationForCombatant(cb.charId); else { saveData(db); renderApp(); }
 }
 
 function sortInitiative() {
@@ -2847,6 +2810,7 @@ function sortInitiative() {
 }
 function nextTurn() {
   const init=getInitiative(); if(!init.combatants.length) return;
+  _combatSel = null; _combatStatOpen = false; _actionRolls = {};   // the side panel follows the turn
   // Clear concentration warnings from all combatants at turn change
   init.combatants.forEach(cb => delete cb._concCheck);
   // Decrement timed conditions on the combatant whose turn just ended
@@ -2886,6 +2850,8 @@ function nextTurn() {
     if (pips) { pips.classList.add('flash'); setTimeout(() => pips.classList.remove('flash'), 800); }
     delete active._legFlash;
   }
+  const pic = document.querySelector('.cbt-top .portrait-frame')?.getBoundingClientRect();
+  if (pic) Look.burst(pic.x + pic.width / 2, pic.y + pic.height / 2, getComputedStyle(document.documentElement).getPropertyValue('--gold-lt').trim() || '#fffbe8', 0, 40);
 }
 
 function rerollCombatantInitiative(i) {
@@ -2924,8 +2890,9 @@ function rerollCombatantInitiative(i) {
 
 function updateCombatantHP(i,val) {
   const cb=getInitiative().combatants[i];
-  const oldHP = cb ? cb.hp : 0;
-  const newHP = +val;
+  const oldHP = cb ? cb.hp : 0, typed = parseInt(val);
+  if (!cb || !Number.isFinite(typed)) { renderApp(); return; }   // an emptied box changes nothing
+  const newHP = Math.max(0, Math.min(cb.maxHP, typed)), snapshot = _snapshotRow(cb), logAt = getInitiative().log.length;
   const ch = cb?.charId && db.characters[cb.charId];
   if (ch && oldHP <= 0 && newHP > 0) ch.deathSaves = { successes: 0, failures: 0 };
   CharacterStore.updateInitiativeHP(currentCampaignId,i,newHP,cb.tempHP);
@@ -2938,6 +2905,7 @@ function updateCombatantHP(i,val) {
     } else {
       combatLog(`${cb.name} healed ${diff} HP (HP ${oldHP}→${newHP})`);
     }
+    const cur = getInitiative(), entry = cur.log[logAt]; if (entry) _addUndo(cur, entry, entry.text, [snapshot]);
   }
   saveData(db); renderApp();
 }
@@ -2962,8 +2930,9 @@ function _damageCombatant(i, amt, log = true) {
   if (at >= 0) _checkConcentration(at, amt);
 }
 function damageCombatant(i,amt) {
-  _damageCombatant(i, amt);
-  saveData(db); renderApp();
+  const cb = getInitiative().combatants[i], before = cb ? cb.hp + (cb.tempHP || 0) : 0;
+  _undoable([cb], () => _damageCombatant(i, amt));
+  saveData(db); renderApp(); if (cb) _combatFx(cb.id, cb.hp + (cb.tempHP || 0) - before);
 }
 function _healCombatant(i, amt, log = true) {
   const init=getInitiative(), cb=init.combatants[i];
@@ -2976,28 +2945,14 @@ function _healCombatant(i, amt, log = true) {
   if (log) combatLog(`${cb.name} healed ${amt} HP (HP ${oldHP}→${cb.hp})`);
 }
 function healCombatant(i,amt) {
-  _healCombatant(i, amt);
-  saveData(db); renderApp();
-}
-function openTempHPInput(i) {
-  openModal(`<h2>Add Temp HP</h2>
-    <div class="form-group">
-      <label>Temp HP Amount</label>
-      <input type="number" id="temp-hp-input" placeholder="0" min="0" max="999" autofocus>
-    </div>
-    <div class="form-actions">
-      <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="setCombatantTempHP(${i},+document.getElementById('temp-hp-input').value);closeModal()">Add</button>
-    </div>`);
-  document.getElementById('temp-hp-input').focus();
+  const cb = getInitiative().combatants[i], before = cb ? cb.hp : 0;
+  _undoable([cb], () => _healCombatant(i, amt));
+  saveData(db); renderApp(); if (cb) _combatFx(cb.id, cb.hp - before);
 }
 function setCombatantTempHP(i, amount) {
-  const cb=getInitiative().combatants[i];
-  if (cb) {
-    cb.tempHP = Math.max(0, amount);
-    CharacterStore.updateInitiativeHP(currentCampaignId,i,cb.hp,cb.tempHP);
-    renderApp();
-  }
+  const cb=getInitiative().combatants[i], n = parseInt(amount);
+  if (cb && Number.isFinite(n)) CharacterStore.updateInitiativeHP(currentCampaignId, i, cb.hp, Math.max(0, Math.min(999, n)));
+  renderApp();
 }
 function removeCombatant(i) { const init=getInitiative(); const name=init.combatants[i]?.name||'Unknown'; init.combatants.splice(i,1); if(i<(init.currentIndex||0)) init.currentIndex--; if(init.currentIndex>=init.combatants.length) init.currentIndex=0; combatLog(`${name} removed from combat`); saveData(db); renderApp(); }
 function spendLegendary(i, pipIdx) {
@@ -3165,7 +3120,7 @@ function _restoreRow(init, s) {
   if (ch?.combat && s.char) {
     ch.combat.currentHP = s.char.currentHP; ch.combat.tempHP = s.char.tempHP; ch.deathSaves = s.char.deathSaves;
   }
-  cb.hp = s.hp; cb.tempHP = s.tempHP; cb.conditions = s.conditions;
+  cb.hp = s.hp; cb.tempHP = s.tempHP; cb.conditions = s.conditions; delete cb._concCheck;
   if (!ch) _pushLinked(cb);
   return true;
 }
@@ -3189,7 +3144,12 @@ async function applyCombatRequest(reqId) {
   const rows = _reqTargetRows(req, init, edits).filter(r => !r.gone);
   if (!rows.length) { showToast('Nothing to apply — the targets are gone.'); renderApp(); return; }
 
-  const snapshots = rows.map(r => _snapshotRow(r.cb));
+  _applyTargetRows(req, rows);
+  saveData(db); renderApp();
+}
+// Deals (or heals) every target's amount, with one log line and one Undo. Returns the undo id.
+function _applyTargetRows(req, rows) {
+  const init = getInitiative(), snapshots = rows.map(r => _snapshotRow(r.cb));
   const results = [];
   rows.forEach(r => {
     const i = init.combatants.findIndex(c => c.id === r.t.cbId);   // summons may vanish mid-request
@@ -3203,7 +3163,7 @@ async function applyCombatRequest(reqId) {
   const undoId = uid();
   init.undo = [{ id: undoId, text, snapshots }, ...(init.undo || [])].slice(0, 10);
   combatLog(text, { undoId });
-  saveData(db); renderApp();
+  return undoId;
 }
 
 function undoCombatRequest(undoId) {
@@ -3212,12 +3172,17 @@ function undoCombatRequest(undoId) {
   if (!u) return;
   const gone = u.snapshots.filter(s => !_restoreRow(init, s)).map(s => s.name);
   init.undo = init.undo.filter(x => x.id !== undoId);
+  Object.values(_actionRolls).forEach(r => { if (r.undoId === undoId) delete r.undoId; });   // the roll can be given to someone again
   _syncLinkedCombatants(init);
   combatLog(`Undid: ${u.text}${gone.length ? ` — ${gone.join(', ')} ${gone.length > 1 ? 'were' : 'was'} gone, not restored` : ''}`);
   saveData(db); renderApp();
 }
 function _undoLinkHtml(init, undoId) {
-  if (IS_PLAYER_VIEW || !undoId || !(init.undo || []).some(u => u.id === undoId)) return '';
+  const list = init.undo || [], at = undoId ? list.findIndex(u => u.id === undoId) : -1;
+  if (IS_PLAYER_VIEW || at < 0) return '';
+  // Undo puts HP back to what it was, so newer changes to the same creature have to be undone first
+  const rows = new Set(list[at].snapshots.map(s => s.cbId));
+  if (list.slice(0, at).some(u => u.snapshots.some(s => rows.has(s.cbId)))) return '';
   return ` <button class="btn-link req-undo" onclick="undoCombatRequest('${esc(undoId)}')">Undo</button>`;
 }
 
@@ -3230,10 +3195,12 @@ function _reqSaveText(save) {
   const what = [save.ability, 'save', save.dc ? `DC ${save.dc}` : ''].filter(Boolean).join(' ');
   return `${what} · ${save.onSave === 'half' ? 'half' : 'no damage'} on a success`;
 }
-function _renderRequestsPanel(init) {
+function _lastAppliedHtml(init) {
   const last = (init.undo || [])[0];
-  const lastLine = last ? `<div class="req-last">Last applied: ${esc(last.text)}${_undoLinkHtml(init, last.id)}</div>` : '';
-  if (_reqCampaign !== currentCampaignId || !_reqList.length) return lastLine ? `<div class="req-panel req-panel-quiet">${lastLine}</div>` : '';
+  return last ? `<div class="req-last">Last applied: ${esc(last.text)}${_undoLinkHtml(init, last.id)}</div>` : '';
+}
+function _renderRequestsPanel(init) {
+  if (_reqCampaign !== currentCampaignId || !_reqList.length) return '';
   const cards = _reqList.map(req => {
     const rows = _reqTargetRows(req, init);
     const warnings = rows.filter(r => !r.gone).flatMap(r => r.res.warnings.map(w => `${esc(r.cb.name)} ${esc(w)}`));
@@ -3258,7 +3225,7 @@ function _renderRequestsPanel(init) {
   }).join('');
   return `<div class="req-panel">
     <div class="req-panel-title">Requests <span class="spell-count">${_reqList.length}</span></div>
-    ${cards}${lastLine}
+    ${cards}
   </div>`;
 }
 
@@ -3290,9 +3257,9 @@ function _pvSenders(ch) {
   (ch.companionIds || []).map(id => (db.companions || {})[id]).filter(Boolean).forEach(c => out.push({ id: c.id, name: c.name }));
   return out;
 }
-function openSendRequestModal() {
+function openSendRequestModal(filled) {
   _reqDraft = { from: '', kind: 'damage', parts: [{ amount: '', type: 'slashing' }], heal: '', isSave: false,
-    onSave: 'half', ability: '', dc: '', note: '', targets: {}, error: '' };
+    onSave: 'half', ability: '', dc: '', note: '', targets: {}, error: '', ...(filled || {}) };
   _renderSendRequestModal();
 }
 function _renderSendRequestModal() {
@@ -3400,7 +3367,9 @@ async function sendCombatRequest() {
   const btn = document.getElementById('req-send-btn'); if (btn) btn.disabled = true;
   try {
     await _reqStore.send(_pvGmUid, _PV_CAMPAIGN, built.req);
+    const rolled = _reqDraft.rolled;
     _reqDraft = null; closeModal(); showToast('Sent to the GM');
+    if (rolled) _clearSentRoll(rolled);
   } catch (e) {
     console.warn('[Requests] send failed:', e);
     _reqDraft.error = "Couldn't send — try again."; _renderSendRequestModal();
@@ -3482,6 +3451,7 @@ function applyAoeDamage() {
   if (baseDmg <= 0) return;
   const combatants = getInitiative().combatants.slice();   // rows by their index when the modal opened
   let totalHit = 0, fullCount = 0, halfCount = 0, halfDmg = 0;
+  const snapshots = [], logAt = getInitiative().log.length;
 
   document.querySelectorAll('.aoe-row').forEach(row => {
     const checkbox = row.querySelector('input[type=checkbox]');
@@ -3496,8 +3466,10 @@ function applyAoeDamage() {
     totalHit++;
     // Summons that vanish at 0 HP leave the list, so find each target again by identity
     const at = getInitiative().combatants.indexOf(combatants[idx]);
-    if (at >= 0) _damageCombatant(at, dmg);
+    if (at >= 0) { snapshots.push(_snapshotRow(combatants[idx])); _damageCombatant(at, dmg); }
   });
+  const cur = getInitiative();
+  if (snapshots.length && cur.log[logAt]) _addUndo(cur, cur.log.at(-1), `Area damage (${baseDmg}) to ${snapshots.map(s => s.name).join(', ')}`, snapshots);
   saveData(db); renderApp();
 
   const parts = [];
@@ -3531,9 +3503,9 @@ function openConditionPicker(i) {
         return `<div class="condition-option cond-exhaustion ${lvl ? 'active' : ''}">
           <span>${getConditionEmoji(cond)} Exhaustion</span>
           <span class="cond-option-right">
-            <button class="btn btn-sm" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},-1)" title="Lower exhaustion">&minus;</button>
+            <button class="stat-step-btn" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},-1)" title="Lower exhaustion" aria-label="Lower exhaustion">&minus;</button>
             <span class="cond-exhaustion-level">${lvl}</span>
-            <button class="btn btn-sm" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},1)" title="Raise exhaustion">+</button>
+            <button class="stat-step-btn" onclick="event.stopPropagation();_stepCombatantExhaustion(${i},1)" title="Raise exhaustion" aria-label="Raise exhaustion">+</button>
             <span class="condition-info-btn" onclick="event.stopPropagation();openConditionRef('${cond}',null)" title="View rules">ⓘ</span>
           </span>
         </div>`;
@@ -3576,8 +3548,7 @@ function toggleCondition(i, cond) {
     const name = el.querySelector('span')?.textContent?.trim().replace(/^[^\s]+\s/,'') || el.textContent.trim();
     if(name===cond) el.classList.toggle('active', isActive);
   });
-  const row=document.querySelectorAll('.initiative-row')[i];
-  if(row) { const cr=row.querySelector('.condition-row'); if(cr) cr.innerHTML=_conditionRowHtml(i, cb.conditions, _condOpts(cb)); }
+  renderApp();
 }
 // Exhaustion for a linked character is its sheet's exhaustion level (0–6)
 function setCombatantExhaustion(i, level) {
@@ -3590,8 +3561,7 @@ function setCombatantExhaustion(i, level) {
   saveData(db);
   const lvlEl = document.querySelector('.cond-exhaustion-level');
   if (lvlEl) { lvlEl.textContent = next; lvlEl.closest('.condition-option')?.classList.toggle('active', next > 0); }
-  const row = document.querySelectorAll('.initiative-row')[i];
-  const cr = row?.querySelector('.condition-row'); if (cr) cr.innerHTML = _conditionRowHtml(i, cb.conditions, _condOpts(cb));
+  renderApp();
 }
 function _stepCombatantExhaustion(i, delta) {
   const cb = getInitiative().combatants[i];
@@ -3611,14 +3581,12 @@ function setConditionDuration(i, cond, dur) {
     db.characters[cb.charId].combat.conditions = [...cb.conditions];
   }
   if (cb.companionId || cb.ownCompanion) _pushLinked(cb);
-  saveData(db);
-  const row=document.querySelectorAll('.initiative-row')[i];
-  if(row) { const cr=row.querySelector('.condition-row'); if(cr) cr.innerHTML=_conditionRowHtml(i, cb.conditions, _condOpts(cb)); }
+  saveData(db); renderApp();
 }
 // readOnly: the player view can look conditions up but not change them.
 // exhaustion: a linked character's exhaustion level, which lives on the character sheet.
 function _condOpts(cb) {
-  return { readOnly: IS_PLAYER_VIEW, exhaustion: (cb.charId && db.characters[cb.charId]?.exhaustionLevel) || 0 };
+  return { readOnly: _asPlayer(), exhaustion: (cb.charId && db.characters[cb.charId]?.exhaustionLevel) || 0 };
 }
 function _conditionRowHtml(i, conditions, opts = {}) {
   const ref = opts.readOnly ? 'null' : i;
@@ -3629,7 +3597,7 @@ function _conditionRowHtml(i, conditions, opts = {}) {
     return `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(name))}',${ref})" title="${dur ? esc(dur)+' round'+(dur!==1?'s':'')+' remaining' : 'Click to view rules'}">${getConditionEmoji(c)} ${esc(name)}${durBadge}</span>`;
   }).join('');
   const exhaustion = opts.exhaustion ? `<span class="condition-tag" onclick="openConditionRef('Exhausted',null)" title="Exhaustion level — set here or on the character sheet">${getConditionEmoji('Exhausted')} Exhaustion ${opts.exhaustion}</span>` : '';
-  return `${tags}${exhaustion}${opts.readOnly ? '' : `<button class="btn btn-sm" onclick="openConditionPicker(${i})">+ Condition</button>`}`;
+  return `${tags}${exhaustion}${opts.readOnly || opts.noAdd ? '' : `<button class="btn btn-sm" onclick="openConditionPicker(${i})">+ Condition</button>`}`;
 }
 function removeCondition(i,cond) {
   const init=getInitiative(); const cb=init.combatants[i];
@@ -3692,10 +3660,10 @@ async function openMonsterSearchModal(pickForNpcId = null, pickForCompanionId = 
       <input type="text" id="monster-query" placeholder="Search monsters..." style="flex:1" oninput="searchMonsters()">
     </div>
     <div class="flex gap-1" style="margin-bottom:0.8rem">
-      <select id="monster-book-filter" onchange="monsterBookFilter=this.value;searchMonsters()" style="flex:1;font-size:0.8rem">
+      <select id="monster-book-filter" onchange="monsterBookFilter=this.value;searchMonsters()" style="flex:1;font-size:0.9rem">
         <option value="all">All Books</option>
       </select>
-      <select id="monster-cr-filter" onchange="searchMonsters()" style="width:80px;font-size:0.8rem">
+      <select id="monster-cr-filter" onchange="searchMonsters()" style="width:80px;font-size:0.9rem">
         <option value="all">All CR</option>
         <option value="0">CR 0</option><option value="0.125">CR 1/8</option><option value="0.25">CR 1/4</option><option value="0.5">CR 1/2</option>
         ${Array.from({length:30},(_,i)=>i+1).map(n=>`<option value="${n}">CR ${n}</option>`).join('')}
@@ -3749,7 +3717,7 @@ function searchMonsters(resetCount) {
   if (!filtered.length) { el.innerHTML = `<p class="text-dim">No monsters found.</p>`; return; }
   const showing = filtered.slice(0, monsterShowCount);
   const remaining = filtered.length - showing.length;
-  el.innerHTML = `<div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.5rem">${filtered.length} results${remaining > 0 ? ` (showing ${showing.length})` : ''}</div>`
+  el.innerHTML = `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${filtered.length} results${remaining > 0 ? ` (showing ${showing.length})` : ''}</div>`
     + showing.map(m => {
       const color = MONSTER_BOOK_COLORS[m.book] || '#888';
       const fullName = m.source_label || MONSTER_BOOK_NAMES[m.book] || m.book;
@@ -3759,7 +3727,7 @@ function searchMonsters(resetCount) {
         <span class="monster-row-meta">
           <span class="monster-cr-badge">CR ${m.cr === '?' ? '—' : m.cr}</span>
           <span class="monster-book-badge" style="background:${color}">${esc(fullName)}</span>
-          <span class="text-dim" style="font-size:0.78rem">&#9656;</span>
+          <span class="text-dim" style="font-size:0.9rem">&#9656;</span>
         </span>
       </div>`;
     }).join('')
@@ -3911,21 +3879,6 @@ function addMonsterToCombat(m) {
   saveData(db); closeModal(); showCampaign(currentCampaignId, 'initiative');
 }
 
-function toggleStatBlock(i) {
-  const el = document.getElementById('stat-block-'+i);
-  if (el) el.classList.toggle('open');
-}
-
-function parseAttackInfo(desc) {
-  const hitMatch = desc.match(/([+-]\d+)\s+to hit/i);
-  const dmgMatch = desc.match(/(\d+d\d+(?:\s*[+-]\s*\d+)?)\)?\s+(\w+)\s+damage/i);
-  return {
-    attackBonus: hitMatch ? hitMatch[1] : null,
-    damageDice: dmgMatch ? dmgMatch[1].replace(/\s/g,'') : null,
-    damageType: dmgMatch ? dmgMatch[2] : null
-  };
-}
-
 function rollDice(diceStr) {
   const parts = diceStr.match(/^(\d+)d(\d+)([+-]\d+)?$/);
   if (!parts) return { total: 0, rolls: [], modifier: 0, formula: diceStr };
@@ -3935,84 +3888,93 @@ function rollDice(diceStr) {
   return { total: rolls.reduce((s,r)=>s+r,0)+mod, rolls, modifier: mod, formula: diceStr };
 }
 
-function showActionPopover(combatantIdx, actionIdx, actionType) {
-  // Close any existing popover
+const _ACTION_LISTS = { action: 'actions', bonus: 'bonus_actions', reaction: 'reactions', legendary: 'legendary_actions' };
+const _ACTION_KINDS = { bonus: 'Bonus action', reaction: 'Reaction', legendary: 'Legendary action' };
+// Last roll of each action, so it is still there after the screen is redrawn. Never saved.
+let _actionRolls = {};
+
+// who: a row number in the fight, or 'c:<id>' for a companion's sheet
+function _monsterAction(who, idx, type) {
+  const sb = String(who).startsWith('c:') ? _companionById(String(who).slice(2))?.statBlock : getInitiative().combatants[who]?.statBlock;
+  return sb?.[_ACTION_LISTS[type]]?.[idx];
+}
+function _actionKey(who, idx, type) {
+  const cb = String(who).startsWith('c:') ? null : getInitiative()?.combatants?.[who];
+  const name = type === 'attack' ? '|' + (db.characters[cb?.charId]?.attacks?.[idx]?.name || '') : '';   // attacks can be swapped mid-fight
+  return `${cb ? cb.id : who}|${type}|${idx}${name}`;
+}
+function _damageText(g) { return g.parts.map(p => `${p.dice || p.flat} ${p.type}`.trim()).join(' + '); }
+
+// Name of an action: unfolds what it says, and folds it away again
+function showActionPopover(who, idx, type) {
+  const action = _monsterAction(who, idx, type), row = document.getElementById(`action-btn-${who}-${type}-${idx}`)?.closest('.action-row');
+  if (!action || !row) return;
+  const open = row.querySelector('.action-popover');
   document.querySelectorAll('.action-popover').forEach(el => el.remove());
-
-  const sb = typeof combatantIdx === 'string' && combatantIdx.startsWith('c:')
-    ? (db.companions || {})[combatantIdx.slice(2)]?.statBlock
-    : getInitiative().combatants[combatantIdx]?.statBlock;
-  if (!sb) return;
-  const actionList = actionType === 'legendary' ? sb.legendary_actions :
-                     actionType === 'reaction' ? sb.reactions :
-                     actionType === 'bonus' ? sb.bonus_actions : sb.actions;
-  const action = actionList[actionIdx];
-  if (!action) return;
-
-  const attack = parseAttackInfo(action.desc || '');
-  const btn = document.getElementById(`action-btn-${combatantIdx}-${actionType}-${actionIdx}`);
-
-  let popHtml = `<div class="action-popover" id="action-popover-${combatantIdx}">`;
-  popHtml += `<div class="action-popover-header"><strong>${esc(cleanAbilityName(action.name))}</strong><button class="action-popover-close" onclick="this.closest('.action-popover').remove()">&times;</button></div>`;
-
-  if (attack.attackBonus || attack.damageDice) {
-    popHtml += `<div class="action-popover-attack">`;
-    if (attack.attackBonus) popHtml += `<span class="attack-bonus">${attack.attackBonus} to hit</span><button class="btn btn-sm dice-roll-btn attack-roll-btn" onclick="rollActionAttack(this,'${attack.attackBonus}')" title="Roll to hit">&#127919;</button>`;
-    if (attack.damageDice) {
-      popHtml += `<span class="attack-damage">${attack.damageDice} ${attack.damageType||''}</span>`;
-      popHtml += `<button class="btn btn-sm dice-roll-btn" onclick="rollActionDamage(this,'${attack.damageDice}')" title="Roll damage">&#127922;</button>`;
-    }
-    popHtml += `</div>`;
-  }
-
-  popHtml += `<div class="action-popover-desc">${esc(action.desc||'')}</div>`;
-  popHtml += `</div>`;
-
-  if (btn) btn.insertAdjacentHTML('afterend', popHtml);
+  document.querySelectorAll('.action-quick-btn[aria-expanded="true"]').forEach(el => el.setAttribute('aria-expanded', 'false'));
+  if (open) return;
+  row.querySelector('.action-quick-btn').setAttribute('aria-expanded', 'true');
+  row.insertAdjacentHTML('beforeend', `<div class="action-popover"><div class="action-popover-desc">${esc(monsterActionText(action.desc)) || 'No description.'}</div></div>`);
+}
+function _rollRow(btn) {
+  const row = btn.closest('.action-row'), { who, idx, type } = row.dataset;
+  const key = _actionKey(who, idx, type);
+  if (type === 'attack') return { row, key, ..._attackRoll(db.characters[getInitiative().combatants[who]?.charId], idx) };
+  const action = _monsterAction(who, idx, type), info = parseMonsterAction(action?.desc);
+  return { row, key, info, name: cleanAbilityName(action?.name || ''), saveOf: g => actionDamageSave(action?.desc, g) };
+}
+// A character's attack, in the same shape as a creature's action
+function _attackRoll(ch, idx) {
+  const atk = ch?.attacks?.[idx]; if (!atk) return { info: { hit: null, damage: [] }, name: '', saveOf: () => null };
+  const live = _syncAutoAttacks(ch)[idx], group = attackDamageGroup(atk.damage);
+  const save = live?.save ? { ability: live.save, dc: parseInt(String(live.bonus).replace(/\D/g, '')) || 0, half: false } : null;
+  return { info: { hit: save ? null : (parseInt(atk.bonus) || 0) - exhaustionPenalty(ch), damage: group ? [group] : [] }, name: atk.name || 'Attack', saveOf: () => save };
+}
+function _showActionRoll(row, key) {
+  const el = row.querySelector('.action-result'); el.innerHTML = _actionResultHtml(key);
+  el.classList.remove('dice-flash'); void el.offsetWidth; el.classList.add('dice-flash');
+}
+function rollActionAttack(btn) {
+  const { row, key, info } = _rollRow(btn), d20 = Math.floor(Math.random() * 20) + 1;
+  _actionRolls[key] = { d20, bonus: info.hit || 0 };
+  _showActionRoll(row, key);
+}
+function rollActionDamage(btn, group) {
+  const { row, key, info, name, saveOf } = _rollRow(btn), g = info.damage[group];
+  if (!g) { showToast('No damage dice set.'); return; }
+  const prev = _actionRolls[key], last = prev && !prev.undoId ? prev : {}, crit = last.d20 === 20 && !g.afterSave;   // an applied hit is over, critical included
+  const save = saveOf(g);
+  _actionRolls[key] = { d20: last.d20, bonus: last.bonus, name, damage: { ...rollMonsterDamage(g, crit), crit, save, half: !!save?.half } };
+  _showActionRoll(row, key);
+}
+function _actionResultHtml(key) {
+  const r = _actionRolls[key]; if (!r) return '';
+  const out = [], sign = n => n ? ` ${n > 0 ? '+' : '−'} ${Math.abs(n)}` : '';
+  if (r.d20) out.push(`<span class="attack-result${r.d20 === 20 ? ' is-crit' : r.d20 === 1 ? ' is-miss' : ''}">To hit <strong>${r.d20 + r.bonus}</strong> <small>${r.d20 === 20 ? 'Critical hit!' : r.d20 === 1 ? 'Natural 1, misses' : `d20: ${r.d20}${sign(r.bonus)}`}</small></span>`);
+  if (r.damage) out.push(`<span class="damage-result">Damage <strong>${r.damage.total}</strong>${r.damage.half ? ` (half: ${r.damage.parts.reduce((a, p) => a + Math.floor(p.total / 2), 0)})` : ''} <small>${r.damage.crit ? 'Critical, dice doubled. ' : ''}${r.damage.parts.map(p => esc(`${p.total} ${p.type}`.trim()) + (p.rolls.length ? ` (${p.rolls.join('+')}${sign(p.bonus)})` : '')).join(', ')}</small></span>`);
+  if (r.damage) out.push(_rollNextHtml(key));
+  return out.join('');
 }
 
-function rollActionAttack(btnEl, bonusStr) {
-  const bonus = parseInt(bonusStr) || 0;
-  const d20 = Math.floor(Math.random() * 20) + 1;
-  let el = btnEl.parentElement.querySelector('.attack-result');
-  if (!el) { btnEl.insertAdjacentHTML('afterend', `<span class="dice-result attack-result"></span>`); el = btnEl.parentElement.querySelector('.attack-result'); }
-  el.textContent = `= ${d20 + bonus} [d20 ${d20} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)}]${d20 === 20 ? ' — critical!' : d20 === 1 ? ' — natural 1' : ''}`;
-  el.classList.add('dice-flash');
-  setTimeout(() => el.classList.remove('dice-flash'), 400);
+// Every action of a creature, with its rolls ready to press
+function _actionQuickBar(sb, combatantIdx, opts = {}) {
+  const who = opts.source || combatantIdx, rows = [];
+  Object.entries(_ACTION_LISTS).forEach(([type, list]) => (sb[list] || []).forEach((a, idx) => {
+    const { hit, save, damage } = parseMonsterAction(a.desc), text = monsterActionText(a.desc);
+    const detail = [hit !== null ? `<span class="action-badge">${hit >= 0 ? '+' : '−'}${Math.abs(hit)} to hit</span>` : '', save ? `${save.ability} save DC ${save.dc}` : '', damage.length ? esc(_damageText(damage[0])) : ''].filter(Boolean).join(', ');
+    const named = damage.length > 1 && hit === null;   // several effects: no roll is "the" damage
+    rows.push(`<div class="action-row" data-who="${esc(who)}" data-idx="${idx}" data-type="${type}">
+      <button class="action-quick-btn" id="action-btn-${esc(who)}-${type}-${idx}" data-k="act-${esc(who)}-${type}-${idx}" aria-expanded="false" title="Read the whole action" onclick="showActionPopover(${opts.source ? `'${esc(jsStr(who))}'` : who},${idx},'${type}')"><b>${esc(cleanAbilityName(a.name))}</b>${_ACTION_KINDS[type] ? `<small class="action-kind">${_ACTION_KINDS[type]}</small>` : ''}<small class="${detail ? '' : 'action-gist'}">${detail || esc(text)}</small></button>
+      <span class="action-rolls">${hit !== null ? '<button class="btn btn-sm attack-roll-btn" onclick="rollActionAttack(this)">Hit</button>' : ''}${damage.map((g, j) => `<button class="btn btn-sm damage-roll-btn" title="Roll ${esc(_damageText(g))}" onclick="rollActionDamage(this,${j})">${j || named ? esc(_damageText(g)) : 'Damage'}</button>`).join('')}</span>
+      <div class="action-result" aria-live="polite">${_actionResultHtml(_actionKey(who, idx, type))}</div>
+    </div>`);
+  }));
+  return rows.length ? `<div class="action-quick-bar">${rows.join('')}</div>` : '';
 }
-function rollActionDamage(btnEl, diceStr) {
-  const result = rollDice(diceStr);
-  let resultEl = btnEl.closest('.action-popover-attack').querySelector('.dice-result');
-  if (!resultEl) {
-    btnEl.insertAdjacentHTML('afterend', `<span class="dice-result"></span>`);
-    resultEl = btnEl.closest('.action-popover-attack').querySelector('.dice-result');
-  }
-  resultEl.textContent = `= ${result.total} [${result.rolls.join('+')}${result.modifier?result.modifier>0?'+'+result.modifier:result.modifier:''}]`;
-  resultEl.classList.add('dice-flash');
-  setTimeout(() => resultEl.classList.remove('dice-flash'), 400);
-}
-
 function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
   const abilityMod = s => { const mod=Math.floor((s-10)/2); return (mod>=0?'+':'')+mod; };
-
-  // Quick-reference action buttons
-  const allActions = [];
-  (sb.actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'action'}));
-  (sb.bonus_actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'bonus'}));
-  (sb.reactions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'reaction'}));
-  (sb.legendary_actions||[]).forEach((a,j) => allActions.push({...a, idx:j, type:'legendary'}));
-
-  let html = '';
-  if (allActions.length && opts.quickBar !== false) {
-    html += `<div class="action-quick-bar">`;
-    allActions.forEach(a => {
-      const atk = parseAttackInfo(a.desc||'');
-      const badge = atk.attackBonus ? ` <span class="action-badge">${atk.attackBonus}</span>` : '';
-      const src = opts.source ? `'${opts.source}'` : combatantIdx;
-      html += `<button class="btn btn-sm action-quick-btn" id="action-btn-${opts.source || combatantIdx}-${a.type}-${a.idx}" onclick="showActionPopover(${src},${a.idx},'${a.type}')">${esc(cleanAbilityName(a.name))}${badge}</button>`;
-    });
-    html += `</div><hr class="stat-block-divider">`;
-  }
+  const bar = opts.quickBar === false ? '' : _actionQuickBar(sb, combatantIdx, opts);
+  let html = bar ? bar + `<hr class="stat-block-divider">` : '';
 
   html += `<div class="stat-block-meta">${esc(sb.size)} ${esc(sb.type)}, ${esc(sb.alignment)}</div>`;
   html += `<hr class="stat-block-divider">`;
@@ -4040,27 +4002,27 @@ function renderCombatantStatBlock(sb, combatantIdx, opts = {}) {
   html += `<hr class="stat-block-divider">`;
   if (sb.traits?.length) {
     html += `<div class="stat-block-section"><strong>Traits</strong>`;
-    sb.traits.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.traits.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.actions?.length) {
     html += `<div class="stat-block-section"><strong>Actions</strong>`;
-    sb.actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.bonus_actions?.length) {
     html += `<div class="stat-block-section"><strong>Bonus Actions</strong>`;
-    sb.bonus_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.bonus_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.reactions?.length) {
     html += `<div class="stat-block-section"><strong>Reactions</strong>`;
-    sb.reactions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.reactions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   if (sb.legendary_actions?.length) {
     html += `<div class="stat-block-section"><strong>Legendary Actions</strong>`;
-    sb.legendary_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(a.desc||'')}</div>`; });
+    sb.legendary_actions.forEach(a => { html += `<div class="stat-block-entry"><em>${esc(cleanAbilityName(a.name))}.</em> ${esc(monsterActionText(a.desc))}</div>`; });
     html += `</div>`;
   }
   return html;
@@ -4264,30 +4226,41 @@ function passivePerception(ch, pb) {
   return 10 + skillBonus(ch, 'Perception', 'wis', pb);
 }
 
+// Picture position numbers can come from a player's browser, so they are always made into plain numbers first
+function _portraitPose(o) {
+  const num = (v, d, lo, hi) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+  return { zoom: num(o?.portraitZoom, 100, 100, 300), x: num(o?.portraitX, 50, 0, 100), y: num(o?.portraitY, 50, 0, 100), tilt: Math.round(num(o?.portraitTilt, 0, -180, 180)) };
+}
+// The tilt sits on its own layer that turns around the middle, so a round frame is always filled
+function portraitImgHtml(src, pose, id = '') {
+  return `<span class="portrait-tilt"${id ? ` id="${id}-tilt"` : ''} style="transform:rotate(${pose.tilt}deg)"><img${id ? ` id="${id}"` : ''} src="${esc(src)}" alt="" draggable="false"
+    style="object-position:${pose.x}% ${pose.y}%;transform:scale(${pose.zoom / 100});transform-origin:${pose.x}% ${pose.y}%"></span>`;
+}
+function _hpStatus(ch) {
+  const c = ch.combat;
+  if (c.currentHP <= 0) return (ch.deathSaves?.failures || 0) >= 3 ? 'Dead' : 'Unconscious';
+  return c.currentHP <= c.maxHP / 2 ? 'Bloodied' : 'Hit points';
+}
 function renderPortraitCard(ch) {
-  const icon = CLASS_ICONS[ch.class] || '⚔';
-  const hasPortrait = !!ch.portrait;
-  const zoom = ch.portraitZoom || 100;
-  const px = ch.portraitX !== undefined ? ch.portraitX : 50;
-  const py = ch.portraitY !== undefined ? ch.portraitY : 50;
-  const portraitInner = hasPortrait
-    ? `<div class="portrait-img-wrap">
-        <img src="${esc(ch.portrait)}" style="width:100%;height:100%;object-fit:cover;object-position:${px}% ${py}%;transform:scale(${zoom/100});transform-origin:${px}% ${py}%">
-      </div>`
-    : `<span class="portrait-icon">${icon}</span>`;
-  return `<div class="portrait-card">
-    <div class="portrait-frame">${portraitInner}<span class="portrait-corners"></span></div>
-    <div class="portrait-info">
-      <div class="portrait-name">${esc(ch.name)}</div>
-      <div class="portrait-meta">${esc(ch.race || '—')} ${formatClassLine(ch)} &bull; Lv ${ch.level}</div>
-    </div>
-    <div class="flex gap-1" style="flex-wrap:wrap;justify-content:center">
-      <label class="btn btn-sm portrait-upload-btn">
-        ${hasPortrait ? 'Change' : 'Upload Portrait'}
-        <input type="file" accept="image/*" onchange="_portraitTarget=null;uploadPortrait(event)" style="display:none">
+  const c = ch.combat, status = _hpStatus(ch), has = !!ch.portrait;
+  return `<div class="cs-portrait${c.currentHP <= 0 ? ' is-down' : ''}" id="cs-portrait" role="group" aria-label="${c.currentHP} of ${c.maxHP} hit points">
+    ${Look.ring(c.currentHP, c.maxHP)}
+    <div class="portrait-frame${has ? '' : ' is-empty'}">${has ? portraitImgHtml(ch.portrait, _portraitPose(ch)) : Look.shade()}
+      <label class="portrait-upload">${has ? 'Change picture' : 'Add a picture'}
+        <input type="file" accept="image/*" onchange="_portraitTarget=null;uploadPortrait(event)">
       </label>
-      ${hasPortrait ? `<button class="btn btn-sm portrait-upload-btn" onclick="_portraitTarget=null;openPortraitFramer(null)">Adjust</button>` : ''}
-      ${hasPortrait ? `<button class="btn btn-sm portrait-upload-btn" onclick="removePortrait()">Remove</button>` : ''}
+    </div>
+    <div class="hp-plate">
+      <button class="hp-step hp-step-down" data-hold="-1" onclick="stepHP(-1)" aria-label="Lose 1 hit point">−</button>
+      <div class="hp-plate-frame framed">
+        <div class="hp-numbers">
+          <input type="number" class="hp-now" id="hp-now" min="0" value="${c.currentHP}" aria-label="Current hit points" onchange="setHP('currentHP',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+          <span>/</span>
+          <input type="number" class="hp-max" id="hp-max" min="0" value="${c.maxHP}" aria-label="Maximum hit points" onchange="setHP('maxHP',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+        </div>
+        <div class="hp-status${status === 'Hit points' ? '' : ' is-hurt'}">${status}${c.tempHP > 0 ? `, +${c.tempHP} temporary` : ''}</div>
+      </div>
+      <button class="hp-step hp-step-up" data-hold="1" onclick="stepHP(1)" aria-label="Regain 1 hit point">+</button>
     </div>
   </div>`;
 }
@@ -4330,12 +4303,12 @@ function openPortraitCropModal(imageSrc) {
       style="cursor:grab;border-radius:8px;border:2px solid var(--purple);display:block;margin:0 auto;touch-action:none">
     </canvas>
     <div style="display:flex;align-items:center;gap:0.6rem;margin:0.7rem auto 0;max-width:280px">
-      <span style="color:var(--muted);font-size:0.8rem;white-space:nowrap">Zoom</span>
+      <span style="color:var(--muted);font-size:0.9rem;white-space:nowrap">Zoom</span>
       <input type="range" id="pc-zoom" min="50" max="200" value="100" step="1"
         style="accent-color:var(--purple);flex:1" oninput="_pcZoom(+this.value)">
-      <span id="pc-zoom-val" style="color:var(--muted);font-size:0.8rem;width:38px;text-align:right">100%</span>
+      <span id="pc-zoom-val" style="color:var(--muted);font-size:0.9rem;width:38px;text-align:right">100%</span>
     </div>
-    <p style="color:var(--muted);font-size:0.75rem;margin:0.3rem 0 0.8rem">Drag image to reposition &bull; Zoom to fit</p>
+    <p style="color:var(--muted);font-size:0.9rem;margin:0.3rem 0 0.8rem">Drag image to reposition &bull; Zoom to fit</p>
     <div class="form-actions" style="justify-content:center">
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" onclick="_pcApply()">Apply Crop</button>
@@ -4402,6 +4375,7 @@ function openPortraitCropModal(imageSrc) {
     closeModal();
     // Companion art is stored on the companion card itself
     if (_portraitTarget?.companionId) { const id = _portraitTarget.companionId; _portraitTarget = null; setCompanionPortrait(id, dataUrl); return; }
+    if (_portraitTarget?.npcId) { const id = _portraitTarget.npcId; _portraitTarget = null; setNpcPortrait(id, dataUrl); return; }
     // Upload to Firebase Storage (async), fall back to base64
     _savePortraitWithUpload(currentCharId, dataUrl);
   };
@@ -4455,74 +4429,92 @@ function openPortraitCropModal(imageSrc) {
 }
 
 function openPortraitFramer(newDataUrl) {
-  const ch = _portraitTarget?.companionId ? _companionById(_portraitTarget.companionId) : db.characters[currentCharId]; if (!ch) return;
+  const target = _portraitTarget, ch = target?.companionId ? _companionById(target.companionId) : target?.npcId ? db.npcs[target.npcId] : db.characters[currentCharId]; if (!ch) return;
   const src = newDataUrl || ch.portrait;
   if (!src) return;
-  const zoom = newDataUrl ? 100 : (ch.portraitZoom || 100);
-  const px   = newDataUrl ? 50  : (ch.portraitX !== undefined ? ch.portraitX : 50);
-  const py   = newDataUrl ? 50  : (ch.portraitY !== undefined ? ch.portraitY : 50);
+  const pose = _portraitPose(newDataUrl ? {} : ch);
+  const remove = target?.companionId ? `removeCompanionPortrait('${esc(jsStr(target.companionId))}')` : target?.npcId ? `removeNpcPortrait('${esc(jsStr(target.npcId))}')` : '';
   // Store pending src on window so sliders can read it
   window._pfSrc = src;
-  openModal(`<h2>Frame Your Portrait ✦</h2>
-    <div style="display:flex;flex-direction:column;align-items:center;gap:0.75rem">
-      <div class="portrait-frame" style="overflow:hidden;position:relative">
-        <img id="pf-img" src="${src}"
-          style="width:100%;height:100%;object-fit:cover;
-                 object-position:${px}% ${py}%;
-                 transform:scale(${zoom/100});
-                 transform-origin:${px}% ${py}%">
+  const slider = (id, label, min, max, value, unit) => `<label class="pf-slider-row"><span class="pf-label">${label}</span>
+      <input type="range" id="${id}" min="${min}" max="${max}" value="${value}" step="1" oninput="pfUpdate()">
+      <span id="${id}-val" class="pf-val">${value}${unit}</span></label>`;
+  openModal(`<h2>Adjust picture</h2>
+    <div class="pf-box">
+      <p class="text-dim">Drag the picture to move it. Scroll over it to zoom.</p>
+      <div class="portrait-frame pf-frame" id="pf-frame">${portraitImgHtml(src, pose, 'pf-img')}</div>
+      <div class="pf-sliders">
+        ${slider('pf-zoom', 'Zoom', 100, 300, Math.round(pose.zoom), '%')}
+        ${slider('pf-tilt', 'Tilt', -180, 180, pose.tilt, '°')}
+        ${slider('pf-x', 'Across', 0, 100, Math.round(pose.x), '%')}
+        ${slider('pf-y', 'Up and down', 0, 100, Math.round(pose.y), '%')}
       </div>
-      <div style="width:100%;max-width:320px">
-        <div class="pf-slider-row">
-          <label class="pf-label">Zoom</label>
-          <input type="range" id="pf-zoom" min="100" max="300" value="${zoom}" step="1"
-            oninput="pfUpdate()" style="accent-color:var(--accent);flex:1">
-          <span id="pf-zoom-val" class="pf-val">${zoom}%</span>
-        </div>
-        <div class="pf-slider-row">
-          <label class="pf-label">Horizontal</label>
-          <input type="range" id="pf-x" min="0" max="100" value="${px}" step="1"
-            oninput="pfUpdate()" style="accent-color:var(--accent);flex:1">
-        </div>
-        <div class="pf-slider-row">
-          <label class="pf-label">Vertical</label>
-          <input type="range" id="pf-y" min="0" max="100" value="${py}" step="1"
-            oninput="pfUpdate()" style="accent-color:var(--accent);flex:1">
-        </div>
-      </div>
-      <div style="display:flex;gap:0.5rem;width:100%;max-width:320px">
-        <button class="btn" style="flex:1" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" style="flex:2" onclick="savePortrait()">Save Portrait</button>
+      <div class="form-actions">
+        ${ch.portrait && !newDataUrl ? remove ? `<button class="btn btn-danger" onclick="closeModal();${remove}">Remove picture</button>` : '<button class="btn btn-danger" onclick="closeModal();removePortrait()">Remove picture</button>' : ''}
+        <button class="btn" onclick="pfReset()">Start over</button>
+        <button class="btn" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="savePortrait()">Save picture</button>
       </div>
     </div>
   `);
+  _pfBindDrag();
 }
 
+const _pfVal = (id, fallback) => { const v = parseInt(document.getElementById(id)?.value); return Number.isFinite(v) ? v : fallback; };
 function pfUpdate() {
   const img = document.getElementById('pf-img'); if (!img) return;
-  const zoom = document.getElementById('pf-zoom')?.value || 100;
-  const px   = document.getElementById('pf-x')?.value || 50;
-  const py   = document.getElementById('pf-y')?.value || 50;
+  const zoom = _pfVal('pf-zoom', 100), px = _pfVal('pf-x', 50), py = _pfVal('pf-y', 50), tilt = _pfVal('pf-tilt', 0);
   img.style.objectPosition = `${px}% ${py}%`;
-  img.style.transform = `scale(${zoom/100})`;
+  img.style.transform = `scale(${zoom / 100})`;
   img.style.transformOrigin = `${px}% ${py}%`;
-  const zv = document.getElementById('pf-zoom-val');
-  if (zv) zv.textContent = zoom + '%';
+  document.getElementById('pf-img-tilt').style.transform = `rotate(${tilt}deg)`;
+  Object.entries({ 'pf-zoom': zoom + '%', 'pf-tilt': tilt + '°', 'pf-x': px + '%', 'pf-y': py + '%' })
+    .forEach(([id, text]) => { const el = document.getElementById(id + '-val'); if (el) el.textContent = text; });
+}
+function pfReset() {
+  Object.entries({ 'pf-zoom': 100, 'pf-tilt': 0, 'pf-x': 50, 'pf-y': 50 }).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
+  pfUpdate();
+}
+// Dragging moves the picture with the pointer, whatever the zoom and tilt
+function _pfBindDrag() {
+  const frame = document.getElementById('pf-frame'), img = document.getElementById('pf-img'); if (!frame || !img) return;
+  const set = (id, v) => { const el = document.getElementById(id); el.value = Math.max(+el.min, Math.min(+el.max, v)); };
+  frame.addEventListener('pointerdown', e => {
+    e.preventDefault(); frame.setPointerCapture(e.pointerId);
+    const size = frame.clientWidth, x0 = e.clientX, y0 = e.clientY, px = _pfVal('pf-x', 50), py = _pfVal('pf-y', 50);
+    const ratio = (img.naturalWidth || 1) / (img.naturalHeight || 1), zoom = _pfVal('pf-zoom', 100) / 100, turn = -_pfVal('pf-tilt', 0) * Math.PI / 180;
+    const roomX = size * Math.max(1, ratio) * zoom - size, roomY = size * Math.max(1, 1 / ratio) * zoom - size;
+    const move = ev => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0, mx = dx * Math.cos(turn) - dy * Math.sin(turn), my = dx * Math.sin(turn) + dy * Math.cos(turn);
+      if (roomX > 1) set('pf-x', Math.round(px - mx / roomX * 100));
+      if (roomY > 1) set('pf-y', Math.round(py - my / roomY * 100));
+      pfUpdate();
+    };
+    const stop = () => { frame.removeEventListener('pointermove', move); frame.removeEventListener('pointerup', stop); frame.removeEventListener('pointercancel', stop); };
+    frame.addEventListener('pointermove', move); frame.addEventListener('pointerup', stop); frame.addEventListener('pointercancel', stop);
+  });
+  frame.addEventListener('wheel', e => { e.preventDefault(); set('pf-zoom', _pfVal('pf-zoom', 100) - Math.sign(e.deltaY) * 6); pfUpdate(); }, { passive: false });
 }
 
 function savePortrait() {
+  const tilt = _pfVal('pf-tilt', 0);
   if (_portraitTarget?.companionId) {
     const comp = _companionById(_portraitTarget.companionId); _portraitTarget = null;
     closeModal();
-    if (comp) _companionWrite(comp, { portraitZoom: parseInt(document.getElementById('pf-zoom')?.value) || 100,
-      portraitX: parseInt(document.getElementById('pf-x')?.value), portraitY: parseInt(document.getElementById('pf-y')?.value) });
+    if (comp) _companionWrite(comp, { portraitZoom: _pfVal('pf-zoom', 100), portraitX: _pfVal('pf-x', 50), portraitY: _pfVal('pf-y', 50), ..._tiltPatch(comp, tilt) });
     renderApp(); return;
+  }
+  if (_portraitTarget?.npcId) {
+    const npc = db.npcs[_portraitTarget.npcId]; _portraitTarget = null;
+    if (npc) { Object.assign(npc, { portraitZoom: _pfVal('pf-zoom', 100), portraitX: _pfVal('pf-x', 50), portraitY: _pfVal('pf-y', 50) }); if (tilt) npc.portraitTilt = tilt; else delete npc.portraitTilt; saveData(db); }
+    closeModal(); renderApp(); return;
   }
   const ch = db.characters[currentCharId]; if (!ch) return;
   const newSrc = window._pfSrc;
-  ch.portraitZoom = parseInt(document.getElementById('pf-zoom')?.value) || 100;
-  ch.portraitX   = parseInt(document.getElementById('pf-x')?.value);
-  ch.portraitY   = parseInt(document.getElementById('pf-y')?.value);
+  ch.portraitZoom = _pfVal('pf-zoom', 100);
+  ch.portraitX   = _pfVal('pf-x', 50);
+  ch.portraitY   = _pfVal('pf-y', 50);
+  if (tilt) ch.portraitTilt = tilt; else delete ch.portraitTilt;
   closeModal();
   // If the source is a base64 data URL, upload to Storage
   if (_isBase64Portrait(newSrc)) {
@@ -4542,23 +4534,22 @@ function removePortrait() {
     _deletePortraitFromStorage(currentCharId);
   }
   delete ch.portrait;
-  ch.portraitZoom = 100; ch.portraitX = 50; ch.portraitY = 50;
+  ch.portraitZoom = 100; ch.portraitX = 50; ch.portraitY = 50; delete ch.portraitTilt;
   saveData(db); renderApp();
 }
 
 function renderAbilityScores(ch) {
-  return `<div class="sheet-panel">
-    <div class="cs-section-label">Ability Scores</div>
-    <div class="ability-grid">
+  return `<div class="sheet-panel ability-panel">
+    <div class="plaque-grid">
       ${ABILITIES.map(a => `
-        <div class="ability-box">
-          <div class="ability-name">${ABILITY_SHORT[a]}</div>
+        <div class="plaque">${Look.plaque()}
+          <div class="plaque-name">${ABILITY_NAMES[a]}</div>
+          <div class="plaque-mod" id="mod-${a}">${modStr(ch.abilities[a])}</div>
           <div class="stat-value-row">
-            <button class="stat-step-btn" onclick="adjustAbility('${a}',-1)">−</button>
-            <input class="ability-score-input" type="number" id="ab-${a}" value="${ch.abilities[a]}" min="1" max="30" onchange="updateAbility('${a}',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
-            <button class="stat-step-btn" onclick="adjustAbility('${a}',1)">+</button>
+            <button class="stat-step-btn" onclick="adjustAbility('${a}',-1)" aria-label="Lower ${ABILITY_NAMES[a]}">−</button>
+            <input class="plaque-score" type="number" id="ab-${a}" value="${ch.abilities[a]}" min="1" max="30" aria-label="${ABILITY_NAMES[a]} score" onchange="updateAbility('${a}',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+            <button class="stat-step-btn" onclick="adjustAbility('${a}',1)" aria-label="Raise ${ABILITY_NAMES[a]}">+</button>
           </div>
-          <div class="ability-mod-circle" id="mod-${a}">${modStr(ch.abilities[a])}</div>
         </div>`).join('')}
     </div>
   </div>`;
@@ -4601,14 +4592,11 @@ function renderCoreStats(ch, pb) {
     const filled = n <= exLevel;
     // clicking a filled pip at current level resets to 0; otherwise sets to n
     const onclick = filled && n === exLevel ? `setExhaustion(0)` : `setExhaustion(${n})`;
-    return `<span class="ex-pip ${filled?'filled':''}" onclick="${onclick}" title="${filled?'Click to clear exhaustion':'Set exhaustion '+n}"></span>`;
+    return `<button class="ex-pip ${filled?'filled':''}" onclick="${onclick}" title="${filled && n === exLevel ?'Clear exhaustion':'Set exhaustion to '+n}" aria-label="Exhaustion ${n}" aria-pressed="${filled}"></button>`;
   }).join('');
   return `<div class="sheet-panel" style="margin-top:0.6rem">
     <div class="cs-section-label">Core Stats</div>
     <div class="cs-core-row"><span>Proficiency Bonus</span><span class="text-gold cs-core-val">+${pb}</span></div>
-    <div class="cs-core-row"><span>Inspiration</span>
-      <button class="cs-inspiration-toggle ${ch.inspiration?'active':''}" onclick="toggleInspiration()" title="Inspiration">&#9733;</button>
-    </div>
     <div class="cs-core-row" style="border:none;flex-wrap:wrap;gap:0.25rem">
       <span>Exhaustion</span>
       <div class="ex-pips-row">${exPips}</div>
@@ -4637,7 +4625,7 @@ function renderSavingThrows(ch, pb) {
           : (grantedBy.length === 1 ? `<span class="class-save-badge" style="background:${CLASS_BADGE_COLORS[grantedBy[0]]||'#9b6dff'}">${CLASS_ICONS[grantedBy[0]]||''}</span>` : '');
         return `<li>
           <span class="prof-dot ${prof?'proficient':''}" onclick="toggleSaveProf('${a}')" title="Toggle proficiency"></span>
-          <span style="font-size:0.8rem">${ABILITY_NAMES[a]}</span>
+          <span style="font-size:0.9rem">${ABILITY_NAMES[a]}</span>
           ${badges}
           <span class="skill-mod">${total>=0?'+':''}${total}</span>
         </li>`;
@@ -4649,7 +4637,8 @@ function renderSavingThrows(ch, pb) {
 function renderSkillList(ch, pb) {
   const profEntries = ch.skillProficiencies || [];
   return `<div class="sheet-panel" style="margin-top:0.6rem">
-    <div class="cs-section-label">Skills <span style="font-size:0.65rem;letter-spacing:0;color:var(--text-dim);text-transform:none">(click ● = prof, ◉ = expertise)</span></div>
+    <div class="cs-section-label">Skills</div>
+    <p class="panel-hint">Click a diamond for proficient, again for expertise.</p>
     <ul class="skill-list">
       ${SKILLS.map(s=>{
         const entry = profEntries.find(e => skillProfName(e) === s.name);
@@ -4665,9 +4654,9 @@ function renderSkillList(ch, pb) {
           : '';
         return `<li>
           <span class="prof-dot ${dotClass}" onclick="toggleSkillProf('${s.name}')" title="${exp?'Expert':prof?'Proficient':'Not proficient'} — click to cycle"></span>
-          <span style="font-size:0.8rem">${s.name}</span>
+          <span style="font-size:0.9rem">${s.name}</span>
           ${badge}
-          <span class="text-dim" style="font-size:0.7rem">(${ABILITY_SHORT[s.ability]})</span>
+          <span class="text-dim" style="font-size:0.9rem">(${ABILITY_SHORT[s.ability]})</span>
           <span class="skill-mod">${total>=0?'+':''}${total}</span>
         </li>`;
       }).join('')}
@@ -4743,7 +4732,7 @@ function openACCalcModal() {
     </div>
     <div id="ac-calc-preview" style="background:var(--surface2);border-radius:8px;padding:0.75rem 1rem;margin-bottom:1rem;text-align:center">
       <div id="ac-calc-val" style="font-size:2rem;font-weight:bold;color:var(--gold)">—</div>
-      <div id="ac-calc-formula" style="font-size:0.8rem;color:var(--muted);margin-top:0.2rem">Select armor above</div>
+      <div id="ac-calc-formula" style="font-size:0.9rem;color:var(--muted);margin-top:0.2rem">Select armor above</div>
     </div>
     <div class="form-actions" style="justify-content:flex-end">
       <button class="btn" onclick="closeModal()">Cancel</button>
@@ -4772,135 +4761,87 @@ function openACCalcModal() {
   setTimeout(() => window._acCalcUpdate?.(), 0);
 }
 
-function renderCombatSection(ch) {
-  const hpPct=ch.combat.maxHP>0?Math.round((ch.combat.currentHP/ch.combat.maxHP)*100):100;
-  const barClass=hpPct<=25?'low':hpPct<=50?'mid':'';
+// Spell DC / attack per casting ability — the same numbers as the Spells panel (incl. item bonus)
+function _sheetSpellStats(ch) {
+  const pb = profBonus(ch.level || 1), seen = new Set();
+  const bonus = { dc: parseInt(ch.spellBonus?.dc) || 0, atk: parseInt(ch.spellBonus?.atk) || 0 };
+  return casterEntries(ch).filter(e => e.prog.ability && !seen.has(e.prog.ability) && seen.add(e.prog.ability)).map(e => {
+    const sMod = mod(ch.abilities[e.prog.ability] || 10);
+    return { cls: e.cls, dc: 8 + pb + sMod + bonus.dc, atk: pb + sMod + bonus.atk, bonus };
+  });
+}
+function renderStatEmblems(ch) {
+  const stats = _sheetSpellStats(ch);
+  const card = (shape, label, field, value, extra = '') => `<div class="combat-stat-card">
+      <div class="emblem">${Look.emblem(shape)}${value}</div>
+      <div class="emblem-label"><button class="stat-step-btn" onclick="adjustCombatStat('${field}',-1)" aria-label="Lower ${label}">−</button><span class="stat-label">${label}</span><button class="stat-step-btn" onclick="adjustCombatStat('${field}',1)" aria-label="Raise ${label}">+</button></div>
+      ${extra}
+    </div>`;
+  const spell = (st, shape, kind, label, text) => {
+    const many = stats.length > 1 ? ` · ${esc(st.cls)}` : '';
+    return `<div class="stat-box" title="Your own bonus plus any item bonus. − and + change the item bonus${stats.length > 1 ? ', which every class shares' : ''}.">
+      <div class="emblem">${Look.emblem(shape)}<span class="emblem-num">${text}</span></div>
+      <div class="emblem-label"><button class="stat-step-btn" onclick="setSpellBonus('${kind}',${st.bonus[kind] - 1})" aria-label="Lower the item bonus to ${label}">−</button><span class="stat-label">${label}${many}</span><button class="stat-step-btn" onclick="setSpellBonus('${kind}',${st.bonus[kind] + 1})" aria-label="Raise the item bonus to ${label}">+</button></div>
+    </div>`;
+  };
+  return `<div class="emblems${stats.length > 1 ? ' is-many' : ''}">
+    ${card('shield', 'Armor', 'ac', `<input type="number" class="stat-value-input" aria-label="Armor class" value="${ch.combat.ac}" oninput="combatField('ac',+this.value)">`, '<button class="text-link" onclick="openACCalcModal()">Work out armor</button>')}
+    ${card('bolt', 'Initiative', 'initiative', `<input type="number" class="stat-value-input" aria-label="Initiative bonus" value="${initiativeBonus(ch)}" oninput="setInitiative(+this.value)" title="DEX modifier ${modStr(ch.abilities.dex || 10)}${ch.combat.initMisc ? `, plus ${ch.combat.initMisc} extra` : ''}">`)}
+    ${card('wing', 'Speed', 'speed', `<input type="number" class="stat-value-input" aria-label="Speed" value="${ch.combat.speed}" oninput="combatField('speed',+this.value)">`)}
+    ${stats.map(st => `<div class="cs-combat-duo">${spell(st, 'eye', 'dc', 'Spell DC', st.dc)}${spell(st, 'star', 'atk', 'Spell Atk', (st.atk >= 0 ? '+' : '') + st.atk)}</div>`).join('')}
+  </div>`;
+}
+function _deathSavesHtml(ch) {
+  const group = (type, label, cls) => `<span class="ds-group ${cls}"><span class="ds-label">${label}</span>
+      ${[0, 1, 2].map(i => `<input type="checkbox" aria-label="${label} ${i + 1}" ${(ch.deathSaves?.[type] || 0) > i ? 'checked' : ''} onchange="updateDeathSave('${type}',${i},this.checked)">`).join('')}</span>`;
+  return group('successes', 'Successes', 'ds-good') + group('failures', 'Failures', 'ds-bad');
+}
+function _conditionTagsHtml(ch) {
+  return (ch.combat.conditions || []).map(c => { const n = condName(c), d = condDuration(c);
+    return `<button class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(n))}')" title="${d ? `${d} round${d !== 1 ? 's' : ''} left` : 'Read the rules'}">${getConditionEmoji(c)} ${esc(n)}${d ? `<span class="cond-dur-badge">${d}rd${d !== 1 ? 's' : ''}</span>` : ''}</button>`; }).join('');
+}
+function renderHitPointTools(ch) {
+  const conc = ch.activeConcentration, conditions = _conditionTagsHtml(ch);
+  return `${ch.combat.currentHP <= 0 ? `<div class="death-saves-top" role="group" aria-label="Death saves"><strong>Death saves</strong>${_deathSavesHtml(ch)}</div>` : ''}
+    <div class="hp-tools">
+      <button class="hp-inline-btn hp-dmg-btn framed" onclick="applyDamageInline()">Take damage</button>
+      <span class="hp-amount framed"><input type="number" id="hp-amount" min="0" placeholder="0" aria-label="Amount of damage or healing" onkeydown="if(event.key==='Enter')applyDamageInline()"></span>
+      <button class="hp-inline-btn hp-heal-btn framed" onclick="applyHealInline()">Heal</button>
+      <span class="temp-hp-row"><span class="temp-hp-label">Temporary</span>
+        <button class="stat-step-btn" onclick="adjustTempHP(-1)" aria-label="Lower temporary hit points">−</button>
+        <span class="hp-amount framed"><input type="number" class="temp-hp-input" id="temp-hp-val" value="${ch.combat.tempHP}" min="0" aria-label="Temporary hit points"
+          onchange="setTempHP(+this.value)" onkeydown="if(event.key==='Enter'){this.blur();}"></span>
+        <button class="stat-step-btn" onclick="adjustTempHP(1)" aria-label="Raise temporary hit points">+</button>
+      </span>
+    </div>
+    <div class="hp-rest-row">
+      <button class="btn btn-sm hp-short-btn" onclick="openShortRestDialog()">Short rest</button>
+      <button class="btn btn-sm hp-long-btn" onclick="doLongRest()">Long rest</button>
+    </div>
+    ${conc ? `<div class="conc-tracker"><i class="wisp" aria-hidden="true"></i>
+      <span class="conc-pill">Concentrating on <strong>${esc(conc.spellName)}</strong>${conc.castLevel ? ` (${['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'][conc.castLevel]})` : ''}</span>
+      <button class="btn btn-sm conc-clear-btn" onclick="clearConcentration()">End</button></div>` : ''}
+    ${conditions ? `<div class="sheet-conditions">${conditions}</div>` : ''}`;
+}
+function renderSurvivalPanel(ch) {
   const hdUsedMap = (typeof ch.combat.hitDiceUsed === 'object' && ch.combat.hitDiceUsed !== null) ? ch.combat.hitDiceUsed : {};
   const hdClasses = (ch.classes && ch.classes.length > 0) ? ch.classes : [{ class: ch.class || 'Fighter', level: ch.level || 1 }];
-  const hdTotalAll = hdClasses.reduce((s, c) => s + (c.level || 0), 0);
-  const hdUsedAll  = hdClasses.reduce((s, c) => s + (hdUsedMap[c.class] || 0), 0);
-  const hdRemainingAll = Math.max(0, hdTotalAll - hdUsedAll);
-  // Build display string: "5/5d10" for single class, "3/5d10 · 4/5d6" for multi
-  const hdDisplayParts = hdClasses.map(c => {
-    const sides = HIT_DICE[c.class] || 8;
-    const total = c.level || 0;
-    const used  = hdUsedMap[c.class] || 0;
-    const rem   = Math.max(0, total - used);
-    return `${rem}/${total}d${sides}`;
-  });
-  const hdDisplay = hdClasses.length === 1
-    ? hdDisplayParts[0]
-    : hdClasses.map((c, i) => `${c.class} ${hdDisplayParts[i]}`).join(' · ');
-  // Spell DC / attack per casting ability — the same numbers as the Spells panel (incl. item bonus)
-  const spellStats = (() => {
-    const pb = profBonus(ch.level || 1);
-    const bonus = { dc: parseInt(ch.spellBonus?.dc) || 0, atk: parseInt(ch.spellBonus?.atk) || 0 };
-    const seen = new Set();
-    return casterEntries(ch).filter(e => e.prog.ability && !seen.has(e.prog.ability) && seen.add(e.prog.ability)).map(e => {
-      const sMod = mod(ch.abilities[e.prog.ability] || 10);
-      return { cls: e.cls, dc: 8 + pb + sMod + bonus.dc, atk: pb + sMod + bonus.atk };
-    });
-  })();
-  const spellBoxes = spellStats.map(st => {
-    const tag = spellStats.length > 1 ? ` · ${esc(st.cls)}` : '';
-    return `<div class="cs-combat-duo" style="margin-top:0.6rem;display:grid;grid-template-columns:1fr 1fr;gap:0.6rem">
-      <div class="stat-box"><div class="stat-label">Spell DC${tag}</div><div style="text-align:center;font-size:1.3rem;color:var(--gold);font-weight:bold">${st.dc}</div></div>
-      <div class="stat-box"><div class="stat-label">Spell Atk${tag}</div><div style="text-align:center;font-size:1.3rem;color:var(--gold);font-weight:bold">${st.atk >= 0 ? '+' : ''}${st.atk}</div></div>
-    </div>`;
-  }).join('');
-  return `<div class="sheet-panel">
-    <div class="cs-section-label">Combat</div>
-    <div class="cs-combat-trio">
-      <div class="combat-stat-card">
-        <svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v7c0 5 3.5 9 8 10 4.5-1 8-5 8-10V5l-8-3z"/></svg>
-        <div class="stat-label">Armor Class</div>
-        <div class="stat-value-row">
-          <button class="stat-step-btn" onclick="adjustCombatStat('ac',-1)">−</button>
-          <input type="number" class="stat-value-input" value="${ch.combat.ac}" oninput="combatField('ac',+this.value)">
-          <button class="stat-step-btn" onclick="adjustCombatStat('ac',1)">+</button>
-        </div>
-        <button class="ac-calc-btn" onclick="openACCalcModal()">Calc AC</button>
-      </div>
-      <div class="combat-stat-card">
-        <svg class="stat-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>
-        <div class="stat-label">Initiative</div>
-        <div class="stat-value-row">
-          <button class="stat-step-btn" onclick="adjustCombatStat('initiative',-1)">−</button>
-          <input type="number" class="stat-value-input" value="${initiativeBonus(ch)}" oninput="setInitiative(+this.value)" title="DEX modifier ${modStr(ch.abilities.dex || 10)}${ch.combat.initMisc ? `, plus ${ch.combat.initMisc} extra` : ''}">
-          <button class="stat-step-btn" onclick="adjustCombatStat('initiative',1)">+</button>
-        </div>
-      </div>
-      <div class="combat-stat-card">
-        <svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8h10a3 3 0 0 0 0-6M3 14h14a3 3 0 0 1 0 6M3 20h6"/></svg>
-        <div class="stat-label">Speed</div>
-        <div class="stat-value-row">
-          <button class="stat-step-btn" onclick="adjustCombatStat('speed',-1)">−</button>
-          <input type="number" class="stat-value-input" value="${ch.combat.speed}" oninput="combatField('speed',+this.value)">
-          <button class="stat-step-btn" onclick="adjustCombatStat('speed',1)">+</button>
-        </div>
-      </div>
+  // "5/5d10" for a single class, "Bard 3/3d8 · Wizard 4/4d6" for several
+  const parts = hdClasses.map(c => `${Math.max(0, (c.level || 0) - (hdUsedMap[c.class] || 0))}/${c.level || 0}d${HIT_DICE[c.class] || 8}`);
+  const hdDisplay = hdClasses.length === 1 ? parts[0] : hdClasses.map((c, i) => `${esc(c.class)} ${parts[i]}`).join(' · ');
+  return `<div class="sheet-panel survival-panel">
+    <div class="cs-section-label">Hit dice and death saves</div>
+    <div class="hd-row"><span class="row-name">Hit dice</span><span class="hd-val">${hdDisplay}</span>
+      <button class="stat-step-btn" onclick="adjustHitDice(-1)" title="Use a hit die" aria-label="Use a hit die">−</button>
+      <button class="stat-step-btn" onclick="adjustHitDice(1)" title="Get a hit die back" aria-label="Get a hit die back">+</button>
     </div>
-    ${spellBoxes}
-    <div class="hp-display" style="margin-top:0.6rem">
-      <div class="hp-duo">
-        <div class="hp-block" onclick="openEditHP('maxHP')"><div class="hp-block-label">Max HP</div><div class="hp-block-val">${ch.combat.maxHP}</div></div>
-        <div class="hp-block hp-current" id="hp-current-block"><div class="hp-block-label">Current HP</div><div class="hp-block-val" id="hp-current-val">${ch.combat.currentHP}</div></div>
-      </div>
-      <div class="hp-bar-wrap">
-        <div class="hp-bar ${barClass}" id="cs-hp-bar" style="width:${hpPct}%"></div>
-        ${ch.combat.tempHP > 0 ? `<div class="hp-bar-temp" id="cs-hp-temp-bar" style="width:${Math.min(100, Math.round(((ch.combat.currentHP + ch.combat.tempHP) / ch.combat.maxHP) * 100))}%"></div>` : ''}
-      </div>
-      <div class="temp-hp-row">
-        <span class="temp-hp-label">Temp HP</span>
-        <button class="btn btn-sm hd-adj-btn" onclick="adjustTempHP(-1)">&#8722;</button>
-        <input type="number" class="temp-hp-input" id="temp-hp-val" value="${ch.combat.tempHP}" min="0"
-          onchange="setTempHP(+this.value)" onkeydown="if(event.key==='Enter'){this.blur();}">
-        <button class="btn btn-sm hd-adj-btn" onclick="adjustTempHP(1)">+</button>
-      </div>
-      <div class="hp-inline-controls">
-        <div class="hp-inline-row hp-dmg-row">
-          <input type="number" id="dmg-inline" class="hp-inline-input" min="0" value="" placeholder="0"
-            onkeydown="if(event.key==='Enter')applyDamageInline()">
-          <button class="hp-inline-btn hp-dmg-btn" onclick="applyDamageInline()">&#8722; Damage</button>
-        </div>
-        <div class="hp-inline-row hp-heal-row">
-          <input type="number" id="heal-inline" class="hp-inline-input" min="0" value="" placeholder="0"
-            onkeydown="if(event.key==='Enter')applyHealInline()">
-          <button class="hp-inline-btn hp-heal-btn" onclick="applyHealInline()">+ Heal</button>
-        </div>
-      </div>
-      <div class="hp-rest-row">
-        <button class="hp-grid-btn hp-long-btn" onclick="doLongRest()"><span class="hp-grid-icon">&#9789;</span><span class="hp-grid-label">Long Rest</span></button>
-        <button class="hp-grid-btn hp-short-btn" onclick="openShortRestDialog()"><span class="hp-grid-icon">&#10040;</span><span class="hp-grid-label">Short Rest</span></button>
-      </div>
-    </div>
-    ${ch.activeConcentration ? `
-    <div class="conc-tracker">
-      <span class="conc-pill">◈ Concentrating: ${esc(ch.activeConcentration.spellName)}${ch.activeConcentration.castLevel ? ` (${['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'][ch.activeConcentration.castLevel]})` : ''}</span>
-      <button class="conc-clear-btn" onclick="clearConcentration()" title="End concentration">×</button>
-    </div>` : ''}
-    ${(ch.combat.conditions || []).length ? `<div class="sheet-conditions">
-      <span class="cs-field-label">Conditions</span>
-      ${ch.combat.conditions.map(c => { const n = condName(c), d = condDuration(c);
-        return `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(n))}')" title="${d ? `${d} round${d !== 1 ? 's' : ''} left` : 'Click to view rules'}">${getConditionEmoji(c)} ${n}${d ? `<span class="cond-dur-badge">${d}rd${d !== 1 ? 's' : ''}</span>` : ''}</span>`; }).join('')}
-    </div>` : ''}
-    <div class="death-saves-row">
-      <span class="cs-field-label">Death Saves</span>
-      <span class="ds-group">
-        <span class="ds-label" style="color:var(--green-lt)">Success:</span>
-        ${[0,1,2].map(i=>`<input type="checkbox" ${(ch.deathSaves.successes||0)>i?'checked':''} onchange="updateDeathSave('successes',${i},this.checked)">`).join('')}
-      </span>
-      <span class="ds-group">
-        <span class="ds-label" style="color:var(--red-lt)">Fail:</span>
-        ${[0,1,2].map(i=>`<input type="checkbox" ${(ch.deathSaves.failures||0)>i?'checked':''} onchange="updateDeathSave('failures',${i},this.checked)">`).join('')}
-      </span>
-    </div>
-    <div class="hd-row">
-      <span class="cs-field-label">Hit Dice:</span>
-      <span class="hd-val">${hdDisplay}</span>
-      <button class="btn btn-sm hd-adj-btn" onclick="adjustHitDice(-1)" title="Use a hit die">&#8722;</button>
-      <button class="btn btn-sm hd-adj-btn" onclick="adjustHitDice(1)" title="Restore a hit die">+</button>
-    </div>
+    <div class="death-saves-row">${_deathSavesHtml(ch)}</div>
+  </div>`;
+}
+function renderConditionsPanel(ch) {
+  return `<div class="sheet-panel conditions-panel">
+    <div class="cs-section-label">Conditions</div>
+    ${_conditionTagsHtml(ch) || '<p class="feature-empty">None right now. Conditions from combat show up here.</p>'}
   </div>`;
 }
 
@@ -4908,7 +4849,7 @@ function renderAttacksSection(ch) {
   const rows = ch.attacks||[];
   const live = _syncAutoAttacks(ch);
   return `<div class="sheet-panel" style="margin-top:0.6rem">
-    <div class="cs-section-label">Attacks &amp; Spellcasting</div>
+    <div class="cs-section-label">Attacks</div>
     <table class="attacks-table">
       <thead><tr>
         <th style="width:24%">Name</th>
@@ -4920,7 +4861,7 @@ function renderAttacksSection(ch) {
       <tbody>
         ${rows.length === 0 ? `<tr><td colspan="5" style="text-align:center;color:var(--text-dim);font-style:italic;padding:0.8rem">No attacks added yet.</td></tr>` : ''}
         ${rows.map((atk,i)=>`<tr>
-          <td><input class="attack-input" value="${esc(atk.name)}" placeholder="Longsword" oninput="updateAttack(${i},'name',this.value)">${_attackTagHtml(atk, i)}${live[i] && live[i].save ? ` <span class="atk-save">${live[i].save} save</span>` : ''}${atk.mastery ? `<div title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[atk.mastery]) || '')}" style="font-size:0.58rem;color:#f59e0b;margin-top:1px;cursor:help">✦ ${esc(atk.mastery)}</div>` : ''}</td>
+          <td><input class="attack-input" value="${esc(atk.name)}" placeholder="Longsword" oninput="updateAttack(${i},'name',this.value)">${_attackTagHtml(atk, i)}${live[i] && live[i].save ? ` <span class="atk-save">${live[i].save} save</span>` : ''}${atk.mastery ? `<div title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[atk.mastery]) || '')}" style="font-size:0.9rem;color:#f59e0b;margin-top:1px;cursor:help">✦ ${esc(atk.mastery)}</div>` : ''}</td>
           <td><select class="attack-type-select" onchange="autoCalcAttackBonus(${i},this.value)">
             <option value="" ${!atk.weaponType?'selected':''}>—</option>
             <option value="melee-str" ${atk.weaponType==='melee-str'?'selected':''}>Melee (STR)</option>
@@ -4931,17 +4872,18 @@ function renderAttacksSection(ch) {
           <td><input class="attack-input" value="${esc(atk.bonus)}" placeholder="+5" oninput="updateAttack(${i},'bonus',this.value)"></td>
           <td><input class="attack-input" value="${esc(atk.damage)}" placeholder="1d8+3 slashing" oninput="updateAttack(${i},'damage',this.value)"></td>
           <td class="attack-actions">
-            ${live[i] && live[i].save ? '' : `<button class="btn btn-icon" onclick="rollAttack(${i})" title="Roll attack">🎲</button>`}
-            <button class="btn btn-icon" onclick="rollDamage(${i})" title="Roll damage">⚄</button>
+            ${live[i] && live[i].save ? '' : `<button class="btn btn-sm" onclick="rollAttack(${i})" title="Roll attack">Roll to hit</button>`}
+            <button class="btn btn-sm" onclick="rollDamage(${i})" title="Roll damage">Roll damage</button>
             <button class="btn btn-icon btn-danger" onclick="removeAttack(${i})">&times;</button>
           </td>
         </tr>`).join('')}
       </tbody>
     </table>
+    <div class="roll-send" id="roll-send" aria-live="polite">${_sheetRollHtml(ch.id)}</div>
     <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.5rem">
-      <button class="btn btn-sm" onclick="addAttack()">+ Add Attack</button>
-      <button class="btn btn-sm" onclick="openWeaponPicker()">⚔ Pick Weapon</button>
-      <button class="btn btn-sm" onclick="openCantripPicker()">✦ Add Cantrip</button>
+      <button class="btn btn-sm" onclick="addAttack()">Add attack</button>
+      <button class="btn btn-sm" onclick="openWeaponPicker()">Pick weapon</button>
+      <button class="btn btn-sm" onclick="openCantripPicker()">Add cantrip</button>
     </div>
   </div>`;
 }
@@ -4952,15 +4894,15 @@ function renderEquipmentCurrency(ch) {
   const eqRows = (ch.equipment||[]).map((item, i) => {
     if (item && typeof item === 'object' && item._magic) {
       const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
-      const attuneTxt = item.attunement ? ` <span style="font-size:0.65rem;color:#f59e0b">⟡</span>` : '';
-      const descBtn = item.desc ? `<button id="eqbt-${i}" class="btn btn-icon" onclick="toggleEquipDesc(${i})" style="font-size:0.7rem;padding:0 0.25rem">▾</button>` : '';
+      const attuneTxt = item.attunement ? ` <span style="font-size:0.9rem;color:#f59e0b">⟡</span>` : '';
+      const descBtn = item.desc ? `<button id="eqbt-${i}" class="btn btn-icon" onclick="toggleEquipDesc(${i})" style="font-size:0.9rem;padding:0 0.25rem">▾</button>` : '';
       return `<li class="eq-item eq-item-magic">
         <span class="eq-magic-dot" style="background:${color}" title="${esc(MAGIC_RARITY_LABELS[item.rarity]||item.rarity)}"></span>
         <span class="eq-name">${esc(item.name)}${attuneTxt}</span>
         ${eqWeight(item)}
         ${descBtn}
         <button class="btn btn-icon btn-danger" onclick="removeEquipment(${i})">&times;</button>
-        ${item.desc ? `<div id="eqdesc-${i}" style="display:none;width:100%;font-size:0.75rem;color:var(--text-dim);padding:0.25rem 0 0.1rem;border-top:1px solid var(--border);margin-top:0.2rem">${esc(item.desc)}</div>` : ''}
+        ${item.desc ? `<div id="eqdesc-${i}" style="display:none;width:100%;font-size:0.9rem;color:var(--text-dim);padding:0.25rem 0 0.1rem;border-top:1px solid var(--border);margin-top:0.2rem">${esc(item.desc)}</div>` : ''}
       </li>`;
     }
     const label = typeof item === 'object' ? (item.name || '?') : item;
@@ -4968,24 +4910,24 @@ function renderEquipmentCurrency(ch) {
   }).join('');
   return `<div class="sheet-panel" style="margin-top:0.6rem">
     <div class="cs-section-label">Equipment</div>
-    <ul class="eq-list" style="max-height:200px;overflow-y:auto">${eqRows}</ul>
+    <ul class="eq-list">${eqRows || '<li class="feature-empty">Nothing in the bag yet.</li>'}</ul>
     <div class="eq-add-row">
       <input type="text" id="eq-input" placeholder="Add item..." onkeydown="if(event.key==='Enter')addEquipment()">
       <button class="btn btn-sm" onclick="addEquipment()">Add</button>
-      <button class="btn btn-sm" onclick="openMagicItemBrowser()">⚔ Magic Item</button>
+      <button class="btn btn-sm" onclick="openMagicItemBrowser()">Magic items</button>
     </div>
-    <div style="margin-top:0.8rem">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.3rem">
-        <div class="cs-field-label" style="margin:0">Attunement</div>
-        <span class="attune-count">${(ch.attunedItems||[]).length}/3</span>
-      </div>
+  </div>`;
+}
+function renderAttunementCoins(ch) {
+  return `<div class="sheet-panel">
+      <div class="cs-section-label">Attunement <span class="attune-count">${(ch.attunedItems||[]).length} of 3</span></div>
       <div class="attune-slots">
         ${[0,1,2].map(i => {
           const item = (ch.attunedItems||[])[i];
           if (item) {
             return `<div class="attune-slot attune-filled">
               <span class="attune-name">${esc(item)}</span>
-              <button class="btn btn-icon btn-danger" onclick="unattuneItem(${i})" style="font-size:0.7rem;padding:0 0.2rem">&times;</button>
+              <button class="btn btn-icon btn-danger" onclick="unattuneItem(${i})" style="font-size:0.9rem;padding:0 0.2rem">&times;</button>
             </div>`;
           }
           // Find magic items with attunement requirement not already attuned
@@ -4993,24 +4935,23 @@ function renderEquipmentCurrency(ch) {
             typeof e === 'object' && e._magic && e.attunement && !(ch.attunedItems||[]).includes(e.name)
           );
           if (!attunable.length) {
-            return `<div class="attune-slot attune-empty"><span class="attune-empty-label">— empty —</span></div>`;
+            return `<div class="attune-slot attune-empty"><span class="attune-empty-label">Empty</span></div>`;
           }
           const opts = attunable.map(e => `<option value="${esc(e.name)}">${esc(e.name)}</option>`).join('');
           return `<div class="attune-slot attune-empty">
-            <select class="lang-add-select" style="font-size:0.72rem;width:100%" onchange="attuneItem(this.value,${i});this.value=''">
+            <select class="lang-add-select" style="font-size:0.9rem;width:100%" onchange="attuneItem(this.value,${i});this.value=''">
               <option value="">+ Attune item…</option>${opts}
             </select>
           </div>`;
         }).join('')}
       </div>
     </div>
-    <div style="margin-top:0.8rem">
-      <div class="cs-field-label" style="color:var(--gold);margin-bottom:0.4rem">Currency</div>
+    <div class="sheet-panel">
+      <div class="cs-section-label">Coins</div>
       <div class="currency-grid">
-        ${['cp','sp','ep','gp','pp'].map(coin=>`<div class="currency-cell"><label>${coin.toUpperCase()}</label><input type="number" min="0" value="${(ch.currency||{})[coin]||0}" oninput="updateCurrency('${coin}',+this.value)"></div>`).join('')}
+        ${[['cp','Copper'],['sp','Silver'],['ep','Electrum'],['gp','Gold'],['pp','Platinum']].map(([coin, name])=>`<label class="currency-cell"><span>${name}</span><input type="number" min="0" value="${(ch.currency||{})[coin]||0}" oninput="updateCurrency('${coin}',+this.value)"></label>`).join('')}
       </div>
-    </div>
-  </div>`;
+    </div>`;
 }
 
 // ── Spells System ─────────────────────────────────────────────────────────────
@@ -5078,8 +5019,8 @@ const SCHOOL_COLORS = {
   Enchantment:'#c084fc', Evocation:'#e87070', Illusion:'#7b9dd4',
   Necromancy:'#9c7bc4', Transmutation:'#7bbdb8'
 };
-const SPELL_ALL_KEY    = 'dnd_spells_local_v1';
-const CUSTOM_SPELLS_KEY = 'dnd_custom_spells_v1';
+const SPELL_ALL_KEY    = practiceKey('dnd_spells_local_v1');
+const CUSTOM_SPELLS_KEY = practiceKey('dnd_custom_spells_v1');
 
 const _SPELL_SRC_DISPLAY = { "Player's Handbook (2024)":{abbr:'PHB24',color:'#c084fc'}, "Xanathar's Guide to Everything":{abbr:'XGE',color:'#3b82f6'}, "Tasha's Cauldron of Everything":{abbr:'TCE',color:'#14b8a6'}, "Explorer's Guide to Wildemount":{abbr:'EGW',color:'#f59e0b'}, "Free Basic Rules (2024)":{abbr:'BR24',color:'#9b6dff'}, "Free Basic Rules (2014)":{abbr:'BR14',color:'#9b6dff'}, "Player's Handbook":{abbr:'PHB14',color:'#6d7b9b'} };
 
@@ -5323,7 +5264,7 @@ function renderFilterBar() {
 function renderSpellResultsHtml(ch) {
   if (!allSpellsDb) {
     return `<div class="spell-loading" style="padding:1rem;text-align:center">
-      <span id="spell-status" style="font-size:0.75rem;color:var(--text-dim)">✾ Loading spells…</span>
+      <span id="spell-status" style="font-size:0.9rem;color:var(--text-dim)">✾ Loading spells…</span>
     </div>`;
   }
   const known    = new Set((ch.spells.known    ||[]).map(s=>typeof s==='object'?s.name:s));
@@ -5331,14 +5272,14 @@ function renderSpellResultsHtml(ch) {
   const filtered = getFilteredAllSpells(ch);
   const show = filtered.slice(0, spellShowCount);
   const remaining = Math.max(0, filtered.length - spellShowCount);
-  return `<div style="display:flex;align-items:center;justify-content:space-between;margin:0.3rem 0 0.4rem;font-size:0.7rem;color:var(--text-dim)">
+  return `<div style="display:flex;align-items:center;justify-content:space-between;margin:0.3rem 0 0.4rem;font-size:0.9rem;color:var(--text-dim)">
       <span>${filtered.length} spells${filtered.length > spellShowCount ? ` (showing ${spellShowCount})` : ''}</span>
       <div class="flex gap-1">
         <button class="btn btn-sm" onclick="openCustomSpellModal()">+ Custom Spell</button>
         <button class="btn btn-sm" onclick="fetchAllSpells()" title="Reload spells from local file">↻</button>
       </div>
     </div>
-    <span id="spell-status" style="font-size:0.72rem"></span>
+    <span id="spell-status" style="font-size:0.9rem"></span>
     <div class="spell-api-list">
       ${show.length === 0 ? `<p class="spell-empty">No spells match filters.</p>` :
         show.map(sp => {
@@ -5351,9 +5292,9 @@ function renderSpellResultsHtml(ch) {
           const safeData = encodeURIComponent(JSON.stringify({name:sp.name,level_int:sp.level_int||0,school:sp.school||'',casting_time:sp.casting_time||'',range:sp.range||'',components:sp.components||'',concentration:sp.concentration||'no',ritual:sp.ritual||'no',dnd_class:sp.dnd_class||'',_custom:sp._custom||false}));
           return `<div class="spell-browser-row">
             <div class="spell-browser-left">
-              ${sp._custom?`<span style="font-size:0.6rem;color:var(--gold);border:1px solid rgba(var(--accent-rgb),0.4);border-radius:3px;padding:0 3px;flex-shrink:0">✏</span>`:''}
-              <span class="spell-name" style="font-size:0.82rem">${esc(sp.name)}</span>
-              <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.58rem">${esc(lvlLabel)}${lvlLabel&&school?' · ':''}${esc(school)}</span>
+              ${sp._custom?`<span style="font-size:0.9rem;color:var(--gold);border:1px solid rgba(var(--accent-rgb),0.4);border-radius:3px;padding:0 3px;flex-shrink:0">✏</span>`:''}
+              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name" style="font-size:0.9rem">${esc(sp.name)}</span>
+              <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.9rem">${esc(lvlLabel)}${lvlLabel&&school?' · ':''}${esc(school)}</span>
               ${srcInfo.abbr !== '?' ? `<span class="spell-source-badge" style="background:${srcInfo.color}">${srcInfo.abbr}</span>` : ''}
               ${sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
               ${sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
@@ -5433,21 +5374,21 @@ function renderKnownView(ch) {
         return `<div class="spell-card" style="border-left-color:${sc}">
           <div class="spell-card-top">
             <div class="spell-card-left">
-              <span class="spell-name">${esc(name)}</span>
+              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name">${esc(name)}</span>
               ${lvlLabel||isObj&&sp.school?`<span class="spell-badge" style="border-color:${sc};color:${sc}">${lvlLabel}${lvlLabel&&isObj&&sp.school?' · ':''}${esc(isObj?sp.school||'':'')}</span>`:''}
               ${isObj&&sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
               ${isObj&&sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
               ${isObj?_costTag(sp):''}
-              ${isObj&&sp._fromFeat?`<span style="font-size:0.58rem;color:#9b6dff;border:1px solid rgba(155,109,255,0.35);border-radius:3px;padding:0 3px;flex-shrink:0" title="${esc(sp._fromFeat)}">${_featBadgeAbbr(sp._fromFeat)}</span>`:''}
+              ${isObj&&sp._fromFeat?`<span style="font-size:0.9rem;color:#9b6dff;border:1px solid rgba(155,109,255,0.35);border-radius:3px;padding:0 3px;flex-shrink:0" title="${esc(sp._fromFeat)}">${_featBadgeAbbr(sp._fromFeat)}</span>`:''}
             </div>
             <div class="spell-card-right">
               ${isObj && (sp.level_int === 0 || castsFromKnown || inPrep || sp._fromFeat) ? castBtn(sp) : ''}
               ${isObj && sp.level_int === 0
                 ? ''
                 : isObj && sp._miFreeCast
-                ? `<span style="font-size:0.7rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Always available — cast free 1/LR or use a spell slot">✓ MI Spell</span>`
+                ? `<span style="font-size:0.9rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Always available — cast free 1/LR or use a spell slot">✓ MI Spell</span>`
                 : isObj && sp._sfFreeCast
-                ? `<span style="font-size:0.7rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Free cast 1/Long Rest — from ${esc(sp._fromFeat||'')}">✓ Feat Spell</span>`
+                ? `<span style="font-size:0.9rem;color:#9b6dff;align-self:center;padding:0 0.3rem" title="Free cast 1/Long Rest — from ${esc(sp._fromFeat||'')}">✓ Feat Spell</span>`
                 : `<button class="btn btn-sm${inPrep?' btn-primary':''}" onclick="togglePrepareFromKnown(${i})" title="${inPrep?'Remove from Prepared':'Add to Prepared'}">${inPrep?'✓ Prep':'Prepare'}</button>`}
               <button class="btn btn-sm" onclick="toggleSpellCard('${id}',this)" title="Toggle description">▾</button>
               <button class="btn btn-icon btn-danger" onclick="removeSpellEntry('known',${i})">&times;</button>
@@ -5484,7 +5425,7 @@ function renderPreparedView(ch) {
         return `<div class="spell-card" style="border-left-color:${sc}">
           <div class="spell-card-top">
             <div class="spell-card-left">
-              <span class="spell-name">${esc(name)}</span>
+              ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name">${esc(name)}</span>
               ${lvlLabel||isObj&&sp.school?`<span class="spell-badge" style="border-color:${sc};color:${sc}">${lvlLabel}${lvlLabel&&isObj&&sp.school?' · ':''}${esc(isObj?sp.school||'':'')}</span>`:''}
               ${isObj&&sp.concentration==='yes'?`<span class="spell-tag conc">C</span>`:''}
               ${isObj&&sp.ritual==='yes'?`<span class="spell-tag ritual">R</span>`:''}
@@ -5757,8 +5698,8 @@ function _renderSubclassSpellRow(charId, ch, spellName, prepareType) {
   return `<div class="subclass-spell-row" style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.3rem 0.5rem;border-bottom:1px dashed rgba(var(--accent-rgb),0.12)">
     <span style="font-size:0.88rem">${esc(spellName)}</span>
     ${have
-      ? `<span style="font-size:0.78rem;color:#4ade80;font-weight:bold">✓</span>`
-      : `<button class="btn btn-sm btn-primary" onclick="addSubclassSpellOne('${charId}', '${spellName.replace(/'/g, "\\'")}', '${prepareType}')" style="font-size:0.7rem;padding:0.1rem 0.5rem">+ Add</button>`}
+      ? `<span style="font-size:0.9rem;color:#4ade80;font-weight:bold">✓</span>`
+      : `<button class="btn btn-sm btn-primary" onclick="addSubclassSpellOne('${charId}', '${spellName.replace(/'/g, "\\'")}', '${prepareType}')" style="font-size:0.9rem;padding:0.1rem 0.5rem">+ Add</button>`}
   </div>`;
 }
 
@@ -5767,7 +5708,7 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
   const spellsByLevel = data.spells || data.levels || {};
   const isTerrain = _isTerrainSubclass(sub);
   const prepLabel = ({ always_prepared: 'Always prepared', expanded_list: 'Expanded spell list', always_known: 'Always known' })[prepareType] || prepareType;
-  const noteHtml = data.note ? `<div style="font-size:0.8rem;color:var(--text-dim);margin:0.4rem 0 0.6rem;font-style:italic">${esc(data.note)}</div>` : '';
+  const noteHtml = data.note ? `<div style="font-size:0.9rem;color:var(--text-dim);margin:0.4rem 0 0.6rem;font-style:italic">${esc(data.note)}</div>` : '';
 
   // Terrain variant: spellsByLevel = { "Arctic": { 3: [...], 5: [...] }, ... }
   if (isTerrain) {
@@ -5786,7 +5727,7 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
       const list = Array.isArray(spells) ? spells : [];
       const rows = list.map(sp => _renderSubclassSpellRow(charId, ch, sp, prepareType)).join('');
       return `<div style="margin-top:0.6rem">
-        <strong style="font-size:0.85rem;color:var(--gold-lt)">Level ${lvl}</strong>
+        <strong style="font-size:0.9rem;color:var(--gold-lt)">Level ${lvl}</strong>
         <div style="margin-top:0.2rem">${rows}</div>
       </div>`;
     }).join('');
@@ -5794,14 +5735,14 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
     return `<div class="subclass-spell-section" style="margin-bottom:1rem">
       <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
         <strong style="color:var(--gold);font-size:1rem">${esc(sub)}</strong>
-        <span style="font-size:0.7rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
+        <span style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
       </div>
       ${noteHtml}
       <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
-        <label style="font-size:0.78rem;color:var(--text-dim)">Land:</label>
-        <select onchange="pickSubclassTerrain(${JSON.stringify(sub)}, this.value, ${JSON.stringify(charId)})" style="font-size:0.85rem;padding:0.15rem 0.35rem">${opts}</select>
+        <label style="font-size:0.9rem;color:var(--text-dim)">Land:</label>
+        <select onchange="pickSubclassTerrain(${JSON.stringify(sub)}, this.value, ${JSON.stringify(charId)})" style="font-size:0.9rem;padding:0.15rem 0.35rem">${opts}</select>
       </div>
-      ${groups || '<div style="font-size:0.78rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
+      ${groups || '<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
     </div>`;
   }
 
@@ -5816,7 +5757,7 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
     const list = Array.isArray(spells) ? spells : (Array.isArray(spells.spells) ? spells.spells : []);
     const rows = list.map(sp => _renderSubclassSpellRow(charId, ch, sp, prepareType)).join('');
     return `<div style="margin-top:0.6rem">
-      <strong style="font-size:0.85rem;color:var(--gold-lt)">Level ${lvl}</strong>
+      <strong style="font-size:0.9rem;color:var(--gold-lt)">Level ${lvl}</strong>
       <div style="margin-top:0.2rem">${rows}</div>
     </div>`;
   }).join('');
@@ -5826,10 +5767,10 @@ function _renderSubclassSpellsSection(charId, ch, sub, data) {
   return `<div class="subclass-spell-section" style="margin-bottom:1rem">
     <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
       <strong style="color:var(--gold);font-size:1rem">${esc(sub)}</strong>
-      <span style="font-size:0.7rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
+      <span style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">${esc(prepLabel)}</span>
     </div>
     ${noteHtml}
-    ${groups || '<div style="font-size:0.78rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
+    ${groups || '<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">No unlocked levels yet.</div>'}
     ${levelEntries.length ? addAllBtn : ''}
   </div>`;
 }
@@ -5850,9 +5791,9 @@ function _renderSubclassTablesSection(sub, data) {
     return `<div class="subclass-table" style="margin-top:${ti === 0 ? '0.5rem' : '1.2rem'}">
       <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
         <strong style="color:var(--gold-lt);font-size:0.95rem">${esc(t.name || 'Table')}</strong>
-        ${t.die ? `<span style="border:1px solid var(--border);color:var(--accent);font-size:0.7rem;padding:0.08rem 0.45rem;border-radius:99px;letter-spacing:1px">${esc(t.die)}</span>` : ''}
+        ${t.die ? `<span style="border:1px solid var(--border);color:var(--accent);font-size:0.9rem;padding:0.08rem 0.45rem;border-radius:99px;letter-spacing:1px">${esc(t.die)}</span>` : ''}
       </div>
-      ${t.trigger ? `<div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.4rem;font-style:italic">${esc(t.trigger)}</div>` : ''}
+      ${t.trigger ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.4rem;font-style:italic">${esc(t.trigger)}</div>` : ''}
       <table style="width:100%;border-collapse:collapse">${entriesHtml}</table>
     </div>`;
   }).join('');
@@ -5930,34 +5871,34 @@ function openCastModal(spellName, minLevel) {
   const ritualHtml = full.ritual === 'yes' ? `
     <div style="border-top:1px solid var(--border);padding-top:0.6rem;margin-top:0.2rem">
       <button class="btn" onclick="confirmCastRitual('${jsStr(spellName)}')">Cast as a ritual</button>
-      <span style="font-size:0.72rem;color:var(--text-dim);margin-left:0.4rem">No slot · takes 10 minutes longer</span>
+      <span style="font-size:0.9rem;color:var(--text-dim);margin-left:0.4rem">No slot · takes 10 minutes longer</span>
     </div>` : '';
-  const upcastHtml = upcast ? `<div class="rules-text" style="margin-top:0.6rem;font-size:0.76rem;color:var(--text-dim)">${renderRulesText(upcast)}</div>` : '';
+  const upcastHtml = upcast ? `<div class="rules-text" style="margin-top:0.6rem;font-size:0.9rem;color:var(--text-dim)">${renderRulesText(upcast)}</div>` : '';
   openModal(`<h2>Cast ${esc(spellName)}</h2>
-    <p style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.9rem">Choose a slot level:</p>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.9rem">Choose a slot level:</p>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;margin-bottom:1rem">
       ${[1,2,3,4,5,6,7,8,9].map(lvl => {
         const cur = slots[lvl] || 0;
         const available = cur > 0 && lvl >= minLevel;
         return `<button class="btn${available?' btn-primary':''}" ${!available?'disabled style="opacity:0.35"':''}
           onclick="confirmCast('${jsStr(spellName)}',${lvl})">
-          <div style="font-size:0.75rem">${ordinals[lvl]}</div>
-          <div style="font-size:0.62rem;opacity:0.7">${cur} slot${cur!==1?'s':''}</div>
+          <div style="font-size:0.9rem">${ordinals[lvl]}</div>
+          <div style="font-size:0.9rem;opacity:0.7">${cur} slot${cur!==1?'s':''}</div>
         </button>`;
       }).join('')}
     </div>
     ${pactMax > 0 ? `
       <div style="border-top:1px solid var(--border);padding-top:0.6rem;margin-top:0.2rem">
-        <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:0.4rem;text-transform:uppercase;letter-spacing:0.05em">Pact Magic · short rest</div>
+        <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.4rem;text-transform:uppercase;letter-spacing:0.05em">Pact Magic · short rest</div>
         <button class="btn${pactAvail?' btn-primary':''}" ${!pactAvail?'disabled style="opacity:0.35"':''}
           onclick="confirmCastPact('${jsStr(spellName)}')">
-          <div style="font-size:0.75rem">Pact Slot (${pactOrd})</div>
-          <div style="font-size:0.62rem;opacity:0.7">${pactCur}/${pactMax} remaining</div>
+          <div style="font-size:0.9rem">Pact Slot (${pactOrd})</div>
+          <div style="font-size:0.9rem;opacity:0.7">${pactCur}/${pactMax} remaining</div>
         </button>
-        ${!pactAvail && pactCur === 0 ? `<p style="font-size:0.7rem;color:var(--text-dim);margin-top:0.25rem">No pact slots remaining</p>` : ''}
-        ${!pactAvail && pactCur > 0 ? `<p style="font-size:0.7rem;color:var(--text-dim);margin-top:0.25rem">Spell level too high for pact slot (${pactOrd})</p>` : ''}
+        ${!pactAvail && pactCur === 0 ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.25rem">No pact slots remaining</p>` : ''}
+        ${!pactAvail && pactCur > 0 ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.25rem">Spell level too high for pact slot (${pactOrd})</p>` : ''}
       </div>` : ''}
-    ${noSlots?`<p style="color:var(--red-lt);font-size:0.82rem;margin-top:0.4rem">No spell slots available!</p>`:''}
+    ${noSlots?`<p style="color:var(--red-lt);font-size:0.9rem;margin-top:0.4rem">No spell slots available!</p>`:''}
     ${upcastHtml}
     ${ritualHtml}
     <div class="form-actions"><button class="btn" onclick="closeModal()">Cancel</button></div>`);
@@ -6206,9 +6147,9 @@ function renderSpellsSection(ch) {
         <div class="spell-stat-box"><div class="spell-stat-label">Spell Save DC</div><div class="spell-stat-val">${dc}</div></div>
         <div class="spell-stat-box"><div class="spell-stat-label">Spell Attack</div><div class="spell-stat-val">${atk>=0?'+':''}${atk}</div></div>
       </div>`;
-    }).join('') + (prepareLimitFormula ? `<div style="font-size:0.7rem;color:var(--text-dim);margin-top:0.3rem">${esc(prepareLimitFormula)}</div>` : '');
+    }).join('') + (prepareLimitFormula ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.3rem">${esc(prepareLimitFormula)}</div>` : '');
   } else if (!featRows) {
-    headerStats = `<p class="text-dim" style="font-size:0.82rem;margin-bottom:0.8rem">${esc(ch.class)} does not use spellcasting.</p>`;
+    headerStats = `<p class="text-dim" style="font-size:0.9rem;margin-bottom:0.8rem">${esc(ch.class)} does not use spellcasting.</p>`;
   }
   headerStats += featRows + bonusHtml;
 
@@ -6274,7 +6215,7 @@ function renderSpellsSection(ch) {
     ${slotsHtml}
     ${pactHtml}
     <div class="spell-tabs">
-      <button class="spell-tab${spellViewTab==='all'?' active':''}" data-tab="all" onclick="switchSpellTab('all')">✿ All Spells</button>
+      <button class="spell-tab${spellViewTab==='all'?' active':''}" data-tab="all" onclick="switchSpellTab('all')">All spells</button>
       <button class="spell-tab${spellViewTab==='known'?' active':''}" data-tab="known" onclick="switchSpellTab('known')">Known <span class="spell-count" style="${knownSummary && knownSummary.count > knownSummary.limit ? 'color:var(--red-lt)' : ''}">${knownSummary ? `${knownSummary.count}/${knownSummary.limit}` : known}</span></button>
       <button class="spell-tab${spellViewTab==='prepared'?' active':''}" data-tab="prepared" onclick="switchSpellTab('prepared')">Prepared <span class="spell-count" style="${prepSummary && prepSummary.count > prepSummary.limit ? 'color:var(--red-lt)' : ''}">${prepSummary ? `${prepSummary.count}/${prepSummary.limit}` : prepared}</span></button>
     </div>
@@ -7016,13 +6957,13 @@ function openClassFeaturesModal(charId, className) {
     const unlocked = lvl <= level;
     const feats = byLevel[lvl].map(f => `
       <div style="margin-bottom:0.8rem;opacity:${unlocked ? 1 : 0.4}">
-        <div style="font-weight:600;color:${unlocked ? 'var(--gold-lt)' : 'var(--text-dim)'};font-size:0.85rem;margin-bottom:0.25rem">${esc(f.name)}</div>
+        <div style="font-weight:600;color:${unlocked ? 'var(--gold-lt)' : 'var(--text-dim)'};font-size:0.9rem;margin-bottom:0.25rem">${esc(f.name)}</div>
         <div class="rules-text rules-text-lg">${renderRulesText(f.desc, { cls, level })}</div>
       </div>`).join('');
     return `
       <div style="margin-bottom:1.1rem">
-        <div style="font-size:0.68rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${unlocked ? 'var(--gold)' : 'var(--text-dim)'};margin-bottom:0.5rem;padding-bottom:0.25rem;border-bottom:1px solid rgba(var(--accent-rgb),${unlocked ? '0.25' : '0.1'})">
-          Level ${lvl}${!unlocked ? '&ensp;<span style="font-weight:400;font-size:0.65rem;opacity:0.55">not yet</span>' : ''}
+        <div style="font-size:0.9rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${unlocked ? 'var(--gold)' : 'var(--text-dim)'};margin-bottom:0.5rem;padding-bottom:0.25rem;border-bottom:1px solid rgba(var(--accent-rgb),${unlocked ? '0.25' : '0.1'})">
+          Level ${lvl}${!unlocked ? '&ensp;<span style="font-weight:400;font-size:0.9rem;opacity:0.55">not yet</span>' : ''}
         </div>
         ${feats}
       </div>`;
@@ -7030,7 +6971,7 @@ function openClassFeaturesModal(charId, className) {
 
   openModal(`
     <h2 style="margin:0 0 0.2rem">✦ ${esc(cls)} Features</h2>
-    <p style="color:var(--text-dim);font-size:0.8rem;margin:0 0 1rem">Level ${level} &middot; ${unlockedTotal} feature${unlockedTotal !== 1 ? 's' : ''} unlocked</p>
+    <p style="color:var(--text-dim);font-size:0.9rem;margin:0 0 1rem">Level ${level} &middot; ${unlockedTotal} feature${unlockedTotal !== 1 ? 's' : ''} unlocked</p>
     <div style="max-height:62vh;overflow-y:auto;padding-right:0.4rem">
       ${rows || '<p style="color:var(--text-dim)">No feature data available.</p>'}
     </div>
@@ -7100,7 +7041,7 @@ function renderFeaturesSection(ch) {
 
   // Helper: inline badge style
   function badgeStyle(color) {
-    return `style="background:${color};color:#fff;padding:0.1rem 0.4rem;border-radius:3px;font-size:0.65rem;font-weight:bold"`;
+    return `style="background:${color};color:#fff;padding:0.1rem 0.4rem;border-radius:3px;font-size:0.9rem;font-weight:bold"`;
   }
 
   // Species feature cards — teal badge
@@ -7179,13 +7120,13 @@ function renderFeaturesSection(ch) {
     let spellSection = '';
     if (f._mi) {
       spellSection = `${_DIV}
-          <div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:0.3rem">${esc(f._mi.cls)} list · ${_AB[f._mi.ability] || ''}</div>
-          ${(f._mi.cantripNames || []).map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.7rem;display:inline-block">${esc(n)}</span>`).join('')}
-          ${f._mi.spellName ? `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.7rem;display:inline-block;border-color:#f59e0b;color:#f59e0b">${esc(f._mi.spellName)} <em>1/LR</em></span>` : ''}
-          <button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.72rem;display:block" onclick="event.stopPropagation();_editMiFeat(${i})">Edit Spell Choices</button>
+          <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.3rem">${esc(f._mi.cls)} list · ${_AB[f._mi.ability] || ''}</div>
+          ${(f._mi.cantripNames || []).map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.9rem;display:inline-block">${esc(n)}</span>`).join('')}
+          ${f._mi.spellName ? `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.9rem;display:inline-block;border-color:#f59e0b;color:#f59e0b">${esc(f._mi.spellName)} <em>1/LR</em></span>` : ''}
+          <button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.9rem;display:block" onclick="event.stopPropagation();_editMiFeat(${i})">Edit Spell Choices</button>
         </div>`;
     } else if (/^Magic Initiate\b/.test(f.name)) {
-      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.72rem" onclick="event.stopPropagation();_editMiFeat(${i})">Choose Spells</button></div>`;
+      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.9rem" onclick="event.stopPropagation();_editMiFeat(${i})">Choose Spells</button></div>`;
     } else if (f._sf) {
       const _sfCfg = _sfConfigKey({ name: f.name, source: f._featSource || '' });
       const _fixedNames = [
@@ -7199,12 +7140,12 @@ function renderFeaturesSection(ch) {
         ? `${esc(f._sf.archetype)} · ${_AB[f._sf.ability] || _AB[_sfCfg?.ability] || ''}`
         : (_AB[f._sf.ability] || '');
       spellSection = `${_DIV}
-          ${_abilityLine ? `<div style="font-size:0.72rem;color:var(--text-dim);margin-bottom:0.3rem">${_abilityLine}</div>` : ''}
-          ${_allNames.map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.7rem;display:inline-block">${esc(n)}</span>`).join('')}
-          ${_hasPicks ? `<button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.72rem;display:block" onclick="event.stopPropagation();_editSfFeat(${i})">Edit Spell Choices</button>` : ''}
+          ${_abilityLine ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.3rem">${_abilityLine}</div>` : ''}
+          ${_allNames.map(n => `<span class="spell-badge" style="margin:0 2px 2px 0;font-size:0.9rem;display:inline-block">${esc(n)}</span>`).join('')}
+          ${_hasPicks ? `<button class="btn btn-sm" style="margin-top:0.4rem;font-size:0.9rem;display:block" onclick="event.stopPropagation();_editSfFeat(${i})">Edit Spell Choices</button>` : ''}
         </div>`;
     } else if (_sfConfigKey({ name: f.name, source: f._featSource || '' })) {
-      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.72rem" onclick="event.stopPropagation();_editSfFeat(${i})">Choose Spells</button></div>`;
+      spellSection = `${_DIV}<button class="btn btn-sm" style="font-size:0.9rem" onclick="event.stopPropagation();_editSfFeat(${i})">Choose Spells</button></div>`;
     }
     return `
       <div class="sf-card cf-card" id="ft-card-${i}">
@@ -7216,7 +7157,7 @@ function renderFeaturesSection(ch) {
         </div>
         <div class="sf-card-body hidden" id="${idKey}">
           ${rulesHtml(f.desc)}
-          ${f._fromBackground ? `<p style="font-size:0.75rem;color:var(--text-dim);margin-top:0.4rem">Granted by ${esc(f._fromBackground)} background</p>` : ''}
+          ${f._fromBackground ? `<p style="font-size:0.9rem;color:var(--text-dim);margin-top:0.4rem">Granted by ${esc(f._fromBackground)} background</p>` : ''}
           ${spellSection}
         </div>
       </div>`;
@@ -7230,7 +7171,7 @@ function renderFeaturesSection(ch) {
       <div class="sf-card-header">
         <span class="sf-source-badge" ${badgeStyle('#6366f1')}>${esc(c.class || 'Class').toUpperCase()}${charClasses.length > 1 ? ' ' + (parseInt(c.level) || 1) : ''}</span>
         <span class="sf-name" style="flex:1">${total} feature${total !== 1 ? 's' : ''} at your level</span>
-        <span style="color:var(--text-dim);font-size:0.72rem">View all ↗</span>
+        <span style="color:var(--text-dim);font-size:0.9rem">View all ↗</span>
       </div>
     </div>`;
   }).join('');
@@ -7271,7 +7212,7 @@ function renderFeaturesSection(ch) {
 
   const hasSubclassModalData = _hasSubclassData(ch);
   const subclassModalBtn = hasSubclassModalData
-    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.7rem;padding:0.2rem 0.5rem;margin-left:0.5rem;vertical-align:middle;text-transform:none;letter-spacing:0">✦ Spells &amp; Tables</button>`
+    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.9rem;padding:0.2rem 0.5rem;margin-left:0.5rem;vertical-align:middle;text-transform:none;letter-spacing:0">✦ Spells &amp; Tables</button>`
     : '';
   const classSection = classCard ? `
     ${sectionLabel(charClasses.length > 1 ? 'Class Features' : `${esc(ch.class || 'Class')} Features`)}
@@ -7303,8 +7244,8 @@ function renderFeaturesSection(ch) {
       <div class="sf-card" onclick="openClassOptionPicker('${jsStr(g.key)}')" style="cursor:pointer">
         <div class="sf-card-header">
           <span class="sf-name" style="flex:1;white-space:normal;overflow:visible">${esc(g.label)}${multiclass ? ` <span style="color:var(--text-dim);font-weight:400">(${esc(g.cls)})</span>` : ''}</span>
-          <span style="color:${countColor};font-size:0.78rem;font-weight:700;margin-right:0.5rem" title="${n > g.max ? 'More chosen than your level allows' : ''}">${n} / ${g.max}</span>
-          <span style="color:var(--text-dim);font-size:0.72rem">${n < g.max ? 'Choose ↗' : 'Change ↗'}</span>
+          <span style="color:${countColor};font-size:0.9rem;font-weight:700;margin-right:0.5rem" title="${n > g.max ? 'More chosen than your level allows' : ''}">${n} / ${g.max}</span>
+          <span style="color:var(--text-dim);font-size:0.9rem">${n < g.max ? 'Choose ↗' : 'Change ↗'}</span>
         </div>
       </div>
       ${cards}`;
@@ -7402,7 +7343,7 @@ function openFeatBrowser() {
     <input type="text" id="feat-search" placeholder="Search feats..." style="width:100%;margin-bottom:0.4rem" oninput="_featSearch=this.value;_featShowCount=50;updateFeatResults()">
     <div class="feat-filter-row" id="feat-cat-filters">${catBtns}</div>
     <div class="feat-filter-row" style="margin-top:0.25rem;margin-bottom:0.4rem" id="feat-src-filters">${srcBtns}</div>
-    <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:0.3rem" id="feat-count"></div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.3rem" id="feat-count"></div>
     <div id="feat-results" style="max-height:52vh;overflow-y:auto"></div>`);
   setTimeout(() => { updateFeatResults(); document.getElementById('feat-search')?.focus(); }, 20);
 }
@@ -7463,10 +7404,10 @@ function updateFeatResults() {
     }
     return `<div class="spell-browser-row" style="flex-wrap:wrap">
       <div class="spell-browser-left">
-        <span style="font-size:0.82rem;font-weight:600">${esc(f.name)}</span>
+        <span style="font-size:0.9rem;font-weight:600">${esc(f.name)}</span>
         <span class="spell-source-badge" style="background:${src.color}">${src.abbr}</span>
         <span class="feat-cat-badge" style="border-color:${catColor};color:${catColor}">${catLabel}</span>
-        ${f.prerequisite ? `<span style="font-size:0.68rem;color:var(--text-dim)">${esc(f.prerequisite)}</span>` : ''}
+        ${f.prerequisite ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(f.prerequisite)}</span>` : ''}
       </div>
       <div style="display:flex;gap:0.3rem;flex-shrink:0">
         <button id="fbt-${uid}" class="btn btn-sm" onclick="toggleFeatDesc('${uid}')">▾</button>
@@ -7474,9 +7415,9 @@ function updateFeatResults() {
           ? `<button class="btn btn-sm btn-primary" disabled style="opacity:0.7">✓ Added</button>`
           : `<button class="btn btn-sm" onclick="addFeatByIdx(${fi})">+ Add</button>`}
       </div>
-      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.78rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
+      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.9rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
         <div class="rules-text">${renderRulesText(f.desc || '')}</div>
-        ${abLine ? `<div style="color:var(--gold-lt);font-size:0.74rem">Ability bonus: ${esc(abLine)}</div>` : ''}
+        ${abLine ? `<div style="color:var(--gold-lt);font-size:0.9rem">Ability bonus: ${esc(abLine)}</div>` : ''}
       </div>
     </div>`;
   }).join('') + (remaining > 0 ? `<button class="btn btn-sm" style="width:100%;margin-top:0.4rem" onclick="_featShowCount+=${Math.min(remaining,100)};updateFeatResults()">Show more (${remaining} remaining)</button>` : '');
@@ -7527,9 +7468,9 @@ function openClassOptionPicker(groupKey) {
   const otherEd = g.edition === '2024' ? '2014' : '2024';
   const hasOtherEd = CLASS_OPTIONS_DATA.options.some(o => o.types.some(t => g.types.includes(t)) && o.edition === otherEd);
   openModal(`<h2 style="margin:0 0 0.2rem">✦ ${esc(g.label)}</h2>
-    <p id="co-count" style="color:var(--text-dim);font-size:0.8rem;margin:0 0 0.6rem"></p>
+    <p id="co-count" style="color:var(--text-dim);font-size:0.9rem;margin:0 0 0.6rem"></p>
     <input type="text" id="co-search" placeholder="Search ${esc(g.label.toLowerCase())}..." style="width:100%;margin-bottom:0.4rem" oninput="_coState.search=this.value;updateClassOptionResults()">
-    ${hasOtherEd ? `<label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;color:var(--text-dim);margin-bottom:0.5rem;cursor:pointer">
+    ${hasOtherEd ? `<label style="display:flex;align-items:center;gap:0.4rem;font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem;cursor:pointer">
       <input type="checkbox" onchange="_coState.showAll=this.checked;updateClassOptionResults()"> Also show ${otherEd} options</label>` : ''}
     <div id="co-results" style="max-height:55vh;overflow-y:auto"></div>
     <div class="form-actions" style="margin-top:0.8rem"><button class="btn" onclick="closeModal()">Done</button></div>`);
@@ -7562,22 +7503,22 @@ function updateClassOptionResults() {
     const uid = 'co-' + idx;
     const taken = chosenNames.has(opt.name);
     const prereq = classOptionPrereqLabel(opt);
-    const reason = status.met ? '' : `<div style="font-size:0.68rem;color:#f59e0b;width:100%;padding-left:0.1rem">Requires ${esc(status.unmet.join(' · '))}</div>`;
+    const reason = status.met ? '' : `<div style="font-size:0.9rem;color:#f59e0b;width:100%;padding-left:0.1rem">Requires ${esc(status.unmet.join(' · '))}</div>`;
     const btn = taken && !opt.repeatable
       ? `<button class="btn btn-sm btn-primary" onclick="removeClassOptionByName('${jsStr(opt.name)}')" title="Remove">✓ Chosen</button>`
       : `<button class="btn btn-sm" onclick="addClassOption(${idx})">+ ${taken ? 'Again' : 'Add'}</button>`;
     return `<div class="spell-browser-row" style="flex-wrap:wrap;${status.met ? '' : 'opacity:0.6'}">
       <div class="spell-browser-left">
-        <span style="font-size:0.82rem;font-weight:600">${esc(opt.name)}</span>
+        <span style="font-size:0.9rem;font-weight:600">${esc(opt.name)}</span>
         <span class="spell-source-badge" style="background:${opt.edition === '2024' ? '#c084fc' : '#6d7b9b'}">${esc(opt.source)}</span>
-        ${prereq && status.met ? `<span style="font-size:0.68rem;color:var(--text-dim)">${esc(prereq)}</span>` : ''}
+        ${prereq && status.met ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(prereq)}</span>` : ''}
       </div>
       <div style="display:flex;gap:0.3rem;flex-shrink:0">
         <button id="fbt-${uid}" class="btn btn-sm" onclick="toggleFeatDesc('${uid}')">▾</button>
         ${btn}
       </div>
       ${reason}
-      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.78rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
+      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.9rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
         <div class="rules-text">${renderRulesText(opt.desc, { cls: g.cls, level: _resClassLevel(ch, g.cls) })}</div>
       </div>
     </div>`;
@@ -7586,7 +7527,7 @@ function updateClassOptionResults() {
   const s = suggested.filter(match), o = other.filter(match);
   el.innerHTML =
     heading(`Suggested — you meet the prerequisites (${s.length})`) +
-    (s.map(row).join('') || '<p style="color:var(--text-dim);font-size:0.8rem">None match.</p>') +
+    (s.map(row).join('') || '<p style="color:var(--text-dim);font-size:0.9rem">None match.</p>') +
     (o.length ? heading(`Other options (${o.length})`) + o.map(row).join('') : '');
 }
 
@@ -7671,7 +7612,7 @@ function _renderMiModal() {
       `<button class="btn btn-sm ${ability === a ? 'btn-primary' : ''}" onclick="_miSetAbility('${a}')">${esc(ABILITY_LABELS[a])}</button>`
     ).join('');
     openModal(`<h2>✦ Magic Initiate</h2>
-      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:0.9rem">Choose a class and spellcasting ability, then pick 2 cantrips and 1 level 1 spell.</p>
+      <p style="color:var(--text-dim);font-size:0.9rem;margin-bottom:0.9rem">Choose a class and spellcasting ability, then pick 2 cantrips and 1 level 1 spell.</p>
       <div class="form-group"><label>Spell List</label><div class="flex gap-1 flex-wrap" style="margin-top:0.3rem">${classBtns}</div></div>
       <div class="form-group" style="margin-top:0.7rem"><label>Spellcasting Ability</label><div class="flex gap-1" style="margin-top:0.3rem">${abilBtns}</div></div>
       <div class="form-actions" style="margin-top:1.1rem">
@@ -7707,8 +7648,8 @@ function _renderMiSpellStep(level, count, title, nextStep) {
     const sc = SCHOOL_COLORS[sp.school || ''] || '#7b6d8d';
     return `<div class="spell-browser-row" style="${isSel ? 'background:rgba(var(--accent-rgb),0.1)' : ''}">
       <div class="spell-browser-left" style="flex:1;min-width:0">
-        <span class="spell-name" style="font-size:0.82rem">${esc(sp.name)}</span>
-        <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.58rem">${esc(sp.school || '')}</span>
+        ${Look.sigil(typeof sp==='object'?sp.school:'')}<span class="spell-name" style="font-size:0.9rem">${esc(sp.name)}</span>
+        <span class="spell-badge" style="border-color:${sc};color:${sc};font-size:0.9rem">${esc(sp.school || '')}</span>
         ${sp.concentration === 'yes' ? `<span class="spell-tag conc">C</span>` : ''}
         ${sp.ritual === 'yes' ? `<span class="spell-tag ritual">R</span>` : ''}
       </div>
@@ -7720,7 +7661,7 @@ function _renderMiSpellStep(level, count, title, nextStep) {
     ? `<button class="btn btn-primary" onclick="_miNextStep(${nextStep})" ${canProceed ? '' : 'disabled'}>Next: Level 1 Spell →</button>`
     : `<button class="btn btn-primary" onclick="_miConfirm()" ${canProceed ? '' : 'disabled'}>✓ Add Magic Initiate</button>`;
   openModal(`<h2>✦ Magic Initiate — ${esc(title)}</h2>
-    <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:0.5rem">${esc(cls)} list · ${esc(ABILITY_LABELS[ability] || ability)} · Selected: <strong>${selCount}/${count}</strong></p>
+    <p style="color:var(--text-dim);font-size:0.9rem;margin-bottom:0.5rem">${esc(cls)} list · ${esc(ABILITY_LABELS[ability] || ability)} · Selected: <strong>${selCount}/${count}</strong></p>
     <div style="max-height:340px;overflow-y:auto;border:1px solid rgba(var(--accent-rgb),0.2);border-radius:6px;padding:0.2rem">
       ${rows || '<p style="padding:0.5rem;color:var(--text-dim)">No spells found for this class.</p>'}
     </div>
@@ -7929,7 +7870,7 @@ function _renderSfConfigStep() {
 
   const archetypeSection = config.classChoice ? `
     <div style="margin-bottom:1rem">
-      <div style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.5rem">${esc(archetypeLabel)}:</div>
+      <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${esc(archetypeLabel)}:</div>
       <div style="display:flex;flex-wrap:wrap;gap:0.4rem">
         ${config.classChoice.map(c => `<button class="btn btn-sm${archetype===c?' btn-primary':''}" onclick="_sfSetArchetype('${jsStr(c)}')">${esc(c)}</button>`).join('')}
       </div>
@@ -7937,7 +7878,7 @@ function _renderSfConfigStep() {
 
   const abilitySection = config.ability === 'choose' ? `
     <div style="margin-bottom:1rem">
-      <div style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.5rem">Spellcasting Ability:</div>
+      <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">Spellcasting Ability:</div>
       <div style="display:flex;gap:0.4rem">
         ${AB_OPTS.map(([k,v]) => `<button class="btn btn-sm${ability===k?' btn-primary':''}" onclick="_sfSetAbility('${k}')">${esc(v)}</button>`).join('')}
       </div>
@@ -8036,7 +7977,7 @@ function _renderSfPickStep(pickIdx) {
         style="cursor:pointer;padding:0.4rem 0.6rem;border-radius:6px;margin-bottom:2px;${sel ? 'background:rgba(var(--accent-rgb),0.18)' : ''}">
       <div style="display:flex;align-items:center;gap:0.4rem">
         <span style="flex:1;font-size:0.88rem">${esc(sp.name)}</span>
-        <span class="spell-badge" style="font-size:0.65rem;border-color:${sc};color:${sc}">${esc(sp.school || '')}</span>
+        <span class="spell-badge" style="font-size:0.9rem;border-color:${sc};color:${sc}">${esc(sp.school || '')}</span>
         ${sp.ritual === 'yes' ? `<span class="spell-tag ritual">R</span>` : ''}
         ${sp.concentration === 'yes' ? `<span class="spell-tag conc">C</span>` : ''}
         ${sel ? `<span style="color:var(--accent);font-size:0.9rem">✓</span>` : ''}
@@ -8051,9 +7992,9 @@ function _renderSfPickStep(pickIdx) {
   openModal(`
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem">
       <h3 style="margin:0">${esc(state.featData.name)}</h3>
-      <span style="font-size:0.8rem;color:var(--text-dim)">${selected}/${needed} chosen${stepLabel}</span>
+      <span style="font-size:0.9rem;color:var(--text-dim)">${selected}/${needed} chosen${stepLabel}</span>
     </div>
-    <div style="font-size:0.82rem;color:var(--text-dim);margin-bottom:0.6rem">${esc(label)}</div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.6rem">${esc(label)}</div>
     <input id="sf-pick-filter" type="text" class="search-input" placeholder="Search spells…" value="${esc(sfFilter)}"
       oninput="_sfSetFilter(this.value,${pickIdx})" style="width:100%;margin-bottom:0.6rem;box-sizing:border-box">
     <div style="max-height:55vh;overflow-y:auto">${rows || '<p style="color:var(--text-dim);text-align:center;padding:1rem">No spells found.</p>'}</div>
@@ -8174,7 +8115,7 @@ function _buildRandModal() {
     const color = MAGIC_RARITY_COLORS[r] || '#9ca3af';
     const active = _randRarities.has(r);
     return `<button class="btn btn-sm rand-rarity-btn ${active?'rand-rarity-active':''}"
-      style="border-color:${color};color:${active?'#0d0d1a':color};background:${active?color:'transparent'}"
+      style="--edge:${color};color:${active?'#0d0d1a':color}${active?`;--fill:${color}`:''}"
       onclick="toggleRandRarity('${r}',this,'${color}')">${MAGIC_RARITY_LABELS[r]}</button>`;
   }).join('');
   const typeOpts = MAGIC_TYPE_OPTS.map(t =>
@@ -8193,7 +8134,7 @@ function _buildRandModal() {
       const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
       return `<div class="rand-history-row">
         <span class="eq-magic-dot" style="background:${color};margin-top:3px"></span>
-        <span style="flex:1;font-size:0.8rem">${esc(item.name)}</span>
+        <span style="flex:1;font-size:0.9rem">${esc(item.name)}</span>
         <select class="lang-add-select" onchange="awardHistoryItem(${i},this.value);this.value=''">
           <option value="">Award to…</option>
           ${charOpts}
@@ -8208,13 +8149,13 @@ function _buildRandModal() {
     </div>
     <div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.75rem">
       <div class="cs-field-label" style="margin:0">Type</div>
-      <select class="lang-add-select" style="font-size:0.8rem;padding:0.25rem 0.5rem" onchange="_randTypeFilter=this.value">${typeOpts}</select>
+      <select class="lang-add-select" style="font-size:0.9rem;padding:0.25rem 0.5rem" onchange="_randTypeFilter=this.value">${typeOpts}</select>
     </div>
     <button class="btn btn-primary" style="width:100%;margin-bottom:0.75rem" onclick="rollRandomItem()">🎲 Roll Random Item</button>
     <div id="rand-result">${resultHtml}</div>
     ${_randCurrent ? `<div style="display:flex;gap:0.5rem;margin-top:0.6rem;align-items:center">
       <button class="btn btn-sm" onclick="rollRandomItem()">🎲 Roll Again</button>
-      <select class="lang-add-select" style="font-size:0.8rem;padding:0.25rem 0.5rem;flex:1" onchange="awardCurrentItem(this.value);this.value=''">
+      <select class="lang-add-select" style="font-size:0.9rem;padding:0.25rem 0.5rem;flex:1" onchange="awardCurrentItem(this.value);this.value=''">
         <option value="">⊕ Award to Character…</option>
         ${charOpts}
       </select>
@@ -8227,15 +8168,15 @@ function _buildRandResultCard(item) {
   const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
   const label = MAGIC_RARITY_LABELS[item.rarity] || item.rarity;
   const attuneTxt = item.attunement
-    ? `<div style="font-size:0.75rem;color:#f59e0b;margin-top:0.2rem">⟡ ${esc(item.attunement)}</div>` : '';
+    ? `<div style="font-size:0.9rem;color:#f59e0b;margin-top:0.2rem">⟡ ${esc(item.attunement)}</div>` : '';
   return `<div class="rand-result-card" style="border-color:${color}40;box-shadow:0 0 16px ${color}30">
     <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.4rem">
       <span style="font-size:1.05rem;font-weight:700;color:var(--text-main)">${esc(item.name)}</span>
       <span class="feat-cat-badge" style="border-color:${color};color:${color}">${esc(label)}</span>
-      ${item.type ? `<span style="font-size:0.72rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
+      ${item.type ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
     </div>
     ${attuneTxt}
-    <div style="font-size:0.78rem;color:var(--text-dim);margin-top:0.4rem;line-height:1.5">${esc(item.desc||'')}</div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.4rem;line-height:1.5">${esc(item.desc||'')}</div>
   </div>`;
 }
 
@@ -8244,12 +8185,12 @@ function toggleRandRarity(rarity, btn, color) {
     if (_randRarities.size === 1) return; // keep at least one
     _randRarities.delete(rarity);
     btn.classList.remove('rand-rarity-active');
-    btn.style.background = 'transparent';
+    btn.style.removeProperty('--fill');
     btn.style.color = color;
   } else {
     _randRarities.add(rarity);
     btn.classList.add('rand-rarity-active');
-    btn.style.background = color;
+    btn.style.setProperty('--fill', color);
     btn.style.color = '#0d0d1a';
   }
 }
@@ -8353,12 +8294,12 @@ function updateMagicResults() {
     const color = MAGIC_RARITY_COLORS[item.rarity] || '#9ca3af';
     const label = MAGIC_RARITY_LABELS[item.rarity] || item.rarity;
     const isAdded = addedNames.has(item.name);
-    const attuneTxt = item.attunement ? `<span style="font-size:0.68rem;color:#f59e0b">⟡ ${esc(item.attunement)}</span>` : '';
+    const attuneTxt = item.attunement ? `<span style="font-size:0.9rem;color:#f59e0b">⟡ ${esc(item.attunement)}</span>` : '';
     return `<div style="border:1px solid var(--border);border-radius:6px;padding:0.35rem 0.5rem;margin-bottom:0.3rem">
       <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">
-        <span style="font-size:0.82rem;font-weight:600">${esc(item.name)}</span>
+        <span style="font-size:0.9rem;font-weight:600">${esc(item.name)}</span>
         <span class="feat-cat-badge" style="border-color:${color};color:${color}">${esc(label)}</span>
-        ${item.type ? `<span style="font-size:0.68rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
+        ${item.type ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(item.type)}</span>` : ''}
         ${attuneTxt}
         <div style="display:flex;gap:0.3rem;flex-shrink:0;margin-left:auto">
           <button id="mibt-${uid}" class="btn btn-sm" onclick="toggleMagicDesc('${uid}')">▾</button>
@@ -8367,7 +8308,7 @@ function updateMagicResults() {
             : `<button class="btn btn-sm" onclick="addMagicItemByIdx(${i})">+ Add</button>`}
         </div>
       </div>
-      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.78rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
+      <div id="${uid}" style="display:none;width:100%;padding:0.3rem 0.25rem 0.4rem;font-size:0.9rem;color:var(--text-dim);border-top:1px solid rgba(var(--accent-rgb),0.15);margin-top:0.2rem">
         ${esc(item.desc || 'No description available.')}
       </div>
     </div>`;
@@ -8543,7 +8484,7 @@ function renderProficienciesLanguages(ch) {
     <div class="cs-field-label" style="margin:0.6rem 0 0.3rem">Languages</div>
     <div class="lang-pills-row">${pills}${dropdown}</div>
     ${langHint}
-    <div class="cs-field-label" style="margin:0.5rem 0 0.2rem;font-size:0.72rem;opacity:0.7">Additional Notes</div>
+    <div class="cs-field-label" style="margin:0.5rem 0 0.2rem;font-size:0.9rem;opacity:0.7">Additional Notes</div>
     <textarea class="sheet-textarea" rows="2" placeholder="Custom languages, dialects, notes…" oninput="ch_field('languages',this.value)">${esc(ch.languages||'')}</textarea>
   </div>`;
 }
@@ -8913,7 +8854,7 @@ function _updateOnlineBanner(isOnline) {
       position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%);
       background: var(--danger, #8b2e2e); color: #fff;
       padding: 0.5rem 1.25rem; border-radius: 8px;
-      font-size: 0.85rem; z-index: 9999;
+      font-size: 0.9rem; z-index: 9999;
       display: none; box-shadow: 0 2px 8px rgba(0,0,0,0.4);
     `;
     banner.textContent = '⚠ You\'re offline — changes won\'t save until reconnected';
@@ -9096,60 +9037,61 @@ function refreshPanels() {
   });
 }
 
-function renderCharacterSheet() {
-  const ch = db.characters[currentCharId];
-  if (!ch) return '<p>Character not found.</p>';
-  migrateCharacter(ch);
-  const pb = profBonus(ch.level);
-  const cls = ch.class || 'Fighter';
+const SHEET_TABS = [['actions', 'Actions'], ['spells', 'Spells'], ['bag', 'Bag'], ['features', 'Features'], ['story', 'Story']];
+const SHEET_TABS_KEY = practiceKey('dnd_sheet_tabs_v1');
+// The last open tab is remembered in this browser for each character; it is never part of the saved data
+let _sheetTabs = (() => { try { const o = JSON.parse(localStorage.getItem(SHEET_TABS_KEY)); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } })();
+function _sheetTab(charId) {
+  const t = Object.prototype.hasOwnProperty.call(_sheetTabs, charId) ? _sheetTabs[charId] : '';
+  return SHEET_TABS.some(([key]) => key === t) ? t : 'actions';
+}
+function showSheetTab(tab) {
+  if (!SHEET_TABS.some(([key]) => key === tab)) return;
+  _sheetTabs[currentCharId] = tab;
+  try { localStorage.setItem(SHEET_TABS_KEY, JSON.stringify(_sheetTabs)); } catch (e) {}
+  document.querySelectorAll('.sheet-tab').forEach(b => { const on = b.dataset.sheetTab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+  document.querySelectorAll('.sheet-tab-panel').forEach(p => { p.hidden = p.dataset.sheetPanel !== tab; });
+}
+function _sheetTabKey(e) { // arrow keys move between tabs
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!step) return;
+  const keys = SHEET_TABS.map(t => t[0]), next = keys[(keys.indexOf(_sheetTab(currentCharId)) + step + keys.length) % keys.length];
+  e.preventDefault(); showSheetTab(next); document.querySelector(`.sheet-tab[data-sheet-tab="${next}"]`)?.focus();
+}
 
-  return `
-    <div class="section-header" style="margin-bottom:0.5rem">
-      <div></div>
-      <div class="flex gap-1 items-center">
-        <button class="btn btn-sm" onclick="openLevelModal()">Level Up</button>
+function renderSheetTop(ch) {
+  return `<section class="cs-top" id="cs-top">
+    ${renderPortraitCard(ch)}
+    <div class="cs-top-main">
+      <div class="cs-header-name"><input type="text" value="${esc(ch.name)}" aria-label="Character name" oninput="ch_field('name',this.value)"></div>
+      <div class="cs-subrow">
+        <div class="mc-pills">${_classPillsHtml(ch)}</div>
+        <span class="cs-level">Level ${ch.level}, proficiency +${profBonus(ch.level)}</span>
+        <button class="cs-inspiration-toggle ${ch.inspiration ? 'active' : ''}" onclick="toggleInspiration()" aria-pressed="${!!ch.inspiration}" title="Lit up means you have Inspiration to spend. Press to switch it."><span aria-hidden="true">&#9733;</span> Inspiration</button>
+        <button class="btn btn-sm" onclick="openLevelModal()">Level up</button>
+        ${ch.portrait ? '<button class="btn btn-sm" onclick="_portraitTarget=null;openPortraitFramer(null)">Adjust picture</button>' : ''}
         <button class="btn btn-sm btn-primary" id="save-btn" onclick="saveCharSheet()">Save</button>
       </div>
+      ${renderStatEmblems(ch)}
+      ${renderHitPointTools(ch)}
     </div>
+  </section>`;
+}
 
-    <!-- Header Banner -->
-    <div class="cs-header">
-      <div class="cs-header-field cs-header-name">
-        <label>Character Name</label>
-        <input type="text" value="${esc(ch.name)}" oninput="ch_field('name',this.value)">
-      </div>
-      <div class="cs-header-field cs-header-classes">
-        <label>Classes</label>
-        <div class="mc-pills">
-          ${(ch.classes||[]).map((entry, i) => {
-            const icon = CLASS_ICONS[entry.class] || '⚔';
-            return `<div class="mc-pill${mcEditIdx===i?' active':''}" onclick="toggleClassEditor(${i})">
-              <span class="mc-pill-icon">${icon}</span>
-              <span>${esc(entry.class)} ${entry.level}</span>
-            </div>`;
-          }).join('')}
-          <div class="mc-pill mc-pill-add" onclick="addCharClass()">+ Add Class</div>
-        </div>
+function renderIdentitySection(ch) {
+  const cls = ch.class || 'Fighter', ed = ch.edition || '2024';
+  return `<div class="cs-header">
+      <div class="cs-section-label">Who they are</div>
+      <div class="cs-header-classes">
+        <div class="mc-pills">${_classPillsHtml(ch)}<button class="mc-pill mc-pill-add" onclick="addCharClass()">Add a class</button></div>
         <div id="mc-editor-slot">${mcEditIdx !== null ? renderClassEditor(ch, mcEditIdx) : ''}</div>
-        <div class="mc-total" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span>Total Level ${ch.level} · PB +${pb}</span>
-          ${(()=>{
-            const pillBase = 'padding:1px 7px;font-size:0.65rem;border-radius:10px;cursor:pointer;border:1px solid var(--border);transition:background 0.15s,color 0.15s;';
-            const ed = ch.edition || '2024';
-            const p24 = pillBase + (ed==='2024' ? 'background:var(--accent);color:var(--on-accent);' : 'background:transparent;color:var(--muted);');
-            const p14 = pillBase + (ed==='2014' ? 'background:var(--accent);color:var(--on-accent);' : 'background:transparent;color:var(--muted);');
-            return `<span style="margin-left:auto;display:inline-flex;gap:4px;align-items:center" title="Which edition's class features this character uses">
-              <span style="font-size:0.6rem;color:var(--text-dim)">Rules</span>
-              <button style="${p24}" onclick="ch_edition('2024')">2024</button>
-              <button style="${p14}" onclick="ch_edition('2014')">2014</button>
-            </span>`;
-          })()}
+        <div class="mc-total" title="Which edition's class features this character uses"><span>Rules</span>
+          ${['2024', '2014'].map(e => `<button class="ed-pill" aria-pressed="${ed === e}" onclick="ch_edition('${e}')">${e}</button>`).join('')}
         </div>
       </div>
       <div class="cs-header-field">
         <label>Background</label>
         ${(()=>{
-          const ddStyle = 'background:transparent;border:none;border-bottom:1px solid var(--border);border-radius:0;color:var(--text);padding:0.1rem 0;font-size:0.85rem;width:100%';
+          const ddStyle = '';
           const bgEd = _bgEditionFor(ch);
           const bgSourceList = bgEd === '2014' ? (SPECIES_DATA?.backgrounds_2014 || []) : (SPECIES_DATA?.backgrounds_2024 || []);
           const bgList = bgSourceList.map(b => b.name);
@@ -9157,7 +9099,7 @@ function renderCharacterSheet() {
           const customBg = ch.background && !allBgNames.includes(ch.background) ? ch.background : null;
           const bgOpts = bgList.map(n => `<option${ch.background===n?' selected':''}>${esc(n)}</option>`).join('');
           const customOpt = customBg ? `<option value="${esc(customBg)}" selected>${esc(customBg)}</option>` : '';
-          const pillBase = 'padding:1px 7px;font-size:0.65rem;border-radius:10px;cursor:pointer;border:1px solid var(--border);transition:background 0.15s,color 0.15s;';
+          const pillBase = 'padding:1px 7px;font-size:0.9rem;border-radius:10px;cursor:pointer;border:1px solid var(--border);transition:background 0.15s,color 0.15s;';
           const pill2024 = pillBase + (bgEd==='2024' ? 'background:var(--accent);color:var(--on-accent);' : 'background:transparent;color:var(--muted);');
           const pill2014 = pillBase + (bgEd==='2014' ? 'background:var(--accent);color:var(--on-accent);' : 'background:transparent;color:var(--muted);');
           return `<div style="display:flex;gap:4px;margin-bottom:3px">
@@ -9172,9 +9114,9 @@ function renderCharacterSheet() {
         })()}
       </div>
       <div class="cs-header-field">
-        <label>Species / Race</label>
+        <label>Species</label>
         ${(()=>{
-          const ddStyle = 'background:transparent;border:none;border-bottom:1px solid var(--border);border-radius:0;color:var(--text);padding:0.1rem 0;font-size:0.85rem;width:100%';
+          const ddStyle = '';
           const s2024 = (SPECIES_DATA?.species_2024 || []).map(s => s.name);
           const r2014 = (SPECIES_DATA?.races_2014 || []).map(r => r.name);
           const rmpmm = (SPECIES_DATA?.races_mpmm || []).map(r => r.name);
@@ -9199,46 +9141,56 @@ function renderCharacterSheet() {
       </div>
       <div class="cs-header-field">
         <label>Alignment</label>
-        <select onchange="ch_field('alignment',this.value)" style="background:transparent;border:none;border-bottom:1px solid var(--border);border-radius:0;color:var(--text);padding:0.1rem 0;font-size:0.85rem">
+        <select onchange="ch_field('alignment',this.value)">
           ${['Lawful Good','Neutral Good','Chaotic Good','Lawful Neutral','True Neutral','Chaotic Neutral','Lawful Evil','Neutral Evil','Chaotic Evil'].map(a=>`<option${ch.alignment===a?' selected':''}>${a}</option>`).join('')}
         </select>
       </div>
       <div class="cs-header-field">
-        <label>Experience Points</label>
+        <label>Experience points</label>
         <input type="number" value="${ch.xp}" min="0" oninput="ch_field('xp',+this.value)">
       </div>
-    </div>
+    </div>`;
+}
 
-    <!-- 3-Column Body -->
-    <div class="cs-page">
-      <div class="cs-col-left">
-        ${renderPortraitCard(ch)}
+// Spells cast, newest first. The app has always kept this list; now it can be read.
+function renderSessionLog(ch) {
+  const log = Array.isArray(ch.sessionLog) ? ch.sessionLog : [];
+  return `<details class="sheet-panel session-log"><summary class="cs-section-label">Spells cast</summary>
+    ${log.length ? `<ul>${log.map(e => `<li><span>${esc(e?.text || '')}</span><span class="text-dim">${e?.ts ? esc(new Date(e.ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) : ''}</span></li>`).join('')}</ul>` : '<p class="feature-empty">No spells cast yet.</p>'}
+  </details>`;
+}
+
+function renderCharacterSheet() {
+  const ch = db.characters[currentCharId];
+  if (!ch) return '<p>Character not found.</p>';
+  migrateCharacter(ch);
+  const pb = profBonus(ch.level), open = _sheetTab(currentCharId);
+  const panels = {
+    actions: `${renderAttacksSection(ch)}
+      <div class="cs-two"><div>${renderResourcesPanel(ch)}${renderSurvivalPanel(ch)}</div>
+      <div>${!IS_PLAYER_VIEW ? renderOwnCompanionsPanel(ch) : ''}${renderConditionsPanel(ch)}</div></div>`,
+    spells: renderSpellsSection(ch),
+    bag: `<div class="cs-two"><div>${renderEquipmentCurrency(ch)}</div><div>${renderAttunementCoins(ch)}${renderEncumbrance(ch)}</div></div>`,
+    features: `<div class="cs-two cs-two-wide"><div>${renderFeaturesSection(ch)}</div><div>${renderSensesSection(ch, pb)}${renderProficienciesLanguages(ch)}</div></div>`,
+    story: `<div class="cs-two"><div>${renderIdentitySection(ch)}</div><div>${renderPersonalitySection(ch)}</div></div>${renderNotesSection(ch)}${renderSessionLog(ch)}`,
+  };
+  return `<div class="cs-sheet">
+    ${renderSheetTop(ch)}
+    <div class="cs-low"><div class="cs-body">
+      <aside class="cs-side">
         ${renderAbilityScores(ch)}
-        ${renderCoreStats(ch, pb)}
         ${renderSavingThrows(ch, pb)}
         ${renderSkillList(ch, pb)}
-        ${renderSensesSection(ch, pb)}
+        ${renderCoreStats(ch, pb)}
+      </aside>
+      <div class="cs-tabs">
+        <div class="sheet-tabs" role="tablist" aria-label="Character sheet" onkeydown="_sheetTabKey(event)">
+          ${SHEET_TABS.map(([key, label]) => `<button class="sheet-tab" role="tab" id="sheet-tab-${key}" data-sheet-tab="${key}" aria-controls="sheet-panel-${key}" aria-selected="${key === open}" tabindex="${key === open ? 0 : -1}" onclick="showSheetTab('${key}')">${label}</button>`).join('')}
+        </div>
+        ${SHEET_TABS.map(([key]) => `<div class="sheet-tab-panel" role="tabpanel" id="sheet-panel-${key}" data-sheet-panel="${key}" aria-labelledby="sheet-tab-${key}"${key === open ? '' : ' hidden'}>${panels[key]}</div>`).join('')}
       </div>
-      <div class="cs-col-mid">
-        ${renderCombatSection(ch)}
-        ${!IS_PLAYER_VIEW ? renderOwnCompanionsPanel(ch) : ''}
-        <div class="floral-divider">✾ ✿ ✾</div>
-        ${renderResourcesPanel(ch)}
-        ${renderAttacksSection(ch)}
-        <div class="floral-divider">✾ ✿ ✾</div>
-        ${renderEquipmentCurrency(ch)}
-        ${renderEncumbrance(ch)}
-        ${renderSpellsSection(ch)}
-      </div>
-      <div class="cs-col-right">
-        ${renderPersonalitySection(ch)}
-        <div class="floral-divider">✾ ✿ ✾</div>
-        ${renderFeaturesSection(ch)}
-        ${renderProficienciesLanguages(ch)}
-        <div class="floral-divider">✾ ✿ ✾</div>
-        ${renderNotesSection(ch)}
-      </div>
-    </div>`;
+    </div></div>
+  </div>`;
 }
 
 // ── Character Field Update Functions ──────────────────────────────────────────
@@ -9393,9 +9345,15 @@ function toggleClassEditor(idx) {
   if (slot && ch) {
     slot.innerHTML = mcEditIdx !== null ? renderClassEditor(ch, mcEditIdx) : '';
   }
-  document.querySelectorAll('.mc-pill:not(.mc-pill-add)').forEach((pill, i) => {
-    pill.classList.toggle('active', i === mcEditIdx);
-  });
+  document.querySelectorAll('.mc-pill[data-class-index]').forEach(pill => pill.classList.toggle('active', +pill.dataset.classIndex === mcEditIdx));
+  if (mcEditIdx !== null) { // the editor lives in Story
+    showSheetTab('story');
+    slot?.scrollIntoView({ block: 'nearest' });
+  }
+}
+function _classPillsHtml(ch) {
+  return (ch.classes || []).map((entry, i) => `<button class="mc-pill${mcEditIdx === i ? ' active' : ''}" data-class-index="${i}" onclick="toggleClassEditor(${i})" title="Edit this class">
+      <span class="mc-pill-icon">${CLASS_ICONS[entry.class] || '⚔'}</span><span>${esc(entry.class)} ${entry.level}</span></button>`).join('');
 }
 
 function renderClassEditor(ch, idx) {
@@ -9409,7 +9367,7 @@ function renderClassEditor(ch, idx) {
   const subTables = _getSubclassTables();
   const hasModalData = eSub && (subSpellLists[eSub] || subTables[eSub]);
   const modalBtn = hasModalData
-    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.65rem;padding:0.15rem 0.45rem" title="Subclass spell list & special tables">✦ Spells &amp; Tables</button>`
+    ? `<button class="btn btn-sm" onclick="openSubclassModal('${ch.id}')" style="font-size:0.9rem;padding:0.15rem 0.45rem" title="Subclass spell list & special tables">✦ Spells &amp; Tables</button>`
     : '';
   return `<div class="mc-editor">
     <select onchange="chClassField(${idx},'class',this.value)">
@@ -9418,14 +9376,14 @@ function renderClassEditor(ch, idx) {
     ${eSubclasses.length ? `<select onchange="chClassField(${idx},'subclass',this.value)" title="Subclass">
       <option value="">Subclass...</option>
       ${eSubclasses.map(s=>`<option value="${esc(s)}"${eSub===s?' selected':''}>${esc(s)}${eSuffix(s)}</option>`).join('')}
-    </select>` : `<input type="text" value="${esc(eSub)}" placeholder="Subclass..." style="max-width:120px;font-size:0.82rem;background:transparent;border:none;border-bottom:1px solid var(--border);color:var(--text);padding:0.15rem 0" oninput="chClassField(${idx},'subclass',this.value)">`}
+    </select>` : `<input type="text" value="${esc(eSub)}" placeholder="Subclass..." style="max-width:120px;font-size:0.9rem;background:transparent;border:none;border-bottom:1px solid var(--border);color:var(--text);padding:0.15rem 0" oninput="chClassField(${idx},'subclass',this.value)">`}
     <div class="mc-level-stepper">
       <button onclick="chClassField(${idx},'level',${entry.level - 1})">−</button>
       <span>${entry.level}</span>
       <button onclick="chClassField(${idx},'level',${entry.level + 1})">+</button>
     </div>
     ${modalBtn}
-    ${ch.classes.length > 1 ? `<button class="btn btn-sm btn-danger" onclick="removeCharClass(${idx})" style="font-size:0.65rem;padding:0.15rem 0.4rem">Remove</button>` : ''}
+    ${ch.classes.length > 1 ? `<button class="btn btn-sm btn-danger" onclick="removeCharClass(${idx})" style="font-size:0.9rem;padding:0.15rem 0.4rem">Remove</button>` : ''}
   </div>`;
 }
 
@@ -9516,7 +9474,7 @@ function openMulticlassSkillModal(charId, cls, choice) {
   const have = new Set((ch.skillProficiencies || []).map(skillProfName));
   const from = (choice.from || SKILLS.map(sk => sk.name)).filter(n => !have.has(n));
   openModal(`<h2>${esc(cls)} multiclass</h2>
-    <p style="font-size:0.82rem;color:var(--text-dim);margin-bottom:0.6rem">Multiclassing into ${esc(cls)} gives you proficiency in ${choice.count} skill${choice.count > 1 ? 's' : ''} of your choice.</p>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.6rem">Multiclassing into ${esc(cls)} gives you proficiency in ${choice.count} skill${choice.count > 1 ? 's' : ''} of your choice.</p>
     <div class="mc-skill-grid">${from.map(n => `<label><input type="checkbox" class="mc-skill-cb" value="${esc(n)}"> ${esc(n)}</label>`).join('')}</div>
     <div class="form-actions"><button class="btn" onclick="closeModal()">Skip</button>
       <button class="btn btn-primary" onclick="confirmMulticlassSkill('${jsStr(charId)}','${jsStr(cls)}',${choice.count})">Add</button></div>`);
@@ -9593,12 +9551,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function combatField(field, value) {
   db.characters[currentCharId].combat[field] = value;
   _queueSave();
-  if (['maxHP','currentHP'].includes(field)) {
-    const ch = db.characters[currentCharId];
-    const pct = ch.combat.maxHP>0?Math.round((ch.combat.currentHP/ch.combat.maxHP)*100):100;
-    const bar = document.querySelector('.hp-bar');
-    if (bar) { bar.style.width=pct+'%'; bar.className='hp-bar '+(pct<=25?'low':pct<=50?'mid':''); }
-  }
+  if (['maxHP','currentHP'].includes(field)) _refreshSheetTop();
 }
 // Typing a total keeps the difference from DEX as an extra bonus
 function setInitiative(value) {
@@ -9633,7 +9586,7 @@ function toggleInspiration() {
   const ch = db.characters[currentCharId]; ch.inspiration = !ch.inspiration;
   saveData(db);
   const btn = document.querySelector('.cs-inspiration-toggle');
-  if (btn) btn.classList.toggle('active', ch.inspiration);
+  if (btn) { btn.classList.toggle('active', ch.inspiration); btn.setAttribute('aria-pressed', ch.inspiration); }
 }
 function clearConcentration() {
   const ch = db.characters[currentCharId]; if (!ch) return;
@@ -9750,41 +9703,74 @@ function _heal(ch, amount) {
 }
 
 function updateHPDisplay() {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const pct = ch.combat.maxHP > 0 ? Math.round((ch.combat.currentHP / ch.combat.maxHP) * 100) : 100;
-  const bar = document.getElementById('cs-hp-bar');
-  if (bar) {
-    bar.style.width = pct + '%';
-    bar.className = 'hp-bar ' + (pct <= 25 ? 'low' : pct <= 50 ? 'mid' : '');
-  }
-  const valEl = document.getElementById('hp-current-val');
-  if (valEl) valEl.textContent = ch.combat.currentHP;
+  _refreshSheetTop();
+  const ch = db.characters[currentCharId], dice = document.querySelector('.survival-panel');
+  if (ch && dice) dice.outerHTML = renderSurvivalPanel(ch); // a short rest spends hit dice
   saveData(db);
 }
-
-
-
-function applyDamageInline() {
-  const input = document.getElementById('dmg-inline');
-  const amount = parseInt(input?.value) || 0;
-  if (amount <= 0) return;
+// Redraws only the top of the sheet, so quick presses stay quick and typing elsewhere keeps its place
+function _refreshSheetTop() {
+  const ch = db.characters[currentCharId], el = document.getElementById('cs-top'); if (!ch || !el) return;
+  const active = el.contains(document.activeElement) ? document.activeElement : null, amount = document.getElementById('hp-amount')?.value || '';
+  const find = active?.id ? '#' + active.id : active?.dataset.hold ? `[data-hold="${active.dataset.hold}"]` : '';
+  el.outerHTML = renderSheetTop(ch);
+  document.getElementById('hp-amount').value = amount;
+  if (find) document.querySelector('#cs-top ' + find)?.focus({ preventScroll: true });
+}
+// − and + beside the hit points. A quick correction, so it never counts as a failed death save.
+function stepHP(delta) {
   const ch = db.characters[currentCharId]; if (!ch) return;
+  const c = ch.combat, before = c.currentHP + (c.tempHP || 0), wasDown = c.currentHP <= 0;
+  if (delta < 0) { if (c.tempHP > 0) c.tempHP -= 1; else c.currentHP = Math.max(0, c.currentHP - 1); }
+  else _heal(ch, 1);
+  const change = c.currentHP + (c.tempHP || 0) - before; if (!change) return;
+  saveData(db);
+  if (wasDown !== (c.currentHP <= 0)) renderApp(); else _refreshSheetTop();
+  _hpFx(change);
+}
+// Typed straight into the numbers under the portrait
+function setHP(field, value) {
+  const ch = db.characters[currentCharId]; if (!ch || !['currentHP', 'maxHP'].includes(field)) return;
+  const n = parseInt(value), c = ch.combat;
+  if (Number.isFinite(n)) {
+    if (field === 'maxHP') { c.maxHP = Math.max(0, n); }
+    else { if (c.currentHP <= 0 && n > 0) ch.deathSaves = { successes: 0, failures: 0 }; c.currentHP = Math.max(0, Math.min(c.maxHP, n)); }
+    saveData(db);
+  }
+  renderApp();
+}
+// Holding − or + keeps going
+let _holdTimer = 0, _holdRan = false;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest?.('[data-hold]'); if (!b || e.button !== 0) return;
+  const d = +b.dataset.hold, row = b.dataset.holdRow, again = () => { _holdRan = true; if (row) stepCombatantHP(row, d); else stepHP(d); _holdTimer = setTimeout(again, 110); };
+  _holdRan = false; clearTimeout(_holdTimer); _holdTimer = setTimeout(again, 450);
+});
+['pointerup', 'pointercancel', 'blur'].forEach(t => window.addEventListener(t, () => clearTimeout(_holdTimer)));
+document.addEventListener('click', e => { if (_holdRan && e.target.closest?.('[data-hold]')) { e.preventDefault(); e.stopPropagation(); } _holdRan = false; }, true);
+
+function _hpAmount() { return parseInt(document.getElementById('hp-amount')?.value) || 0; }
+function _needAmount() {
+  document.getElementById('hp-amount')?.focus();
+  showToast('Type an amount first, or use the − and + beside your hit points.');
+}
+function applyDamageInline() {
+  const amount = _hpAmount(), ch = db.characters[currentCharId]; if (!ch) return;
+  if (amount <= 0) { _needAmount(); return; }
+  const before = ch.combat.currentHP + (ch.combat.tempHP || 0);
   _takeDamage(ch, amount);
   saveData(db); renderApp();
-  _flashHPDamage();
+  _hpFx(ch.combat.currentHP + (ch.combat.tempHP || 0) - before);
 }
 
 function applyHealInline() {
-  const input = document.getElementById('heal-inline');
-  const amount = parseInt(input?.value) || 0;
-  if (amount <= 0) return;
-  const ch = db.characters[currentCharId]; if (!ch) return;
+  const amount = _hpAmount(), ch = db.characters[currentCharId]; if (!ch) return;
+  if (amount <= 0) { _needAmount(); return; }
+  const before = ch.combat.currentHP;
   _heal(ch, amount);
   saveData(db); renderApp();
-  _flashHPHeal();
+  _hpFx(ch.combat.currentHP - before);
 }
-
-
 
 function adjustTempHP(delta) {
   const ch = db.characters[currentCharId]; if (!ch) return;
@@ -9796,19 +9782,6 @@ function setTempHP(val) {
   const ch = db.characters[currentCharId]; if (!ch) return;
   ch.combat.tempHP = Math.max(0, Math.floor(val) || 0);
   saveData(db); renderApp();
-}
-
-function openEditHP(field) {
-  const ch = db.characters[currentCharId]; if (!ch) return;
-  const label = field === 'maxHP' ? 'Max HP' : 'Temp HP';
-  const val = ch.combat[field] || 0;
-  openModal(`<h2>Edit ${label}</h2>
-    <div class="form-group"><label>${label}</label><input type="number" id="edit-hp-val" min="0" value="${val}" autofocus></div>
-    <div class="form-actions">
-      <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="combatField('${field}',+document.getElementById('edit-hp-val').value);closeModal();saveData(db);renderApp()">Save</button>
-    </div>`);
-  setTimeout(() => document.getElementById('edit-hp-val')?.focus(), 50);
 }
 
 function doLongRest() {
@@ -9892,8 +9865,8 @@ function openShortRestDialog() {
   const singleSides = HIT_DICE[hdClasses[0].class] || 8;
 
   openModal(`<h2>&#9788; Short Rest</h2>
-    <p style="font-size:0.85rem;color:var(--text-dim);margin-bottom:0.8rem">Spend hit dice to recover HP. Each die rolls its hit die + ${conMod >= 0 ? '+' : ''}${conMod} (CON).</p>
-    <div style="font-size:0.85rem;margin-bottom:0.5rem">${breakdownLines}</div>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.8rem">Spend hit dice to recover HP. Each die rolls its hit die + ${conMod >= 0 ? '+' : ''}${conMod} (CON).</p>
+    <div style="font-size:0.9rem;margin-bottom:0.5rem">${breakdownLines}</div>
     <div style="font-size:0.9rem;margin-bottom:0.6rem"><strong>Current HP:</strong> <span id="sr-hp-current">${ch.combat.currentHP}</span> / ${ch.combat.maxHP}</div>
     ${dropdownHtml}
     <div id="sr-roll-log" style="max-height:120px;overflow-y:auto;margin-bottom:0.8rem"></div>
@@ -9933,7 +9906,7 @@ function shortRestRollHD() {
   const log = document.getElementById('sr-roll-log');
   if (log) {
     const label = isMulti ? `${chosenClass.class} 1d${hdSides}` : `1d${hdSides}`;
-    log.innerHTML += `<div style="font-size:0.82rem;padding:0.2rem 0;border-bottom:1px solid var(--border)">Rolled <strong>${label} = ${roll}</strong> + ${conMod} CON = <span style="color:var(--green-lt);font-weight:bold">+${healed} HP</span></div>`;
+    log.innerHTML += `<div style="font-size:0.9rem;padding:0.2rem 0;border-bottom:1px solid var(--border)">Rolled <strong>${label} = ${roll}</strong> + ${conMod} CON = <span style="color:var(--green-lt);font-weight:bold">+${healed} HP</span></div>`;
     log.scrollTop = log.scrollHeight;
   }
 
@@ -10190,23 +10163,23 @@ function updateWeaponResults() {
       const dice = dmgParts[0];
       const dmgType = dmgParts.slice(1).join(' ');
       const chips = w.properties.map(p =>
-        `<span style="font-size:0.6rem;border:1px solid rgba(var(--accent-rgb),0.45);color:var(--text-dim);border-radius:3px;padding:0 3px;white-space:nowrap">${esc(p)}</span>`
+        `<span style="font-size:0.9rem;border:1px solid rgba(var(--accent-rgb),0.45);color:var(--text-dim);border-radius:3px;padding:0 3px;white-space:nowrap">${esc(p)}</span>`
       ).join('') + (w.mastery ?
-        `<span title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[w.mastery]) || '')}" style="font-size:0.6rem;border:1px solid #f59e0b;color:#f59e0b;border-radius:3px;padding:0 3px;white-space:nowrap">✦ ${esc(w.mastery)}</span>` : '');
-      const rangeTxt = w.range ? `<span style="font-size:0.65rem;color:var(--text-dim)">${esc(w.range)}</span>` : '';
+        `<span title="${esc((typeof WEAPON_MASTERY_DESC !== 'undefined' && WEAPON_MASTERY_DESC[w.mastery]) || '')}" style="font-size:0.9rem;border:1px solid #f59e0b;color:#f59e0b;border-radius:3px;padding:0 3px;white-space:nowrap">✦ ${esc(w.mastery)}</span>` : '');
+      const rangeTxt = w.range ? `<span style="font-size:0.9rem;color:var(--text-dim)">${esc(w.range)}</span>` : '';
       return `<div class="wpn-row" onclick="pickWeapon(${idx})"
           style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;
                  padding:0.3rem 0.5rem;border-radius:5px;cursor:pointer;
                  border:1px solid var(--border);margin-bottom:0.25rem">
-        <span style="font-size:0.82rem;font-weight:600;min-width:110px">${esc(w.name)}${w._monkBadge ? '<span style="font-size:0.55rem;background:var(--accent);color:var(--on-accent);padding:0.1rem 0.3rem;border-radius:2px;margin-left:0.3rem">Monk</span>' : ''}</span>
-        <span style="font-size:0.82rem;color:#f59e0b;font-weight:600">${esc(dice)}</span>
-        <span style="font-size:0.72rem;color:var(--text-dim)">${esc(dmgType)}</span>
+        <span style="font-size:0.9rem;font-weight:600;min-width:110px">${esc(w.name)}${w._monkBadge ? '<span style="font-size:0.9rem;background:var(--accent);color:var(--on-accent);padding:0.1rem 0.3rem;border-radius:2px;margin-left:0.3rem">Monk</span>' : ''}</span>
+        <span style="font-size:0.9rem;color:#f59e0b;font-weight:600">${esc(dice)}</span>
+        <span style="font-size:0.9rem;color:var(--text-dim)">${esc(dmgType)}</span>
         ${rangeTxt}
         <div style="display:flex;gap:0.2rem;flex-wrap:wrap;margin-left:auto">${chips}</div>
       </div>`;
     }).join('');
-    return `<div style="font-size:0.7rem;font-weight:700;color:${g.color};text-transform:uppercase;letter-spacing:0.06em;margin:0.5rem 0 0.25rem">${g.label}</div>${rows}`;
-  }).join('') || `<p style="color:var(--text-dim);font-size:0.82rem;text-align:center;padding:1rem">No weapons match.</p>`;
+    return `<div style="font-size:0.9rem;font-weight:700;color:${g.color};text-transform:uppercase;letter-spacing:0.06em;margin:0.5rem 0 0.25rem">${g.label}</div>${rows}`;
+  }).join('') || `<p style="color:var(--text-dim);font-size:0.9rem;text-align:center;padding:1rem">No weapons match.</p>`;
 }
 
 function pickWeapon(idx) {
@@ -10303,7 +10276,7 @@ function openCantripPicker() {
     </button>`;
   }).join('');
   openModal(`<h2>✦ Add Cantrip</h2>
-    <p style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.5rem">${all
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${all
       ? 'You don\'t know any damage cantrips yet, so here are all of them.'
       : 'Damage cantrips you know.'} The damage grows at levels 5, 11 and 17.</p>
     <div style="max-height:400px;overflow-y:auto">${rows || '<p style="color:var(--text-dim);text-align:center">No damage cantrips found.</p>'}</div>`);
@@ -10318,8 +10291,8 @@ function addCantripAttack(name) {
   saveData(db); renderApp();
 }
 
-function rollAttack(i) {
-  const ch = db.characters[currentCharId];
+function rollAttack(i, charId = currentCharId) {
+  const ch = db.characters[charId];
   const atk = ch?.attacks?.[i];
   if (!atk) return;
   _syncAutoAttacks(ch);
@@ -10342,31 +10315,50 @@ function rollAttack(i) {
   }
   showToast(html, duration);
 }
-function rollDamage(i) {
-  const ch = db.characters[currentCharId];
+function rollDamage(i, charId = currentCharId) {
+  const ch = db.characters[charId];
   const atk = ch?.attacks?.[i];
   if (ch) _syncAutoAttacks(ch);
   if (!atk?.damage) { showToast('No damage dice set.'); return; }
 
-  // Flat damage, no dice (an unarmed strike for non-Monks, a Blowgun)
-  const flatMatch = atk.damage.trim().match(/^(\d+)(\s|$)/);
-  if (flatMatch) {
-    const dmgType = atk.damage.trim().split(/\s+/).slice(1).join(' ');
-    showToast(`<strong>${esc(atk.name || 'Attack')} damage:</strong> <strong>${parseInt(flatMatch[1])}</strong> ${esc(dmgType)}`);
-    return;
-  }
-
-  const diceStr = atk.damage.trim().split(/\s+/)[0];
-  const m = diceStr.match(/^(\d+)d(\d+)([+-]\d+)?/i);
-  if (!m) { showToast(`Cannot parse: <strong>${esc(atk.damage)}</strong>`); return; }
-  const count = parseInt(m[1]), sides = parseInt(m[2]), bonus = parseInt(m[3] || '0');
-  const rolls = Array.from({length: count}, () => Math.floor(Math.random() * sides) + 1);
-  const rollSum = rolls.reduce((a, b) => a + b, 0);
-  const total = rollSum + bonus;
-  const rollsStr = count === 1 ? `${rolls[0]}` : `${rolls.join('+')}=${rollSum}`;
-  const bonusStr = bonus > 0 ? ` + ${bonus}` : bonus < 0 ? ` \u2212 ${Math.abs(bonus)}` : '';
+  const group = attackDamageGroup(atk.damage), name = `<strong>${esc(atk.name || 'Attack')} damage:</strong>`;
+  if (!group) { showToast(`Cannot parse: <strong>${esc(atk.damage)}</strong>`); return; }
+  const roll = rollMonsterDamage(group, false);
+  const partText = (p, i) => {
+    if (!p.rolls.length) return '';   // flat damage: an unarmed strike for non-Monks, a Blowgun
+    const sum = p.rolls.reduce((x, y) => x + y, 0), [dice] = group.parts[i].dice.split(/[+-]/);
+    return `${dice}(${p.rolls.length === 1 ? p.rolls[0] : `${p.rolls.join('+')}=${sum}`})${p.bonus > 0 ? ` + ${p.bonus}` : p.bonus < 0 ? ` \u2212 ${Math.abs(p.bonus)}` : ''} = `;
+  };
   const perBeam = /×\d+ beams/.test(atk.damage) ? ' (one beam; each beam rolls to hit)' : '';
-  showToast(`<strong>${esc(atk.name || 'Attack')} damage:</strong> ${count}d${sides}(${rollsStr})${bonusStr} = <strong>${total}</strong>${perBeam}`);
+  if (roll.parts.length === 1) {
+    const p = roll.parts[0];
+    showToast(`${name} ${partText(p, 0)}<strong>${p.total}</strong>${p.rolls.length ? '' : ` ${esc(p.type)}`}${perBeam}`);
+  } else showToast(`${name} <strong>${roll.total}</strong> (${roll.parts.map((p, i) => `${partText(p, i)}${p.total} ${esc(p.type)}`.trim()).join(', ')})`, 7000);
+
+  _sheetRoll = _canSendRolls() && { charId, name: atk.name || 'Attack', damage: { ...roll, save: _attackRoll(ch, i).saveOf() } };
+  const line = document.getElementById('roll-send'); if (line) line.innerHTML = _sheetRollHtml(charId);
+}
+
+// ── A player's roll, on its way to the GM ──
+let _sheetRoll = null;   // the last damage rolled on a sheet. Never saved.
+function _canSendRolls() { const init = getCampaign()?.initiative; return IS_PLAYER_VIEW && !!init?.combatId && !!init.combatants?.length; }
+function _rolledText(d) { return d.parts.map(p => esc(`${p.total} ${p.type}`.trim())).join(' + '); }
+function _sheetRollHtml(charId) {
+  if (!_sheetRoll || _sheetRoll.charId !== charId || !_canSendRolls()) return '';
+  return `<span><b>${esc(_sheetRoll.name)}</b>: ${_rolledText(_sheetRoll.damage)}</span><button class="btn btn-sm btn-primary" onclick="sendRollToGm()">Send to GM</button>`;
+}
+// Opens the usual form with the roll filled in. key: a companion's action, or nothing for the sheet's own attack
+function sendRollToGm(key) {
+  const r = key ? _actionRolls[key] : _sheetRoll; if (!r?.damage || !_canSendRolls()) return;
+  const { parts, save } = r.damage, typed = parts.slice(0, 4), known = p => DAMAGE_TYPES.includes(p.type);
+  openSendRequestModal({ from: key ? key.slice(2).split('|')[0] : '', note: String(r.name || '').slice(0, 100), rolled: key || 'sheet',
+    parts: typed.map(p => ({ amount: String(p.total), type: known(p) ? p.type : 'slashing' })),
+    ...(save ? { isSave: true, onSave: save.half ? 'half' : 'none', ability: save.ability.slice(0, 3).toUpperCase(), dc: save.dc ? String(save.dc) : '' } : {}),
+    error: typed.every(known) ? '' : "This roll doesn't say its damage type. Please check it." });
+}
+function _clearSentRoll(rolled) {
+  if (rolled === 'sheet') _sheetRoll = null; else delete _actionRolls[rolled];
+  renderApp();
 }
 function updateCurrency(coin, value) {
   const ch = db.characters[currentCharId];
@@ -10406,7 +10398,7 @@ function openLevelModal() {
   } else {
     const opts = ch.classes.map((c, i) => `<option value="${i}">${esc(c.class)} (currently Lv ${c.level})</option>`).join('');
     openModal(`<h2>Level Up</h2>
-      <p style="font-size:0.85rem;color:var(--text-dim);margin-bottom:0.75rem">Total Level ${ch.level} → ${ch.level + 1} &nbsp;·&nbsp; PB +${profBonus(ch.level + 1)}</p>
+      <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.75rem">Total Level ${ch.level} → ${ch.level + 1} &nbsp;·&nbsp; PB +${profBonus(ch.level + 1)}</p>
       <div class="form-group">
         <label>Which class is gaining a level?</label>
         <select id="levelup-class-idx" style="width:100%;margin-top:0.3rem;padding:0.4rem;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)">
@@ -10454,7 +10446,7 @@ function _openLevelUpHPModal(ch, classIdx) {
       </div>`).join('')}
     </div>` : '';
   openModal(`<h2>Level Up — ${esc(className)}</h2>
-    <p style="font-size:0.82rem;color:var(--text-dim);margin-bottom:0.75rem">
+    <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.75rem">
       Hit Die: d${hd} &nbsp;·&nbsp; CON modifier: ${conStr} &nbsp;·&nbsp; New total level: ${ch.level + 1}
     </p>
     ${featuresHTML}
@@ -10467,7 +10459,7 @@ function _openLevelUpHPModal(ch, classIdx) {
       </button>
     </div>
     <div class="form-group" style="margin-top:0.75rem">
-      <label style="font-size:0.75rem;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim)">Or enter manually</label>
+      <label style="font-size:0.9rem;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim)">Or enter manually</label>
       <div class="flex gap-1" style="margin-top:0.3rem">
         <input type="number" id="levelup-hp-manual" min="1" value="${Math.max(1, avg + conMod)}" style="flex:1;padding:0.35rem;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)">
         <button class="btn btn-sm" onclick="_levelUpGainHP(${classIdx}, +document.getElementById('levelup-hp-manual').value)">Apply</button>
@@ -10476,7 +10468,7 @@ function _openLevelUpHPModal(ch, classIdx) {
     <div class="form-actions" style="margin-top:0.5rem">
       <button class="btn" onclick="closeModal()">Cancel</button>
     </div>
-    <p id="levelup-result" style="margin-top:0.5rem;font-size:0.85rem;color:var(--gold-lt);min-height:1.2em"></p>`);
+    <p id="levelup-result" style="margin-top:0.5rem;font-size:0.9rem;color:var(--gold-lt);min-height:1.2em"></p>`);
 }
 
 function _levelUpRollHP(classIdx, hd, conMod) {
@@ -10550,7 +10542,7 @@ function openCharPanel() {
       ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm btn-primary" onclick="openCharWizard()"${atLimit ? ' disabled title="Limit reached"' : ''}>+ New</button>` : ''}
     </div>
     ${chars.length === 0
-      ? `<p class="text-dim" style="text-align:center;padding:0.8rem 0;font-size:0.85rem">No characters yet.</p>`
+      ? `<p class="text-dim" style="text-align:center;padding:0.8rem 0;font-size:0.9rem">No characters yet.</p>`
       : chars.map(ch => renderCharPanelCard(ch, campaign.activeCharId === ch.id)).join('')}`;
   document.body.appendChild(panel);
   const btn = document.getElementById('char-selector-btn');
@@ -10586,7 +10578,7 @@ function renderCharPanelCard(ch, isActive) {
       <span class="char-panel-level">Lv ${ch.level}</span>
     </div>
     <div class="char-panel-sub">${esc(ch.race || '—')} ${formatClassLine(ch)}</div>
-    <div style="font-size:0.7rem;color:var(--text-dim);margin-bottom:0.25rem">HP ${ch.combat.currentHP}/${ch.combat.maxHP}</div>
+    <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.25rem">HP ${ch.combat.currentHP}/${ch.combat.maxHP}</div>
     <div class="hp-bar-wrap" style="height:6px;margin-bottom:0.4rem"><div class="hp-bar ${bar}" style="width:${pct}%"></div></div>
     <div class="char-panel-actions">
       ${isActive
@@ -10698,9 +10690,9 @@ function _wizSpeciesCards() {
     const edTag = srcKey === 'species_more' ? ` · ${esc(sp.edition || '2014')} rules` : '';
     return `<div class="wiz-card ${sel?'selected':''}" onclick="wiz_selectSpecies('${srcKey}',${i})">
       <div style="font-weight:bold;font-size:0.9rem">${esc(sp.name)}</div>
-      <div style="font-size:0.72rem;color:var(--text-dim)">${esc(sp.size||'')} · ${sp.speed||30} ft${edTag}</div>
-      ${bonusLine ? `<div style="font-size:0.72rem;color:var(--gold-lt);margin-top:0.15rem">${bonusLine}</div>` : ''}
-      ${traits ? `<div style="font-size:0.7rem;color:var(--text-dim);margin-top:0.15rem">${traits}</div>` : ''}
+      <div style="font-size:0.9rem;color:var(--text-dim)">${esc(sp.size||'')} · ${sp.speed||30} ft${edTag}</div>
+      ${bonusLine ? `<div style="font-size:0.9rem;color:var(--gold-lt);margin-top:0.15rem">${bonusLine}</div>` : ''}
+      ${traits ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.15rem">${traits}</div>` : ''}
     </div>`;
   }).join('');
 }
@@ -10714,9 +10706,9 @@ function _wizBackgroundCards() {
     return `<div class="wiz-card ${sel?'selected':''}" onclick="wiz_selectBackground(${i})">
       <div style="font-weight:bold;font-size:0.9rem">${esc(bg.name)}</div>
       ${chips ? `<div style="margin-top:0.2rem">${chips}</div>` : ''}
-      <div style="font-size:0.72rem;color:var(--text-dim);margin-top:0.15rem">Skills: ${(bg.skills||[]).map(s=>esc(s)).join(', ')}</div>
-      ${(bg.tools||[]).length > 0 ? `<div style="font-size:0.72rem;color:var(--text-dim)">Tool: ${(bg.tools||[]).map(t=>esc(t)).join(', ')}</div>` : ''}
-      ${bg.feat ? `<div style="font-size:0.72rem;color:var(--gold-lt);margin-top:0.15rem">Feat: ${esc(bg.feat)}</div>` : ''}
+      <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.15rem">Skills: ${(bg.skills||[]).map(s=>esc(s)).join(', ')}</div>
+      ${(bg.tools||[]).length > 0 ? `<div style="font-size:0.9rem;color:var(--text-dim)">Tool: ${(bg.tools||[]).map(t=>esc(t)).join(', ')}</div>` : ''}
+      ${bg.feat ? `<div style="font-size:0.9rem;color:var(--gold-lt);margin-top:0.15rem">Feat: ${esc(bg.feat)}</div>` : ''}
     </div>`;
   }).join('');
 }
@@ -10777,7 +10769,7 @@ function renderWizardStep(step) {
           <span style="font-size:2.8rem;font-weight:bold;color:var(--gold);min-width:2ch;text-align:center">${wizardData.level}</span>
           <button class="btn" onclick="wiz_setLevel(${Math.min(20, wizardData.level + 1)})">+</button>
         </div>
-        <div style="font-size:0.8rem;color:var(--text-dim);margin-top:0.7rem">Proficiency Bonus: +${profBonus(wizardData.level)}</div>
+        <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.7rem">Proficiency Bonus: +${profBonus(wizardData.level)}</div>
       </div>
       <div class="form-actions">
         <button class="btn" onclick="renderWizardStep(3)">← Back</button>
@@ -10804,11 +10796,11 @@ function renderWizardStep(step) {
       const safeName = String(name).replace(/'/g, "\\'");
       return `<div class="wiz-card ${sel?'selected':''}" onclick="wiz_selectSubclass('${safeName}')">
         <div style="font-weight:bold;font-size:0.9rem">${esc(name)}${_wizEditionSuffix(name)}</div>
-        ${desc ? `<div style="font-size:0.72rem;color:var(--text-dim);margin-top:0.2rem">${desc}</div>` : ''}
+        ${desc ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.2rem">${desc}</div>` : ''}
       </div>`;
     }).join('');
     body = `<h2>✾ Subclass</h2>${wizardProgress(5)}
-      <p style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.6rem">
+      <p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.6rem">
         Choose a ${esc(wizardData.class)} subclass. You can change this later.
       </p>
       <div class="wiz-card-grid">${cards}</div>
@@ -10830,7 +10822,7 @@ function renderWizardStep(step) {
       wizardData.abilityBonuses = { ...wizardData.raceData.abilityBonuses };
       const chips = Object.entries(wizardData.raceData.abilityBonuses)
         .map(([a,v]) => `<span class="wiz-stat-chip" style="opacity:0.6">+${v} ${a.toUpperCase()}</span>`).join(' ');
-      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.82rem">
+      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.9rem">
         <div style="color:var(--text-dim);margin-bottom:0.3rem">Racial bonuses (fixed):</div>${chips}</div>`;
     } else if (bg && bg.abilityGroup) {
       const chips = bg.abilityGroup.map(a => {
@@ -10839,7 +10831,7 @@ function renderWizardStep(step) {
         const label = v ? `+${v} ${a.toUpperCase()}` : a.toUpperCase();
         return `<span class="wiz-stat-chip wiz-bonus-chip ${cls}" onclick="wiz_toggleBonus('${a}')">${label}</span>`;
       }).join(' ');
-      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.82rem">
+      bonusSection = `<div style="margin-bottom:0.6rem;font-size:0.9rem">
         <div style="color:var(--text-dim);margin-bottom:0.3rem">Background grants +2 to one and +1 to another from:</div>${chips}</div>`;
     }
 
@@ -10861,7 +10853,7 @@ function renderWizardStep(step) {
 
     body = `<h2>✾ Ability Scores</h2>${wizardProgress(6)}
       ${methodToggle}${bonusSection}${scoreSection}
-      <div id="wiz-step6-error" style="color:var(--red-lt);font-size:0.8rem;margin-top:0.4rem;display:none"></div>
+      <div id="wiz-step6-error" style="color:var(--red-lt);font-size:0.9rem;margin-top:0.4rem;display:none"></div>
       <div class="form-actions">
         <button class="btn" onclick="${_wizSubclassAvailable() ? 'renderWizardStep(5)' : 'renderWizardStep(4)'}">← Back</button>
         <button class="btn btn-primary" onclick="wizardNext(6)">Next →</button>
@@ -10877,11 +10869,11 @@ function renderWizardStep(step) {
       return `<div class="wizard-ability-box">
         <label>${ABILITY_SHORT[a]}</label>
         <div style="font-size:1.2rem;font-weight:bold;color:${bonus ? 'var(--gold)' : 'var(--text)'}">${total}</div>
-        ${bonus ? `<div style="font-size:0.65rem;color:var(--text-dim)">${base}+${bonus}</div>` : ''}
+        ${bonus ? `<div style="font-size:0.9rem;color:var(--text-dim)">${base}+${bonus}</div>` : ''}
       </div>`;
     }).join('');
     body = `<h2>✾ Review</h2>${wizardProgress(7)}
-      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.82rem;margin-bottom:0.8rem">
+      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.9rem;margin-bottom:0.8rem">
         <div style="font-weight:bold;color:var(--gold-lt);font-size:1rem;margin-bottom:0.4rem">${CLASS_ICONS[wizardData.class] || '⚔'} ${esc(wizardData.name)}</div>
         <div style="margin-bottom:0.3rem">
           <strong>Species:</strong> ${esc(wizardData.race || '—')}
@@ -10896,7 +10888,7 @@ function renderWizardStep(step) {
           <strong>Class:</strong> ${esc(wizardData.class)} &nbsp;·&nbsp; <strong>Level:</strong> ${wizardData.level} &nbsp;·&nbsp; PB +${pb}
           ${wizardData.subclass ? ` &nbsp;·&nbsp; <strong>Subclass:</strong> ${esc(wizardData.subclass)}` : ''}
         </div>
-        <div style="font-size:0.75rem;color:var(--text-dim)">Scores: ${wizardData.abilityMethod==='pointbuy'?'Point Buy':wizardData.abilityMethod==='array'?'Standard Array':'Manual Roll'}</div>
+        <div style="font-size:0.9rem;color:var(--text-dim)">Scores: ${wizardData.abilityMethod==='pointbuy'?'Point Buy':wizardData.abilityMethod==='array'?'Standard Array':'Manual Roll'}</div>
       </div>
       <div class="wizard-ability-grid" style="margin-bottom:0.8rem">${scoresHtml}</div>
       <div class="form-actions">
@@ -10913,12 +10905,12 @@ function renderWizardStep(step) {
     body = `<h2>✾ Hit Points</h2>${wizardProgress(8)}
       <div class="form-group"><label>Maximum HP</label>
         <input type="number" id="wiz-hp" value="${wizardData.maxHP}" min="1">
-        <div style="font-size:0.75rem;color:var(--text-dim);margin-top:0.4rem">
+        <div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.4rem">
           Hit Die: d${hd} &nbsp;|&nbsp; CON mod: ${conMod >= 0 ? '+' : ''}${conMod}
           <button class="btn btn-sm" style="margin-left:0.5rem" onclick="document.getElementById('wiz-hp').value=${suggested};wizardData.maxHP=${suggested};wizardData.maxHPSet=true">Use Suggested (${suggested})</button>
         </div>
       </div>
-      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.82rem;margin:0.5rem 0 0.8rem">
+      <div style="background:var(--surface2);border-radius:var(--radius);padding:0.75rem;font-size:0.9rem;margin:0.5rem 0 0.8rem">
         <div style="font-weight:bold;color:var(--gold-lt);margin-bottom:0.3rem">${CLASS_ICONS[wizardData.class] || '⚔'} ${esc(wizardData.name)}</div>
         <div style="color:var(--text-dim)">Level ${wizardData.level} ${esc(wizardData.race || '—')} ${esc(wizardData.class)}${wizardData.subclass ? ' (' + esc(wizardData.subclass) + ')' : ''} &nbsp;&bull;&nbsp; PB +${profBonus(wizardData.level)}</div>
       </div>
@@ -11052,17 +11044,17 @@ function _wizPointBuySection() {
     const canInc = score < 15 && remaining > 0 && (PB_COST[score + 1] - cost) <= remaining;
     const canDec = score > 8;
     return `<tr>
-      <td style="font-weight:600;font-size:0.82rem;padding:0.3rem 0.4rem">${ABILITY_SHORT[a]}</td>
+      <td style="font-weight:600;font-size:0.9rem;padding:0.3rem 0.4rem">${ABILITY_SHORT[a]}</td>
       <td style="text-align:center"><button class="btn btn-sm pb-btn" ${canDec?'':`disabled`} onclick="wiz_pbAdjust('${a}',-1)">−</button></td>
       <td style="text-align:center"><span class="pb-score">${score}</span></td>
       <td style="text-align:center"><button class="btn btn-sm pb-btn" ${canInc?'':`disabled`} onclick="wiz_pbAdjust('${a}',1)">+</button></td>
-      <td style="font-size:0.72rem;color:var(--text-dim);text-align:center">${cost} pts</td>
-      ${bonus ? `<td style="font-size:0.72rem;color:var(--gold);text-align:center">+${bonus}=${total}</td>` : '<td></td>'}
+      <td style="font-size:0.9rem;color:var(--text-dim);text-align:center">${cost} pts</td>
+      ${bonus ? `<td style="font-size:0.9rem;color:var(--gold);text-align:center">+${bonus}=${total}</td>` : '<td></td>'}
     </tr>`;
   }).join('');
 
   return `<div class="pb-counter ${remaining===0?'pb-perfect':''}" style="text-align:center;margin-bottom:0.6rem">
-      <div style="font-size:0.72rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">Points Remaining</div>
+      <div style="font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">Points Remaining</div>
       <div class="pb-remaining" style="font-size:2rem;font-weight:bold;color:${color}">${remaining}${extra} <span style="font-size:1rem;font-weight:normal;color:var(--text-dim)">/ ${PB_BUDGET}</span></div>
     </div>
     <table style="width:100%;border-collapse:collapse">${rows}</table>`;
@@ -11107,14 +11099,14 @@ function _wizArraySection() {
         <option value="">—</option>
         ${options}
       </select>
-      ${total && bonus ? `<div style="font-size:0.7rem;color:var(--gold);margin-top:0.15rem">${assigned} + ${bonus} = <strong>${total}</strong></div>` : ''}
+      ${total && bonus ? `<div style="font-size:0.9rem;color:var(--gold);margin-top:0.15rem">${assigned} + ${bonus} = <strong>${total}</strong></div>` : ''}
     </div>`;
   }).join('');
 
   const allAssigned = ABILITIES.every(a => assign[a] !== undefined);
-  return `<p style="font-size:0.75rem;color:var(--text-dim);margin-bottom:0.5rem">Assign each value (15, 14, 13, 12, 10, 8) to one ability.</p>
+  return `<p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">Assign each value (15, 14, 13, 12, 10, 8) to one ability.</p>
     <div class="wizard-ability-grid">${rows}</div>
-    ${allAssigned ? '<div style="text-align:center;font-size:0.8rem;color:var(--gold);margin-top:0.3rem">✦ All scores assigned</div>' : ''}`;
+    ${allAssigned ? '<div style="text-align:center;font-size:0.9rem;color:var(--gold);margin-top:0.3rem">✦ All scores assigned</div>' : ''}`;
 }
 
 function wiz_arrayAssign(ability, value) {
@@ -11140,13 +11132,13 @@ function _wizManualSection() {
       <label>${ABILITY_SHORT[a]}</label>
       <input type="number" value="${base}" min="3" max="18" oninput="wizardData.abilities['${a}']=+this.value||10;wizardData._manualSet=true;renderWizardStep(6)"
         style="width:100%;text-align:center;background:transparent;border:none;border-bottom:1px solid rgba(var(--accent-rgb),0.3);color:var(--gold);font-size:1.2rem;font-weight:bold;font-family:inherit">
-      ${bonus ? `<div style="font-size:0.7rem;color:var(--gold);margin-top:0.15rem">${base} + ${bonus} = <strong>${total}</strong></div>` : ''}
-      ${rollInfo ? `<div style="font-size:0.65rem;color:var(--text-dim);margin-top:0.1rem">🎲 ${rollInfo}</div>` : ''}
-      <button class="btn btn-sm" style="margin-top:0.25rem;font-size:0.65rem;padding:0.1rem 0.3rem" onclick="wiz_rollSingle('${a}')">Roll</button>
+      ${bonus ? `<div style="font-size:0.9rem;color:var(--gold);margin-top:0.15rem">${base} + ${bonus} = <strong>${total}</strong></div>` : ''}
+      ${rollInfo ? `<div style="font-size:0.9rem;color:var(--text-dim);margin-top:0.1rem">🎲 ${rollInfo}</div>` : ''}
+      <button class="btn btn-sm" style="margin-top:0.25rem;font-size:0.9rem;padding:0.1rem 0.3rem" onclick="wiz_rollSingle('${a}')">Roll</button>
     </div>`;
   }).join('');
 
-  return `<p style="font-size:0.75rem;color:var(--text-dim);margin-bottom:0.5rem">Enter scores manually or roll 4d6 drop lowest.</p>
+  return `<p style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">Enter scores manually or roll 4d6 drop lowest.</p>
     <div style="display:flex;gap:0.4rem;justify-content:center;margin-bottom:0.5rem">
       <button class="btn btn-sm" onclick="wiz_rollAll()">🎲 Roll All (4d6 drop lowest)</button>
       <button class="btn btn-sm" onclick="wiz_rollAll()">Reroll All</button>
@@ -11371,7 +11363,7 @@ async function _retrySaveSetupChar() {
       <div style="font-size:3rem">✦</div>
       <h1>${esc(ch.name)} is ready!</h1>
       <p style="color:var(--text-dim)">Bookmark this link — it's your personal character sheet.</p>
-      <div style="margin:1.5rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.85rem">
+      <div style="margin:1.5rem 0;padding:1rem;background:var(--surface2);border-radius:8px;word-break:break-all;font-family:monospace;font-size:0.9rem">
         ${esc(playerLink)}
       </div>
       <button class="btn btn-primary" onclick="navigator.clipboard.writeText('${safeLink}').then(()=>showToast('Link copied!'))">Copy Link</button>
@@ -11400,7 +11392,7 @@ function openStartingProfsModal(ch) {
   ).join('');
   const allProfs = [...(data.armor||[]), ...(data.weapons||[]), ...(data.tools||[])];
   const profSection = allProfs.length ? `
-    <div class="cs-field-label" style="margin:0.75rem 0 0.35rem">Armor, Weapons &amp; Tools <span style="font-size:0.7rem;opacity:0.6">(granted)</span></div>
+    <div class="cs-field-label" style="margin:0.75rem 0 0.35rem">Armor, Weapons &amp; Tools <span style="font-size:0.9rem;opacity:0.6">(granted)</span></div>
     <div class="sp-saves-list">${allProfs.map(p =>
       `<label class="sp-save-row sp-save-granted">
         <input type="checkbox" checked disabled>
@@ -11409,8 +11401,8 @@ function openStartingProfsModal(ch) {
     ).join('')}</div>` : '';
   openModal(`
     <h2 style="color:${color}">${CLASS_ICONS[cls]||''} ${cls} Starting Proficiencies</h2>
-    <p style="font-size:0.8rem;color:var(--text-dim);margin:0 0 0.75rem">These proficiencies are granted at character creation.</p>
-    <div class="cs-field-label" style="margin-bottom:0.35rem">Saving Throws <span style="font-size:0.7rem;opacity:0.6">(granted)</span></div>
+    <p style="font-size:0.9rem;color:var(--text-dim);margin:0 0 0.75rem">These proficiencies are granted at character creation.</p>
+    <div class="cs-field-label" style="margin-bottom:0.35rem">Saving Throws <span style="font-size:0.9rem;opacity:0.6">(granted)</span></div>
     <div class="sp-saves-list">${saveRows}</div>
     ${profSection}
     <div class="cs-field-label" style="margin:0.75rem 0 0.35rem">
@@ -11572,7 +11564,7 @@ const THEMES = {
     name: 'Crimson',
     accent: '#ef4444', accentRGB: '239,68,68', gold: '#fca5a5', goldLt: '#fecaca',
     bg: '#1a0808', surface: '#250d0d', surface2: '#301212',
-    hpGradient: 'linear-gradient(90deg, #fb923c, #ef4444)',
+    hpGradient: 'linear-gradient(90deg, #fb923c, #ef4444)', textDim: '#bb9494',
   },
   maroon: {
     name: 'Maroon',
@@ -11584,7 +11576,7 @@ const THEMES = {
     name: 'Sapphire',
     accent: '#60a5fa', accentRGB: '96,165,250', gold: '#93c5fd', goldLt: '#bfdbfe',
     bg: '#0a0f1a', surface: '#101525', surface2: '#161e30',
-    hpGradient: 'linear-gradient(90deg, #22d3ee, #60a5fa)',
+    hpGradient: 'linear-gradient(90deg, #22d3ee, #60a5fa)', textDim: '#8f9dba',
   },
   'powder-blue': {
     name: 'Powder Blue',
@@ -11596,7 +11588,7 @@ const THEMES = {
     name: 'Rose Gold',
     accent: '#f472b6', accentRGB: '244,114,182', gold: '#fbcfe8', goldLt: '#fce7f3',
     bg: '#1a0d14', surface: '#251018', surface2: '#30141e',
-    hpGradient: 'linear-gradient(90deg, #fcd34d, #f472b6)',
+    hpGradient: 'linear-gradient(90deg, #fcd34d, #f472b6)', textDim: '#bd9bab',
   },
   blush: {
     name: 'Blush',
@@ -11606,7 +11598,7 @@ const THEMES = {
   },
 };
 
-const THEME_STORAGE_KEY = 'dnd_theme_v1';
+const THEME_STORAGE_KEY = practiceKey('dnd_theme_v1');
 
 // Convert hex (#rrggbb) to RGB object
 function _hexToRgb(hex) {
@@ -11679,6 +11671,10 @@ function applyTheme(themeKey) {
   root.style.setProperty('--tint2-rgb',   theme.tint2RGB || _mix(theme.bg, theme.accent, 0.24).slice(4, -1));
   root.style.setProperty('--portrait-bg', theme.portraitBg || `linear-gradient(135deg, ${_mix(theme.bg, theme.accent, 0.1)} 0%, ${_mix(theme.bg, theme.accent, 0.18)} 40%, ${_mix(theme.bg, theme.accent, 0.3)} 100%)`);
   root.style.setProperty('--text-dim',    theme.textDim || '#857fa8');
+  const hp = String(theme.hpGradient || '').match(/#[0-9a-f]{6}/gi) || ['#ec4899', '#9b6dff'];
+  root.style.setProperty('--hp1', hp[0]);
+  root.style.setProperty('--hp2', hp[1] || hp[0]);
+  Look.paint(THEMES[themeKey] ? themeKey : 'arcane', { a: theme.accent, g: theme.gold, l: theme.goldLt || '#ffffff', b: theme.bg });
   // Also update body backgroundColor for the hard-coded base
   document.body.style.backgroundColor = theme.bg;
   try { localStorage.setItem(THEME_STORAGE_KEY, themeKey); } catch (e) {}
@@ -11688,45 +11684,21 @@ function applyTheme(themeKey) {
 function renderThemeSwatches(selectedKey) {
   const dd = document.getElementById('theme-dropdown');
   if (!dd) return;
-  const items = Object.entries(THEMES).map(([key, t]) => `
-    <div class="theme-swatch-item" onclick="applyTheme('${key}')">
-      <div class="theme-swatch ${key === selectedKey ? 'selected' : ''}" style="background:${t.accent}"></div>
-      <div class="theme-name">${t.name}</div>
-    </div>
-  `).join('');
-  dd.innerHTML = `<div class="theme-dropdown-title">✾ Color Theme</div>
-    <div class="theme-swatch-list">${items}</div>`;
+  dd.innerHTML = `<div class="theme-swatch-list" role="group" aria-label="Theme">${Object.entries(THEMES).map(([key, t]) => `
+    <button class="theme-swatch-item" onclick="applyTheme('${key}')" aria-pressed="${key === selectedKey}">
+      <span class="theme-swatch" style="background:radial-gradient(circle at 35% 30%,#fff9,transparent 45%),radial-gradient(circle,${t.accent} 45%,${t.bg} 100%)"></span>
+      <span class="theme-name">${t.name}</span>
+    </button>`).join('')}</div>`;
 }
 
-function toggleThemeDropdown(e) {
-  if (e) e.stopPropagation();
-  const dd = document.getElementById('theme-dropdown');
-  if (!dd) return;
-  const isHidden = dd.classList.contains('hidden');
-  if (isHidden) {
-    const current = (() => { try { return localStorage.getItem(THEME_STORAGE_KEY) || 'arcane'; } catch (e) { return 'arcane'; } })();
-    renderThemeSwatches(current);
-    dd.classList.remove('hidden');
-    // Close on outside click (next tick so this click doesn't trigger it)
-    setTimeout(() => {
-      document.addEventListener('click', _closeThemeDropdownOnOutside, { once: true });
-    }, 0);
-  } else {
-    dd.classList.add('hidden');
-  }
-}
-
-function _closeThemeDropdownOnOutside(e) {
-  const dd = document.getElementById('theme-dropdown');
-  const btn = document.getElementById('theme-btn');
-  if (!dd || dd.classList.contains('hidden')) return;
-  if (dd.contains(e.target) || (btn && btn.contains(e.target))) {
-    // Re-register listener — swatch clicks re-render but should not close dropdown
-    document.addEventListener('click', _closeThemeDropdownOnOutside, { once: true });
-    return;
-  }
-  dd.classList.add('hidden');
-}
+// ── Menu (header) ─────────────────────────────────────────────────────────────
+function setCalmBackground(on) { Look.setCalm(on); }
+function _closeAppMenu() { document.getElementById('app-menu')?.removeAttribute('open'); }
+// Closes on a click elsewhere, and once Export, Import or Sign out has been used
+document.addEventListener('click', e => { const m = document.getElementById('app-menu'); if (m?.open && (!m.contains(e.target) || e.target.closest('button.menu-item'))) _closeAppMenu(); });
+document.addEventListener('change', e => { if (e.target.id === 'import-file') _closeAppMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') _closeAppMenu(); });
+document.addEventListener('DOMContentLoaded', () => { const c = document.getElementById('calm-toggle'); if (c) c.checked = Look.calm; });
 
 // Restore theme on load
 (function _initTheme() {
@@ -11749,95 +11721,19 @@ function _prefersReducedMotion() {
   return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-// Background particle system: tiny drifting purple dots & occasional ✦ glyphs
-(function _initBgParticles() {
-  if (typeof document === 'undefined') return;
-  if (_prefersReducedMotion()) return;
-
-  function start() {
-    if (document.getElementById('bg-particles')) return;
-    const canvas = document.createElement('canvas');
-    canvas.id = 'bg-particles';
-    (document.body || document.documentElement).appendChild(canvas);
-    const ctx = canvas.getContext('2d');
-
-    let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
-    function resize() {
-      W = window.innerWidth; H = window.innerHeight;
-      canvas.width = W * DPR; canvas.height = H * DPR;
-      canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    }
-    resize();
-    window.addEventListener('resize', resize);
-
-    const MAX = 35;
-    const particles = [];
-    function spawn() {
-      particles.push({
-        x: Math.random() * W,
-        y: H + 8,
-        vy: 0.18 + Math.random() * 0.35,
-        size: 1 + Math.random() * 1.3,
-        life: 0,
-        maxLife: 6000 + Math.random() * 4000,
-        drift: (Math.random() - 0.5) * 0.22,
-        glyph: Math.random() < 0.13 ? '✦' : null
-      });
-    }
-
-    let last = performance.now();
-    function tick(now) {
-      requestAnimationFrame(tick);
-      if (document.hidden) { last = now; return; }
-      const dt = Math.min(50, now - last);
-      last = now;
-
-      if (particles.length < MAX && Math.random() < 0.015 * dt) spawn();
-
-      ctx.clearRect(0, 0, W, H);
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        p.life += dt;
-        if (p.life > p.maxLife) { particles.splice(i, 1); continue; }
-        p.y -= p.vy;
-        p.x += p.drift;
-        const t = p.life / p.maxLife;
-        const alpha = t < 0.15 ? t / 0.15 : (1 - t) * 0.65;
-        if (p.glyph) {
-          ctx.fillStyle = 'rgba(196,180,84,' + (alpha * 0.55).toFixed(3) + ')';
-          ctx.font = Math.round(8 + p.size * 3) + 'px serif';
-          ctx.fillText(p.glyph, p.x, p.y);
-        } else {
-          ctx.fillStyle = 'rgba(var(--accent-rgb),' + (alpha * 0.45).toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-    requestAnimationFrame(tick);
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
-})();
-
 // ── Animation trigger helpers ─────────────────────────────────────────────────
-function _flashHPDamage() {
-  if (_prefersReducedMotion()) return;
-  const btn = document.querySelector('.hp-dmg-btn');
-  if (btn) { btn.classList.remove('flash'); void btn.offsetWidth; btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 400); }
-  const val = document.getElementById('hp-current-val');
-  if (val) { val.classList.remove('hp-shake'); void val.offsetWidth; val.classList.add('hp-shake'); setTimeout(() => val.classList.remove('hp-shake'), 400); }
-}
-
-function _flashHPHeal() {
-  if (_prefersReducedMotion()) return;
-  const btn = document.querySelector('.hp-heal-btn');
-  if (btn) { btn.classList.remove('flash'); void btn.offsetWidth; btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 400); }
-  const val = document.getElementById('hp-current-val');
-  if (val) { val.classList.remove('hp-bounce'); void val.offsetWidth; val.classList.add('hp-bounce'); setTimeout(() => val.classList.remove('hp-bounce'), 400); }
+// A number floats up from the portrait and sparks fly; quick presses add up into one number
+let _fxTotal = 0, _fxTimer = 0;
+function _hpFx(change) {
+  const box = document.getElementById('cs-portrait'); if (!box || !change) return;
+  if (Math.sign(_fxTotal) !== Math.sign(change)) _fxTotal = 0;
+  _fxTotal += change; clearTimeout(_fxTimer); _fxTimer = setTimeout(() => { _fxTotal = 0; }, 1100);
+  document.querySelector('.hp-float')?.remove();
+  const el = document.createElement('div');
+  el.className = 'hp-float ' + (_fxTotal < 0 ? 'is-loss' : 'is-gain'); el.textContent = (_fxTotal < 0 ? '−' : '+') + Math.abs(_fxTotal); el.setAttribute('aria-hidden', 'true');
+  box.appendChild(el); setTimeout(() => el.remove(), 1400);
+  const r = box.querySelector('.portrait-frame').getBoundingClientRect();
+  Look.burst(r.x + r.width / 2, r.y + r.height / 2, change < 0 ? '#e0564a' : '#8fdc84', change < 0 ? .09 : -.05, Math.abs(change) === 1 ? 10 : 46);
 }
 
 function _popSpellSlot(level, index) {

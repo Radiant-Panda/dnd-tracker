@@ -138,13 +138,13 @@ const { launch, openApp } = require('./browser');
       check('a long rest restores uses and HP', dragon.uses[fire.key] === 0 && dragon.hp === dragon.maxHP, { uses: dragon.uses, hp: dragon.hp });
       // Review focus: no stat block, and old object-shaped senses
       const p = db.companions[makeCompanion(plain.id, aria.id)];
-      check('a companion without a stat block renders AC and HP', /AC/.test(renderCompanionSheet(p)) && /HP/.test(renderCompanionSheet(p)), null);
+      check('a companion without a stat block renders AC and HP', /Armor/.test(renderCompanionSheet(p)) && /Hit points/.test(renderCompanionSheet(p)), null);
       const oldSenses = { ...monsterBlock('Goblin'), senses: { passive_perception: 9 } };
       check('old object-shaped senses still render', /passive perception 9/.test(renderCombatantStatBlock(oldSenses, null, { quickBar: false })), null);
       app.innerHTML = renderCompanionSheet(comp);
       const atkBtn = [...app.querySelectorAll('.action-quick-btn')].find(b => b.querySelector('.action-badge'));
       atkBtn?.click();
-      check('attack buttons open the roll pop-up', !!document.querySelector('.action-popover .attack-roll-btn'), document.querySelector('.action-popover')?.innerHTML?.slice(0, 120));
+      check('attack buttons open the roll pop-up', !!document.querySelector('.action-popover')?.closest('.action-row').querySelector('.attack-roll-btn'), document.querySelector('.action-popover')?.innerHTML?.slice(0, 120));
     } catch (e) { check('companion sheet runs', false, e.message + ' ' + (e.stack || '').split('\n')[1]); }
   });
 

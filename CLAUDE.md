@@ -17,6 +17,8 @@ Live at https://dungeons-and-dragons-edd42.web.app. It used to be called "D&D tr
 - Browser tests: `cd tests && node run-browser-tests.js`. They use puppeteer-core with Chrome and open `index.html` from disk, so no server is needed.
 - Firestore rules tests (`tests/rules/`) need the Firestore emulator and Java 21+. This PC has Java 8, so use a portable Temurin 21 (download the Adoptium zip into the scratchpad; in Git Bash put its `bin` on PATH with a `cygpath -u` path, or firebase-tools still finds Java 8). Run: `cd tests/rules && npx firebase emulators:exec --only firestore --project demo-dnd "node combat-requests.rules.test.js && node companions.rules.test.js"`.
 - Browser test gotchas: `await fetchAllSpells()` before casting (spells load lazily); `closeModal` only hides the modal (clear `#modal-content` yourself); `showConfirm` needs its `.btn-danger` clicked.
+- Practice mode: `http://localhost:5173/?practice=1` runs without the database and with its own storage (`practice.js`). Use it for trying the redesign; plain localhost signs in to the REAL data.
+- `inventory.browser.test.js` compares every action, field and saved-data path with `tests/inventory-baseline.json`. Never re-write the baseline to hide a loss: list intended moves in `tests/inventory-moved.json` with a reason. New windows go in `tests/sample-campaign.js`.
 - Use TDD for new rules logic: put it in a `*-rules.js` module with a node test.
 
 ## 5e rules reference
@@ -40,6 +42,12 @@ Check rules questions against these instead of answering from memory. Both cover
 
 ## Key patterns
 
+- Look: `look.css` loads after `style.css` and wins; `look.js` (global `Look`) paints the forest for each theme, the drifting lights, sparks, the HP ring and emblems. No endless CSS animations and no large blurs or masks: a pulsing glow once locked up the owner's PC in Firefox, and `look.browser.test.js` fails on any infinite animation. Fonts are in `fonts/`.
+- Character sheet: the top (`renderSheetTop`), the side (abilities, saves, skills) and five tabs (`SHEET_TABS`, `showSheetTab`). After an HP change call `updateHPDisplay()`, which redraws only the top and hit dice. The open tab is kept per browser, never in campaign data.
+- NPC page and companion sheet borrow the sheet's pieces (`cs-sheet`, `_pagePortraitHtml`, `_emblemHtml`). Cards use `_whoPic`. `screens.browser.test.js` fails on any text under 13.5px.
+- Combat screen: drawn by `combat-view.js` (view state in memory only: `_combatSel`, `_combatPreview`, `_combatStatOpen`); the rules stay in `app.js`. Use `_asPlayer()` for what players may see, so "See what players see" stays honest. HP changes go through `_addUndo`/`_undoable`. Undo is offered only while nothing newer touched the same creature.
+- Rolls in the fight: `_actionRolls` (memory only) holds each roll and who it hit. `_rollReq` gives the choice the same shape as a player's request, so `_reqTargetRows` and `_applyTargetRows` do the maths, log line and Undo for both. Characters' attacks in the panel are `.action-row`s with `data-type="attack"`. Players' rolls open the send form filled in (`sendRollToGm`). Never redraw the target list while a number is being typed; it swallows the press on Apply.
+- Portraits: `portraitX/Y/Zoom/Tilt` go through `_portraitPose`, which cleans the numbers. Companions and NPCs use the same tools (`_portraitTarget`); a linked NPC's picture and HP live on the companion card. `portraitTilt` on companions is written only when it changes (`_tiltPatch`), and needs the matching `firestore.rules` live first.
 - `migrateCampaign(c)` and `migrateCharacter(ch)` handle data migrations. `migrateCharacter` must stay side-effect free: a `saveData` call inside it once wiped data on load.
 - Resources: `syncClassResources(ch)` runs on every render and never refills `current`.
 - Subclass state lives in both `ch.subclass` and `ch.classes[i].subclass`. Always change it through `applySubclassForClass`.

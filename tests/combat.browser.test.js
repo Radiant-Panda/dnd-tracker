@@ -126,15 +126,15 @@ const { launch, openApp } = require('./browser');
     renderApp();
     const gi = getInitiative().combatants.findIndex(c => c.name === 'Goblin');
     toggleStatBlock(gi); showActionPopover(gi, 0, 'action');
-    const atkBtn = document.querySelector('.action-popover .attack-roll-btn');
-    check('attacks have a to-hit roll button', !!atkBtn, document.querySelector('.action-popover')?.innerHTML.slice(0, 200));
+    const atkBtn = document.querySelector('.action-row .attack-roll-btn');
+    check('attacks have a to-hit roll button', !!atkBtn, document.querySelector('.action-row')?.innerHTML.slice(0, 200));
     const rnd2 = Math.random; Math.random = () => 0.5; atkBtn?.click(); Math.random = rnd2;
-    check('…which rolls d20 + the bonus (11 + 4)', /15/.test(document.querySelector('.action-popover .attack-result')?.textContent || ''), document.querySelector('.action-popover .attack-result')?.textContent);
+    check('…which rolls d20 + the bonus (11 + 4)', /15/.test(document.querySelector('.action-row .attack-result')?.textContent || ''), document.querySelector('.action-row .attack-result')?.textContent);
 
     // 11. Conditions set in the tracker show on the character sheet
     ({ pc } = setup()); openConditionPicker(1); toggleCondition(1, 'Poisoned'); closeModal();
     currentCharId = pc.id; currentView = 'character'; renderApp();
-    const combatPanel = [...document.querySelectorAll('.sheet-panel')].find(p => p.querySelector('.cs-section-label')?.textContent.trim() === 'Combat');
+    const combatPanel = [...document.querySelectorAll('.sheet-panel')].find(p => p.querySelector('.cs-section-label')?.textContent.trim() === 'Conditions');
     check('tracker conditions show on the character sheet', /Poisoned/.test(combatPanel?.textContent || ''), null);
     currentView = 'campaign';
 

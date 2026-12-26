@@ -2,7 +2,7 @@
 // Pure logic (no DOM): limited-use abilities in stat blocks, cleaned ability names,
 // building a companion record from an NPC, and which fields a player may change.
 
-const COMPANION_PLAY_FIELDS = ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY'];
+const COMPANION_PLAY_FIELDS = ['hp', 'tempHP', 'conditions', 'uses', 'portrait', 'portraitZoom', 'portraitX', 'portraitY', 'portraitTilt'];
 const COMPANION_FULL_FIELDS = COMPANION_PLAY_FIELDS.concat(['name', 'role', 'race', 'location', 'ac', 'maxHP', 'initBonus',
   'statBlock', 'statSource', 'legendaryMax']);
 const _CP_SECTIONS = ['traits', 'actions', 'bonus_actions', 'reactions', 'legendary_actions'];
@@ -84,6 +84,7 @@ function buildCompanionRecord(npc, ownerCharId, campaignId, id, shareToken) {
     ac: npc.ac ?? 10, maxHP: npc.maxHP ?? 10, initBonus: companionInitBonus(npc),
     hp: npc.hp ?? npc.maxHP ?? 10, tempHP: npc.tempHP || 0, conditions: [], uses: {},
     portrait: npc.portrait || null, portraitZoom: npc.portraitZoom ?? 100, portraitX: npc.portraitX ?? 50, portraitY: npc.portraitY ?? 50,
+    ...(npc.portraitTilt ? { portraitTilt: npc.portraitTilt } : {}),
   };
 }
 
@@ -96,6 +97,7 @@ function sanitizeCompanion(data, conditionNames) {
   c.ac = num(c.ac, 10); c.maxHP = num(c.maxHP, 10, 0); c.hp = num(c.hp, 0, 0); c.tempHP = num(c.tempHP, 0, 0);
   c.initBonus = num(c.initBonus, 0); c.legendaryMax = num(c.legendaryMax, 0, 0);
   c.portraitZoom = num(c.portraitZoom, 100); c.portraitX = num(c.portraitX, 50); c.portraitY = num(c.portraitY, 50);
+  if (c.portraitTilt !== undefined) c.portraitTilt = Math.min(180, num(c.portraitTilt, 0, -180));
   for (const k of ['name', 'role', 'race', 'location', 'statSource']) c[k] = str(c[k]);
   if (!['view', 'play', 'full'].includes(c.playerAccess)) c.playerAccess = 'view';
   const known = new Set(conditionNames || []);

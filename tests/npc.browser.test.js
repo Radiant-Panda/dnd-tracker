@@ -63,7 +63,7 @@ const { launch, openApp } = require('./browser');
 
     // 6. no doubled bullets in the header
     setup(); n = mk('Mysterious Stranger', '', '', '', 'Unknown'); showNpc(n.id);
-    const sub = document.querySelector('.section-header .text-dim')?.textContent.trim();
+    const sub = document.querySelector('.npc-sub')?.textContent.trim();
     check('blank fields leave no doubled or dangling bullets', !/•\s*•|^•|•$/.test(sub), sub);
 
     // 7. unnamed NPCs get a readable name in combat

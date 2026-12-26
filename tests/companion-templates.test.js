@@ -202,4 +202,9 @@ test('staleConcentrationCompanions finds summons whose spell ended', () => {
   assert.deepStrictEqual(R.staleConcentrationCompanions({ ...ch, activeConcentration: null }).map(c => c.id), ['a', 'b']);
 });
 
+test('an own companion keeps its picture tilt, in range', () => {
+  const key = 'Steel Defender|TCE', tilt = v => R.sanitizeOwnCompanion({ templateKey: key, portraitTilt: v }, []).portraitTilt;
+  assert.strictEqual(tilt(-20), -20); assert.strictEqual(tilt(-999), -180); assert.strictEqual(tilt('x'), undefined); assert.strictEqual(tilt(undefined), undefined);
+});
+
 console.log(`\n${passed} passed`);

@@ -4,17 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tiny Tome</title>
-  <link rel="stylesheet" href="style.css?v=114">
+  <link rel="stylesheet" href="style.css?v=115">
+  <link rel="stylesheet" href="look.css?v=6">
 </head>
 <body>
-  <!-- Background floral accents — balanced symmetrical layout -->
-  <div id="bg-florals">
-    <span class="bg-floral" style="position:fixed; top:30%; left:-3rem; font-size:8rem; opacity:0.025; transform:rotate(-10deg)">✾</span>
-    <span class="bg-floral" style="position:fixed; bottom:25%; right:-3rem; font-size:8rem; opacity:0.025; transform:rotate(10deg)">✾</span>
-    <span class="bg-floral" style="position:fixed; top:60%; left:20%; font-size:4rem; opacity:0.02; transform:rotate(5deg)">✾</span>
-    <span class="bg-floral" style="position:fixed; top:20%; right:20%; font-size:4rem; opacity:0.02; transform:rotate(-5deg)">✾</span>
-  </div>
-
   <!-- Auth gate — shown when not signed in -->
   <div id="auth-gate" class="auth-gate">
     <div class="auth-card">
@@ -31,20 +24,22 @@
 
   <header id="app-header" style="display:none">
     <div class="header-inner">
-      <h1 class="site-title" id="site-title" onclick="showCampaigns()">✾ Tiny Tome</h1>
+      <h1 class="site-title" id="site-title" onclick="showCampaigns()">Tiny Tome</h1>
       <nav id="breadcrumb"></nav>
       <div id="char-selector-wrap"></div>
       <div class="header-actions">
-        <button class="btn btn-sm" onclick="exportData()" title="Export all data as JSON">Export</button>
-        <label class="btn btn-sm" title="Import data from JSON">
-          Import
-          <input type="file" id="import-file" accept=".json" onchange="importData(event)" style="display:none">
-        </label>
-        <div class="theme-wrap">
-          <button class="btn btn-sm theme-btn" id="theme-btn" onclick="toggleThemeDropdown(event)" title="Change color theme" aria-label="Change color theme">🎨</button>
-          <div class="theme-dropdown hidden" id="theme-dropdown"></div>
-        </div>
-        <button class="btn btn-sm" onclick="signOut()" title="Sign out">Sign out</button>
+        <details class="app-menu" id="app-menu">
+          <summary class="btn btn-sm">Menu</summary>
+          <div class="app-menu-panel">
+            <div class="theme-dropdown" id="theme-dropdown"></div>
+            <label class="menu-check"><input type="checkbox" id="calm-toggle" onchange="setCalmBackground(this.checked)"> Calm background</label>
+            <button class="menu-item gm-only" onclick="exportData()" title="Export all data as JSON">Export</button>
+            <label class="menu-item gm-only" title="Import data from JSON">Import
+              <input type="file" id="import-file" accept=".json" onchange="importData(event)">
+            </label>
+            <button class="menu-item gm-only" onclick="signOut()">Sign out</button>
+          </div>
+        </details>
       </div>
     </div>
   </header>
@@ -86,11 +81,14 @@
   <script src="rules-text.js?v=2"></script>
   <script src="encumbrance-rules.js?v=1"></script>
   <script src="senses-rules.js?v=1"></script>
-  <script src="companion-rules.js?v=2"></script>
-  <script src="companion-templates-rules.js?v=1"></script>
+  <script src="companion-rules.js?v=3"></script>
+  <script src="companion-templates-rules.js?v=2"></script>
   <script src="damage-rules.js?v=1"></script>
-  <script src="attack-rules.js?v=1"></script>
+  <script src="attack-rules.js?v=3"></script>
   <script src="data/cantrip_damage.js?v=1"></script>
-  <script src="app.js?v=209"></script>
+  <script src="practice.js?v=1"></script>
+  <script src="look.js?v=2"></script>
+  <script src="combat-view.js?v=3"></script>
+  <script src="app.js?v=214"></script>
 </body>
 </html>

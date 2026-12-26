@@ -87,4 +87,12 @@ test('sanitizeCompanion only accepts embedded image art', () => {
   assert.strictEqual(C.sanitizeCompanion({ portrait: 'data:image/jpeg;base64,AAAA' }, []).portrait, 'data:image/jpeg;base64,AAAA');
 });
 
+test('picture tilt travels with the card and is kept in range', () => {
+  assert.strictEqual(C.buildCompanionRecord({ id: 'n', portraitTilt: 12 }, 'pc', 'c', 'i', 't').portraitTilt, 12);
+  assert.strictEqual('portraitTilt' in C.sanitizeCompanion({}, []), false);
+  assert.strictEqual(C.sanitizeCompanion({ portraitTilt: 999 }, []).portraitTilt, 180);
+  assert.strictEqual(C.sanitizeCompanion({ portraitTilt: '1deg)"><b>' }, []).portraitTilt, 0);
+  assert.ok(C.companionFieldsFor('play').includes('portraitTilt') && !C.companionFieldsFor('view').includes('portraitTilt'));
+});
+
 console.log(`\n${passed} passed`);
