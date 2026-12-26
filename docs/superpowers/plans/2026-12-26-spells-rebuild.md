@@ -43,15 +43,15 @@
 `Sub = { spells: Grant[], variants?: { [name]: Grant[] }, choose?: { l, count, filter }[], expanded?: { l?: classLevel, sl?: spellLevel, n?: name, all?: filter }[], expandedVariants? }`.
 `filter = { levels?: number[], classes?: string[], school?: string, names?: string[] }`. Spell names use the spelling in `spells.json`.
 
-- [ ] Write `tests/granted-spells.test.js`, asserting:
+- [x] Write `tests/granted-spells.test.js`, asserting:
   - Ranger 2024 has Hunter's Mark at 1; Paladin 2024 Divine Smite 2 and Find Steed 5; Druid 2024 Speak with Animals 1; Warlock 2024 Contact Other Plane 9; Bard 2024 Power Word Heal and Power Word Kill 20.
   - Life Domain 2024: Bless at 3, Revivify at 5. Life Domain 2014: Bless at 1.
   - Circle of the Moon 2014 has only Alter Self at 14. Circle of the Land 2024 has four variants.
   - The Genie, Divine Soul and Lunar Sorcery exist; The Fiend 2014 has `expanded` and no `spells`.
   - Every spell name exists in `spells.json`. Every subclass in `SUBCLASS_DATA` whose 5etools entry has `additionalSpells` resolves through `grantSub(cls, name, ed)`.
-- [ ] Run it; it fails because the data file is missing.
-- [ ] Write `data/build-granted-spells.js`. `prepared`, `known` and `innate` become `spells`; `{choose}` becomes `choose`; named blocks become variants. A tag `#c` and `|xphb` are stripped. If 2014 and 2024 share a name, both are kept.
-- [ ] Generate, run until it passes, commit.
+- [x] Run it; it fails because the data file is missing.
+- [x] Write `data/build-granted-spells.js`. `prepared`, `known` and `innate` become `spells`; `{choose}` becomes `choose`; named blocks become variants. A tag `#c` and `|xphb` are stripped. If 2014 and 2024 share a name, both are kept.
+- [x] Generate, run until it passes, commit.
 
 ### Task 2: Reading a character (`spellbook-rules.js`)
 
@@ -64,7 +64,7 @@
   `Section = { cls, level, kind, max, counts: { cantrips, prepared, known }, limits: { cantrips, prepared, known }, left, variant? }`.
 - `spellReason(ch, spell): { group: 'add'|'later'|'other', classes, text }`.
 
-- [ ] Write `tests/spellbook.test.js`, asserting:
+- [x] Write `tests/spellbook.test.js`, asserting:
   - Cleric 3 (Life) / Fighter 8 gets the level 3 domain spells and nothing higher; Cleric 5 gets Revivify; free spells are not counted.
   - A saved untagged Bless on a Life Cleric appears once, as the free one. A saved Bless with `_cls: 'Cleric'` is a chosen one.
   - Swap Bless for Alarm: Alarm is free with `was: 'Bless'`, and the saved Bless is hidden. `null` removes it. A swap for a missing grant is ignored.
@@ -77,30 +77,30 @@
   - Spells above the level, or of a class that is gone, stay listed with a `note`.
   - `spellReason`: Heal for Cleric 5 is `later`, "Unlocks at Cleric level 11"; Healing Spirit for a Cleric is `other`.
   - `JSON.stringify(ch)` is the same before and after `spellbookView`.
-- [ ] Run to see it fail; implement; pass; commit.
+- [x] Run to see it fail; implement; pass; commit.
 
 ### Task 3: Changing a character, and slot totals
 
 **Produces (in `spellbook-rules.js`, changing `ch` only):** `addSpell(ch, spell, cls)`, `removeSpell(ch, entry)`, `setPrepared(ch, entry, on)`, `moveSpell(ch, entry, cls)`, `setSwap(ch, grantId, name | null | undefined)` (undefined restores), `slotTotals(ch): { slots, pact, pactLevel, changed }`, `captureSlotExtra(ch)`.
 
-- [ ] Add tests: a Cleric's added spell goes in both lists with `_cls`; a Wizard's only in `known`; a 2014 Sorcerer's only in `known`; a 2024 Sorcerer's in both; cantrips only in `known`. The same spell can be held by two classes, and removing one keeps the other. Removing a free spell stores `null`. A +1 first-level slot survives a level and a subclass change; "normal totals" clears it. Raising a total gives a ready slot.
-- [ ] Fail; implement; `applySpellSlots` in `app.js` uses `slotTotals`, and class, level and subclass changes call `captureSlotExtra` first; pass; commit.
+- [x] Add tests: a Cleric's added spell goes in both lists with `_cls`; a Wizard's only in `known`; a 2014 Sorcerer's only in `known`; a 2024 Sorcerer's in both; cantrips only in `known`. The same spell can be held by two classes, and removing one keeps the other. Removing a free spell stores `null`. A +1 first-level slot survives a level and a subclass change; "normal totals" clears it. Raising a total gives a ready slot.
+- [x] Fail; implement; `applySpellSlots` in `app.js` uses `slotTotals`, and class, level and subclass changes call `captureSlotExtra` first; pass; commit.
 
 ### Task 4: The Spells page (`spells-view.js`)
 
 **Consumes:** Tasks 2 and 3, `Look.sigil`, `renderRulesText`. **Produces:** `renderSpellsSection(ch)`, `updateSpellsPage()`, `spellsLeft(ch)`, `_book(ch)` (view using `_spellByName` and custom spells).
 
-- [ ] Write `tests/spells-page.browser.test.js` for: sections with counts; star slots with labels, only for levels held; Warlock group; "Adjust slots and bonuses"; typing "heal" gives the four groups in order and keeps focus and cursor; open row with Prepare, Swap, Move, Remove, Edit; "Ready to cast, by level"; land picker; tab label count; a Fighter with only a feat spell; player view; drawing leaves the character's JSON unchanged.
-- [ ] Fail; build to match `spells-v2.html`; remove the old views from `app.js` and their CSS; pass; commit.
+- [x] Write `tests/spells-page.browser.test.js` for: sections with counts; star slots with labels, only for levels held; Warlock group; "Adjust slots and bonuses"; typing "heal" gives the four groups in order and keeps focus and cursor; open row with Prepare, Swap, Move, Remove, Edit; "Ready to cast, by level"; land picker; tab label count; a Fighter with only a feat spell; player view; drawing leaves the character's JSON unchanged.
+- [x] Fail; build to match `spells-v2.html`; remove the old views from `app.js` and their CSS; pass; commit.
 
 ### Task 5: Choose spells, casting, other readers
 
-- [ ] Add browser tests: Choose shows the whole list without "show more"; school, book, ritual and concentration filters; side panel; swap, undo and cancel; "Every spell" with the level cap; over-limit and over-level warnings that still add; custom spell create, edit and delete; a bare-name spell has no Cast; the cast window offers the feat's free use, the arcanum, slots, Warlock slot and ritual, and spends the right one; a concentration cantrip shows at once; companion choices and the cantrip picker include free spells; subclass change drops only untagged old spells.
-- [ ] Fail; implement; repoint `_ownCompanionChoices`, `_cantripChoices`, `_cantripAbility` and `_removeSubclassSpells`; the Subclass window keeps its tables and links to the page; pass; commit.
+- [x] Add browser tests: Choose shows the whole list without "show more"; school, book, ritual and concentration filters; side panel; swap, undo and cancel; "Every spell" with the level cap; over-limit and over-level warnings that still add; custom spell create, edit and delete; a bare-name spell has no Cast; the cast window offers the feat's free use, the arcanum, slots, Warlock slot and ritual, and spends the right one; a concentration cantrip shows at once; companion choices and the cantrip picker include free spells; subclass change drops only untagged old spells.
+- [x] Fail; implement; repoint `_ownCompanionChoices`, `_cantripChoices`, `_cantripAbility` and `_removeSubclassSpells`; the Subclass window keeps its tables and links to the page; pass; commit.
 
 ### Task 6: Final checks
 
-- [ ] Update `tests/spells.browser.test.js` where buttons moved, keeping each behavior it protects. Extend the sample campaign; list moved actions with reasons in `inventory-moved.json`.
-- [ ] Old data: characters of each kind saved by `master` open in the new version with the same spells, preparation and slots; ones edited in the new version open in `master` (use a `git worktree` of `master` in the scratchpad).
-- [ ] All unit and browser tests; 390px; every theme; Firefox timing with every spell showing.
-- [ ] Update `CLAUDE.md`, bump versions, review the whole diff, commit. Hand to Kiana in practice mode.
+- [x] Update `tests/spells.browser.test.js` where buttons moved, keeping each behavior it protects. Extend the sample campaign; list moved actions with reasons in `inventory-moved.json`.
+- [x] Old data: characters of each kind saved by `master` open in the new version with the same spells, preparation and slots; ones edited in the new version open in `master` (use a `git worktree` of `master` in the scratchpad).
+- [x] All unit and browser tests; 390px; every theme; Firefox timing with every spell showing.
+- [x] Update `CLAUDE.md`, bump versions, review the whole diff, commit. Hand to Kiana in practice mode.

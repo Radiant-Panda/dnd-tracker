@@ -41,13 +41,24 @@ function _spPageHtml(ch) {
   if (!sec) { _spv.choose = null; _spv.swap = null; }
   return sec ? _spChooseHtml(ch, book, sec) : _spHomeHtml(ch, book);
 }
-// Redraws the page in place, keeping the cursor in the search box
+// Runs a redraw, then puts the keyboard back where it was: the search box, or the same button on the same spell
+function _spKeepPlace(draw) {
+  const at = document.activeElement, page = document.getElementById('spells-page'); let back = null;
+  if (page && at && page.contains(at)) {
+    if (at.id === 'spell-q') { const sel = [at.selectionStart, at.selectionEnd]; back = () => { const n = document.getElementById('spell-q'); n?.focus({ preventScroll: true }); n?.setSelectionRange(...sel); }; }
+    else if (at.id) back = () => document.getElementById(at.id)?.focus({ preventScroll: true });
+    else if (at.closest('[data-key]')) {
+      const row = at.closest('[data-key]'), key = row.dataset.key, i = [...row.querySelectorAll('button')].indexOf(at), box = at.closest('.sp-tray') ? '.sp-tray ' : '';
+      back = () => { const r = [...document.querySelectorAll(`#spells-page ${box}[data-key]`)].find(x => x.dataset.key === key), b = r && [...r.querySelectorAll('button')]; if (b && b.length) b[Math.min(i, b.length - 1)].focus({ preventScroll: true }); };
+    }
+  }
+  draw(); if (back) back();
+}
+// Redraws the page in place
 function updateSpellsPage() {
   const page = document.getElementById('spells-page'), ch = _spChar(); if (!page || !ch) return;
   if (!allSpellsDb && !spellFetching) fetchAllSpells();
-  const q = document.activeElement?.id === 'spell-q' ? document.activeElement : null, at = q && [q.selectionStart, q.selectionEnd];
-  page.innerHTML = _spPageHtml(ch);
-  if (at) { const n = document.getElementById('spell-q'); n?.focus({ preventScroll: true }); n?.setSelectionRange(...at); }
+  _spKeepPlace(() => { page.innerHTML = _spPageHtml(ch); });
   _spTabCount(ch);
 }
 function _spTabLabel(ch) { const n = spellsLeft(ch); return n ? ` <span class="tab-left">${n} to choose</span>` : ''; }
@@ -171,7 +182,7 @@ function _spHomeList(ch, book, q) {
     const extra = [s.variant && `<label class="sp-variant">${esc(s.variant.sub)}: <select data-sub="${esc(s.variant.sub)}" onchange="spellVariant(this)"><option value="">Choose one…</option>${s.variant.options.map(o => `<option${o === s.variant.picked ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`,
       ...s.choices.map(c => `<span>${esc(c.source)} gives you a free spell. ${_spBtn('Pick a spell', 'spellSwap(this)', '', `data-id="${esc(c.id)}"`)}</span>`),
       ...s.removed.map(r => _spLink(`Put ${esc(r.name)} back`, 'spellPutBack(this)', `data-id="${esc(r.id)}"`))].filter(Boolean);
-    return `<section class="sp-section" data-cls="${esc(s.cls)}"><div class="sp-head"><h3>${esc(s.cls)} ${s.level}</h3>${_spCounts(s)}${s.kind ? _spBtn('Choose spells', 'spellChoose(this)') : ''}</div>
+    return `<section class="sp-section" data-cls="${esc(s.cls)}"><div class="sp-head"><h3>${esc(s.cls)} ${s.level}</h3><div class="sp-counts">${_spCounts(s)}</div>${s.kind ? _spBtn('Choose spells', 'spellChoose(this)') : ''}</div>
       ${extra.length ? `<div class="sp-extra">${extra.join('')}</div>` : ''}${byLevel(mine) || `<p class="sp-note">No spells yet. ${_spHow(s)}</p>`}</section>`;
   }).join('');
   const rest = (cls, title) => { const l = book.entries.filter(e => e.cls === cls); return l.length ? `<section class="sp-section" data-cls="${cls}"><div class="sp-head"><h3>${title}</h3></div>${byLevel(l)}</section>` : ''; };
@@ -205,9 +216,10 @@ function _spChooseHtml(ch, book, sec) {
         <label><input type="checkbox" id="spell-f-conc" ${f.conc ? 'checked' : ''} onchange="spellFilter('conc',this.checked)"> Concentration</label>${_spLink('Make a custom spell', 'openCustomSpellModal()')}</div></div>
     ${allSpellsDb ? '' : _spStatus()}<div class="sp-list sp-results">${_spChooseList(ch, book, sec, swap)}</div></div>
   <aside class="sp-tray"><h3>${esc(sec.cls)} ${sec.level}</h3><div class="sp-tray-counts">${_spCounts(sec)}</div>
+    <details${(_spv.tray ?? innerWidth > 1100) ? ' open' : ''} ontoggle="_spv.tray=this.open"><summary>Spells so far</summary>
     ${free.length ? `<h4 class="sp-lv">Free spells</h4><ul>${_spSort(free).map(e => `<li data-key="${esc(e.key)}"><span>${esc(e.name)}${e.was ? ` <small>was ${esc(e.was)}</small>` : ''}</span>${swap ? '' : e.was ? _spLink('Undo', 'spellPutBack(this)', `data-id="${esc(e.id)}"`) : _spLink('Swap', 'spellSwap(this)')}</li>`).join('')}</ul>` : ''}
     ${_spByLevel(_spSort(chosen), e => e.level, e => `<div class="sp-tray-row" data-key="${esc(e.key)}"><span>${esc(e.name)}${e.prepared ? '' : ' <small>not prepared</small>'}</span><button class="sp-x" onclick="spellRemove(this)" aria-label="Remove ${esc(e.name)}">×</button></div>`)}
-    ${mine.length ? '' : '<p class="sp-note">Spells you choose show up here.</p>'}${swap ? '' : `<button class="btn btn-primary" onclick="spellHome()">Done</button>`}</aside></div>`;
+    ${mine.length ? '' : '<p class="sp-note">Spells you choose show up here.</p>'}</details>${swap ? '' : `<button class="btn btn-primary" onclick="spellHome()">Done</button>`}</aside></div>`;
 }
 function _spChooseList(ch, book, sec, swap) {
   const f = _spv.f, any = f.lvl === 'any', me = { cls: sec.cls, subclass: sec.subclass, level: sec.level, prog: (casterEntries(ch).find(e => e.cls === sec.cls) || {}).prog };
@@ -241,7 +253,7 @@ function spellOpen(line) {
 }
 function _spGo(state) {
   Object.assign(_spv, { q: '', open: null, f: { ..._SP_FILTERS }, ...state }); updateSpellsPage();
-  const page = document.getElementById('spells-page'); if (page && page.getBoundingClientRect().top < 0) page.scrollIntoView();
+  const page = document.getElementById('spells-page'); if (page && page.getBoundingClientRect().top < (parseFloat(getComputedStyle(page).scrollMarginTop) || 0)) page.scrollIntoView();
 }
 function spellChoose(btn) { _spGo({ choose: btn.closest('[data-cls]').dataset.cls, swap: null }); }
 function spellHome() { _spGo({ choose: null, swap: null }); }
@@ -336,7 +348,7 @@ function _spFinishCast(ch, name, level, log, spend) {
     _preserveScroll(() => renderApp());
     if (level > 0) _afterCastCompanion(ch, name, level);
   };
-  if (conc && now && now.spellName !== name) showConfirm(`This will end your concentration on ${esc(now.spellName)}. Continue?`, go); else go();
+  if (conc && now && now.spellName !== name) showConfirm(`This will end your concentration on ${now.spellName}. Continue?`, go); else go();
 }
 function confirmCast(name, level) {
   const ch = _spChar(); if (!ch) return;

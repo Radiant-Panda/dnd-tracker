@@ -1046,7 +1046,7 @@ function renderApp() {
   const app = appEl;
   if      (currentView === 'campaigns')  app.innerHTML = renderCampaignList();
   else if (currentView === 'campaign')   _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); });
-  else if (currentView === 'character')  app.innerHTML = IS_PLAYER_VIEW ? _pvCharacterViewHtml() : renderCharacterSheet();
+  else if (currentView === 'character')  _spKeepPlace(() => { app.innerHTML = IS_PLAYER_VIEW ? _pvCharacterViewHtml() : renderCharacterSheet(); });
   else if (currentView === 'npc')        app.innerHTML = renderNpcSheet();
   document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top') ? 'combat' : currentView;
   if (currentView === 'character') {

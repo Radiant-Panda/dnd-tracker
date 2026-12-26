@@ -7,7 +7,7 @@ const { launch, openApp } = require('./browser');
   await openApp(pg);
   const results = await pg.evaluate(async () => {
     let saves = 0; const toasts = [];
-    saveData = () => { saves++; }; showToast = m => toasts.push(m); openStartingProfsModal = () => {}; showConfirm = (m, fn) => fn(); showAlert = m => toasts.push(m); _showApp();
+    saveData = () => { saves++; }; showToast = m => toasts.push(m); openStartingProfsModal = () => {}; const realConfirm = showConfirm; showConfirm = (m, fn) => fn(); showAlert = m => toasts.push(m); _showApp();
     const out = []; const check = (name, cond, detail) => out.push((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : '  → ' + JSON.stringify(detail === undefined ? null : detail).slice(0, 400)));
     const part = async (name, fn) => { try { await fn(); } catch (e) { out.push('FAIL ' + name + ' threw ' + e.message + ' ' + String(e.stack).split('\n')[1]); } };
     const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -175,6 +175,19 @@ const { launch, openApp } = require('./browser');
       check('pact slot', ch.spells.pactSlots === 1);
       ch = mk('2024', 'Ranger 1'); btn(row("Hunter's Mark"), 'Cast').click(); const left = ch.resources.find(x => x.name === 'Favored Enemy').current; mbtn('Free cast').click();
       check("Hunter's Mark uses Favored Enemy", ch.resources.find(x => x.name === 'Favored Enemy').current === left - 1);
+    });
+
+    await part('small things', async () => {
+      const ch = mk('2024', 'Druid 5', ['Moonbeam', 'Entangle'], ['Moonbeam', 'Entangle']);
+      ch.activeConcentration = { spellName: "Hunter's Mark", castLevel: 1 }; const stub = showConfirm; showConfirm = realConfirm;
+      btn(row('Entangle'), 'Cast').click(); mbtn('1st').click();
+      check('asks before ending concentration, in plain text', text(modal()).includes("Hunter's Mark") && ch.spells.slots[1] === 4 && ch.activeConcentration.spellName === "Hunter's Mark", text(modal()));
+      modal().querySelector('.btn-danger').click(); showConfirm = stub;
+      check('then casts', ch.spells.slots[1] === 3 && ch.activeConcentration.spellName === 'Entangle' && modal().classList.contains('hidden'), ch.activeConcentration);
+      type('moon'); $('#spell-q').setSelectionRange(2, 2); renderApp(); await wait();
+      check('a redraw of the sheet keeps you in the search box', document.activeElement.id === 'spell-q' && document.activeElement.selectionStart === 2 && $('#spell-q').value === 'moon', document.activeElement.tagName); type('');
+      btn(section('Druid'), 'Choose spells').click(); const b1 = btn(row('Barkskin', '.sp-list'), 'Prepare'); b1.focus(); b1.click();
+      check('keyboard focus stays on the button', document.activeElement === btn(row('Barkskin', '.sp-list'), '✓ Prepared'), document.activeElement.outerHTML.slice(0, 80));
     });
 
     await part('custom spells', async () => {

@@ -23,8 +23,10 @@ const results=await pg.evaluate(async()=>{
   chClassField(0,'level','5');
   check('level change keeps subclass', ch.subclass==='Life Domain' && ch.classes[0].subclass==='Life Domain', {sub:ch.subclass, classes:ch.classes});
 
+  // Free spells are worked out now; older characters still hold the copies that were saved for them
+  const oldCopies=ch=>grantSub('Cleric','Life Domain','2024').spells.filter(s=>s.l<=ch.level).forEach(s=>['known','prepared'].forEach(l=>ch.spells[l].push({name:s.n})));
   // 3. Class switch removes subclass features + subclass spells, keeps own picks and feat spells
-  applySubclassSpells(ch.id); closeModal();
+  oldCopies(ch);
   ch.spells.known.push({name:'Guiding Bolt',level_int:1});
   ch.spells.known.push({name:'Bless',level_int:1,_fromFeat:true,_sfId:'x'});
   chClassField(0,'class','Fighter');
@@ -35,7 +37,7 @@ const results=await pg.evaluate(async()=>{
 
   // 4. Changing subclass removes the previous subclass's spells
   ch=mk('Cleric',3);
-  applySubclass(ch.id,'Cleric','Life Domain'); await wait(); applySubclassSpells(ch.id); closeModal();
+  applySubclass(ch.id,'Cleric','Life Domain'); await wait(); oldCopies(ch);
   applySubclass(ch.id,'Cleric','Light Domain'); await wait();
   check('subclass change removes old subclass spells', !names(ch.spells.known).includes('Cure Wounds'), names(ch.spells.known));
   check('subclass change removes old subclass features', !ch.featuresList.some(f=>f._subclass==='Life Domain'), ch.featuresList.filter(f=>f._subclass).map(f=>f.name));

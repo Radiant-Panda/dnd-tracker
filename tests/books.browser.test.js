@@ -16,7 +16,7 @@ const { launch, openApp } = require('./browser');
     await fetchAllSpells();
     const barbs = allSpellsDb.find(s => s.name === 'Silvery Barbs');
     check('Silvery Barbs is a Bard spell', barbs && /Bard/.test(barbs.dnd_class), barbs);
-    const bar = document.createElement('div'); bar.innerHTML = renderFilterBar();
+    const bar = document.createElement('div'); { const ch = newCharacter('T', 'Human', 'Cleric', 3); migrateCharacter(ch); db.characters[ch.id] = ch; renderSpellsSection(ch); _spv.choose = 'Cleric'; bar.innerHTML = renderSpellsSection(ch); }
     check('spell source filter lists new books', ['scc', 'ftd', 'frhof'].every(v => bar.querySelector(`option[value="${v}"]`)), [...bar.querySelectorAll('option')].map(o => o.value));
 
     // Feats
@@ -57,8 +57,7 @@ const { launch, openApp } = require('./browser');
     ch = mk('Cleric', 3);
     applySubclass(ch.id, 'Cleric', 'Knowledge Domain (2024)'); await wait();
     check('2024 Knowledge Domain features', ch.featuresList.some(f => f._subclass && f.name === 'Mind Magic'), ch.featuresList.filter(f => f._subclass).map(f => f.name));
-    applySubclassSpells(ch.id); closeModal();
-    const known = ch.spells.known.map(s => typeof s === 'object' ? s.name : s);
+    const known = _book(ch).entries.filter(e => e.prepared).map(e => e.name);
     check('2024 Knowledge Domain spells prepared', ['Command', 'Detect Thoughts', 'Mind Spike'].every(n => known.includes(n)), known);
     return out;
   });

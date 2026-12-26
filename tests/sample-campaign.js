@@ -82,9 +82,13 @@ async function installSample(page) {
     S.push(['campaigns', 'list', () => { gm(); showCampaigns(); }]);
     ['characters', 'npcs', 'journal'].forEach(t => S.push(['campaign', t, tab(t)]));
     S.push(['campaign', 'empty fight', () => { gm(); showCampaign('c2', 'initiative'); }]);
-    ['pc1', 'pc2', 'pc3', 'pc4', 'pc5'].forEach(id => ['all', 'known', 'prepared'].forEach(v => S.push(['sheet', id + ' ' + v, () => { spellViewTab = v; sheet(id)(); }])));
+    ['pc1', 'pc2', 'pc3', 'pc4', 'pc5'].forEach(id => S.push(['sheet', id, sheet(id)]));
+    const spells = (id, view) => () => { _spv = { ..._SP_START, f: { ..._SP_FILTERS }, char: id, ...view }; sheet(id)(); };
+    S.push(['sheet', 'spells by level', spells('pc1', { group: 'level' })], ['sheet', 'spell totals', spells('pc2', { adjust: true })], ['sheet', 'spell search', spells('pc1', { q: 'shield' })],
+      ['sheet', 'a spell opened', spells('pc1', { open: 'own|Druid|Moonbeam' })], ['sheet', 'choose spells', spells('pc1', { choose: 'Druid' })], ['sheet', 'choose Wizard spells', spells('pc1', { choose: 'Wizard' })],
+      ['sheet', 'swap a spell', spells('pc1', { choose: 'Druid', swap: 'Circle of the Moon|Moonbeam' })], ['sheet', 'spells again', spells('pc1', {})]);
     S.push(['sheet', 'class editor', () => { sheet('pc1')(); mcEditIdx = null; toggleClassEditor(0); }]);
-    S.push(['sheet player', 'sheet', () => { mcEditIdx = null; spellViewTab = 'known'; player('pc1'); }]);
+    S.push(['sheet player', 'sheet', () => { mcEditIdx = null; player('pc1'); }]);
     S.push(['sheet player', 'companion tab', () => { player('pc1'); pvShowTab('comp1'); }]);
     const req = () => { _reqCampaign = 'c1'; _reqList = [{ id: 'r1', fromName: 'Wren', note: 'Fireball', kind: 'damage', save: { ability: 'DEX', dc: 15, onSave: 'half' }, targets: [{ cbId: 'cb1', parts: [{ amount: 28, type: 'fire' }] }, { cbId: 'cb3', parts: [{ amount: 28, type: 'fire' }] }] }]; };
     S.push(['combat', 'fight', () => { tab('initiative')(); req(); renderApp(); }]);

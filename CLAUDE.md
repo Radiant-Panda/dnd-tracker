@@ -52,6 +52,8 @@ Check rules questions against these instead of answering from memory. Both cover
 - Resources: `syncClassResources(ch)` runs on every render and never refills `current`.
 - Subclass state lives in both `ch.subclass` and `ch.classes[i].subclass`. Always change it through `applySubclassForClass`.
 - Spells: `spells.json` holds both editions. Use `_spellByName` / `getMergedSpells(ch)` / `fullSpellData(sp, ch)`; stored spell copies only contribute `_`-prefixed flags.
+- What a character knows, has prepared and gets free is worked out by `spellbookView` (`spellbook-rules.js`, pure, tested in `tests/spellbook.test.js`). Never read `spells.known`/`prepared` directly: use `_book(ch).entries`. Free class and subclass spells come from `data/granted_spells.js` (rebuild with `node data/build-granted-spells.js`) and are never saved on the character; only swaps are (`spells.swaps`). `SUBCLASS_SPELL_LISTS` is no longer read by the app.
+- `spells-view.js` draws the Spells tab, Choose spells and the casting window. Slot totals changed by hand live in `spells.slotExtra`/`pactExtra`; call `captureSlotExtra(ch)` before changing class, subclass or level.
 - Species: use `_speciesPool()` / `_findSpecies(name, ed)`.
 - Typed fields autosave through `_queueSave()`.
 - Combat: linked characters, NPCs, and companions are the source of truth (`_syncLinkedCombatants`). `combatLog()` re-syncs linked rows, so write to a linked card before logging.

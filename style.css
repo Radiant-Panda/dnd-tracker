@@ -3109,93 +3109,9 @@ input[type=number] { -moz-appearance: textfield; }
 }
 
 /* ── Spells Tab ── */
-.spell-stat-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-  margin-bottom: 0.9rem;
-}
-.spell-stat-box {
-  background: rgba(var(--accent-rgb),0.08);
-  border: 1px solid #9e8fb5;
-  border-radius: var(--radius);
-  padding: 0.5rem 0.4rem;
-  text-align: center;
-}
-.spell-stat-label {
-  font-size: 0.9rem;
-  color: #9e8fb5;
-  margin-bottom: 0.25rem;
-}
-.spell-stat-val {
-  font-size: 1.15rem;
-  font-weight: bold;
-  color: var(--gold-lt);
-}
 
 /* Spell slots */
-.spell-slots-section { margin-bottom: 1rem; }
-.spell-slots-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 0.18rem;
-}
-.spell-slot-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.18rem 0.4rem;
-  border-radius: 5px;
-  border: 1px solid rgba(var(--accent-rgb),0.15);
-  background: rgba(var(--accent-rgb),0.04);
-  transition: border-color 0.2s;
-}
-.spell-slot-row:hover { border-color: rgba(var(--accent-rgb),0.3); }
-.spell-slot-row-empty {
-  border-style: dashed;
-  border-color: rgba(var(--accent-rgb),0.08);
-  background: transparent;
-  opacity: 0.55;
-}
-.spell-slot-lbl {
-  font-size: 0.9rem;
-  color: var(--gold);
-  font-weight: bold;
-  width: 2.4rem;
-  flex-shrink: 0;
-}
-.spell-slot-bubbles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  flex: 1;
-  align-items: center;
-  min-height: 16px;
-}
-.spell-bubble {
-  width: 14px; height: 14px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(var(--accent-rgb),0.4);
-  cursor: pointer;
-  transition: background 0.15s, box-shadow 0.15s, border-color 0.15s;
-  flex-shrink: 0;
-  background: rgba(var(--accent-rgb),0.07);
-}
-.spell-bubble.filled {
-  background: radial-gradient(circle at 35% 35%, rgba(var(--accent-rgb),0.95), rgba(var(--accent-rgb),0.7));
-  box-shadow: 0 0 6px rgba(var(--accent-rgb),0.65), inset 0 0 3px rgba(255,255,255,0.2);
-  border-color: rgba(var(--accent-rgb),0.8);
-}
-.spell-bubble:hover {
-  border-color: var(--accent);
-  box-shadow: 0 0 5px rgba(var(--accent-rgb),0.4);
-}
-.slot-max-ctrl {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  flex-shrink: 0;
-}
+
 .slot-adj-btn {
   width: 18px; height: 18px;
   display: flex; align-items: center; justify-content: center;
@@ -3214,40 +3130,11 @@ input[type=number] { -moz-appearance: textfield; }
   border-color: var(--gold);
   color: var(--gold);
 }
-.slot-max-val {
-  font-size: 0.9rem;
-  color: #c4bfe0;
-  min-width: 1rem;
-  text-align: center;
-}
 
 /* Pact Magic */
-.pact-magic-section {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px dashed rgba(var(--accent-rgb),0.25);
-}
-.pact-magic-section .cs-field-label { color: var(--accent); }
-.pact-magic-section .spell-bubble.filled {
-  background: radial-gradient(circle at 35% 35%, rgba(var(--accent-rgb),0.95), rgba(var(--accent-rgb),0.7));
-  box-shadow: 0 0 6px rgba(var(--accent-rgb),0.65), inset 0 0 3px rgba(255,255,255,0.2);
-  border-color: rgba(var(--accent-rgb),0.8);
-}
-.pact-magic-section .spell-bubble { border-color: rgba(var(--accent-rgb),0.4); }
-.pact-magic-section .spell-bubble:hover { border-color: var(--accent); box-shadow: 0 0 5px rgba(var(--accent-rgb),0.4); }
 
 /* Spell groups */
-.spell-group { margin-bottom: 0.75rem; }
-.spell-group-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.9rem;
-  color: var(--gold-lt);
-  border-bottom: 1px solid rgba(158,143,181,0.25);
-  padding-bottom: 0.35rem;
-  margin-bottom: 0.4rem;
-}
+
 .spell-count {
   background: rgba(var(--accent-rgb),0.15);
   border-radius: 99px;
@@ -3256,45 +3143,9 @@ input[type=number] { -moz-appearance: textfield; }
   color: var(--accent);
   margin-left: 0.2rem;
 }
-.spell-empty {
-  font-size: 0.9rem;
-  color: var(--text-dim);
-  padding: 0.3rem 0;
-  font-style: italic;
-}
-.spell-loading {
-  font-size: 0.9rem;
-  color: var(--text-dim);
-  padding: 0.6rem 0;
-  text-align: center;
-}
 
 /* Spell cards */
-.spell-card {
-  background: var(--tint-bg);
-  border: 1px solid rgba(158,143,181,0.2);
-  border-left: 3px solid rgba(158,143,181,0.2);
-  border-radius: var(--radius);
-  padding: 0.45rem 0.6rem;
-  margin-bottom: 0.35rem;
-  transition: border-left-color 0.15s;
-}
-.spell-card:last-child { margin-bottom: 0; }
-.spell-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-}
-.spell-card-left {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  flex-wrap: wrap;
-  flex: 1;
-  min-width: 0;
-}
-.spell-card-right { display: flex; align-items: center; gap: 0.25rem; flex-shrink: 0; }
+
 .spell-name {
   color: var(--gold-lt);
   font-weight: bold;
@@ -3330,100 +3181,13 @@ input[type=number] { -moz-appearance: textfield; }
 }
 .spell-tag.conc  { color: var(--gold); border: 1px solid rgba(var(--accent-rgb),0.4); }
 .spell-tag.ritual { color: var(--accent); border: 1px solid rgba(var(--accent-rgb),0.4); }
-.spell-meta {
-  font-size: 0.9rem;
-  color: var(--text-dim);
-  margin-top: 0.2rem;
-}
-.spell-desc {
-  font-size: 0.9rem;
-  color: #a78bc4;
-  line-height: 1.55;
-  margin-top: 0.4rem;
-  padding-top: 0.4rem;
-  border-top: 1px solid rgba(158,143,181,0.15);
-  white-space: pre-wrap;
-}
-.spell-desc.hidden { display: none; }
 
 /* Spell tabs */
-.spell-tabs {
-  display: flex;
-  gap: 0;
-  border-bottom: 1px solid rgba(158,143,181,0.2);
-  margin: 0.7rem -1rem 0;
-  padding: 0 1rem;
-}
-.spell-tab {
-  padding: 0.3rem 0.8rem;
-  font-size: 0.9rem;
-  cursor: pointer;
-  color: var(--text-dim);
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: none;
-  font-family: inherit;
-  margin-bottom: -1px;
-  transition: color 0.15s;
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-.spell-tab:hover { color: #c4bfe0; }
-.spell-tab.active { color: var(--gold-lt); border-bottom-color: var(--accent); }
 
 #spell-tab-content { padding-top: 0.6rem; }
 
 /* Filter bar */
-.spell-filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-bottom: 0.5rem;
-}
-.spell-filter-input {
-  flex: 1;
-  min-width: 120px;
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 0.9rem;
-  padding: 0.28rem 0.5rem;
-}
-.spell-filter-input:focus { outline: none; border-color: var(--accent); }
-.spell-filter-select {
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text-dim);
-  font-family: inherit;
-  font-size: 0.9rem;
-  padding: 0.28rem 0.4rem;
-  cursor: pointer;
-}
-.spell-filter-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),0.2); }
-.spell-search-wrap {
-  flex: 1;
-  min-width: 120px;
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.spell-search-icon {
-  position: absolute;
-  left: 0.5rem;
-  color: var(--accent);
-  font-size: 0.9rem;
-  pointer-events: none;
-}
-.spell-search-wrap .spell-filter-input {
-  width: 100%;
-  padding-left: 1.6rem;
-  flex: none;
-}
-.spell-filter-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),0.2); }
+
 /* Cast buttons stay still; the glow only answers hover/focus */
 .btn-cast { transition: box-shadow 0.2s ease; }
 .btn-cast:hover, .btn-cast:focus-visible { box-shadow: 0 0 10px rgba(var(--accent-rgb),0.8), 0 0 20px rgba(var(--accent-rgb),0.3); }
@@ -3441,26 +3205,11 @@ input[type=number] { -moz-appearance: textfield; }
   color: var(--gold);
   animation: spellParticle 0.85s ease-out forwards;
 }
-.spell-filter-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.28rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-size: 0.9rem;
-  color: var(--text-dim);
-  cursor: pointer;
-  user-select: none;
-  transition: border-color 0.15s, color 0.15s;
-}
-.spell-filter-toggle input { display: none; }
-.spell-filter-toggle.active { border-color: var(--accent); color: var(--gold); }
 
 /* Session log */
 
 /* API browser */
-.spell-api-list { max-height: 280px; overflow-y: auto; }
+
 .spell-browser-row {
   display: flex;
   align-items: center;
@@ -3984,7 +3733,6 @@ header::after {
     60%  { transform: scale(1.1); }
     100% { transform: scale(1); }
   }
-  .spell-bubble.pop { animation: spell-pop 0.22s ease; }
 
   /* Long Rest — golden shimmer sweep */
   @keyframes golden-shimmer {
@@ -4067,9 +3815,6 @@ header::after {
 
 /* Priced material component tag and spell item bonus */
 .spell-tag.cost { color: #f59e0b; border: 1px solid rgba(245,158,11,0.45); font-weight: 600; white-space: nowrap; }
-.spell-bonus-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; font-size: 0.9rem; color: var(--text-dim); margin: 0.35rem 0 0.5rem; }
-.spell-bonus-row label { display: inline-flex; align-items: center; gap: 0.25rem; }
-.spell-bonus-row input { width: 3.2rem; padding: 0.1rem 0.25rem; font-size: 0.9rem; }
 
 /* Proficiencies & Languages */
 .prof-group { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.5rem; }
