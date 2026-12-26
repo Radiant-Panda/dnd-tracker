@@ -1,0 +1,132 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spells mockup</title>
+<link rel="stylesheet" href="../../../style.css"><link rel="stylesheet" href="../../../look.css">
+<style>
+body{padding:0;margin:0;--text-dim:#a9a3c6}#app{position:relative}#app::before{content:'';position:absolute;z-index:-1;inset:0 calc(50% - 50vw);background:color-mix(in srgb,var(--bg) 88%,transparent)}html{overflow-x:clip}
+.mock{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;align-items:center;padding:.5rem 2rem;background:var(--bg);border-bottom:1px solid var(--line);font-size:.95rem}
+.mock b{font:600 .95rem var(--label);color:var(--gold-lt)}
+.pick{background:none;border:0;border-bottom:2px solid transparent;color:inherit;font:500 .95rem var(--reading);padding:.2rem .1rem;margin-left:.7rem;cursor:pointer}.pick[aria-pressed=true]{color:#fff;border-color:var(--gold-lt)}
+main{max-width:1080px;margin:auto;padding:1.6rem 2rem 6rem}
+main h2{font-size:1.9rem;margin:0}
+/* numbers and slots */
+.stats{display:flex;flex-wrap:wrap;gap:.3rem 2.2rem;margin:.3rem 0 1.1rem;font-size:1.05rem}.stats b{font:700 1.15rem var(--label);color:#fff}
+.slots{display:flex;flex-wrap:wrap;gap:.7rem 2rem;align-items:center;padding:.8rem 0;border:solid var(--line);border-width:1px 0}
+.slotlv{display:flex;align-items:center;gap:.55rem}.slotlv>span{font:600 1rem var(--label);color:var(--gold-lt)}
+.pips{display:flex;gap:3px}.pip{width:28px;height:32px;padding:0;background:none;border:0;cursor:pointer;display:grid;place-items:center}
+.pip svg{width:22px;height:28px;overflow:visible}.pip path,.pip circle{stroke:var(--gold);stroke-width:1.6;fill:#0006}.pip.on .f{fill:var(--accent);stroke:var(--gold-lt)}.pip .hi{stroke:none;fill:none}.pip.on .hi{fill:var(--gold-lt);opacity:.75}
+.pip:hover{filter:brightness(1.35)}
+.adj{display:none;gap:4px}.editing .adj{display:flex}
+.quiet{background:none;border:0;padding:.2rem 0;color:var(--gold-lt);font:500 1rem var(--reading);text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--gold) 50%,transparent);cursor:pointer}.quiet:hover{color:#fff}
+/* search */
+.find{display:flex;gap:.8rem;align-items:center;margin:1.2rem 0 .4rem}.find input{flex:1;min-width:0;font-size:1.15rem;padding:.6rem .9rem}
+.chips{display:flex;flex-wrap:wrap;gap:.2rem 1.1rem;align-items:center;margin:.5rem 0}.chip{background:none;border:0;border-bottom:2px solid transparent;padding:.2rem 0;font:600 1rem var(--label);color:var(--text-dim);cursor:pointer}.chip:hover{color:var(--gold-lt)}.chip[aria-pressed=true]{color:#fff;border-color:var(--gold-lt)}
+/* class sections and rows */
+.cls{margin-top:1.9rem}.clshead{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1.4rem;padding-bottom:.5rem;border-bottom:1px solid color-mix(in srgb,var(--gold) 50%,transparent)}
+.clshead h3{font-size:1.55rem;margin:0;color:#fff}.clshead .btn{margin-left:auto;align-self:center}.cnt b{font:700 1.05rem var(--label);color:#fff}.over,.over b{color:#ffc27a!important}
+.lv{font:700 1.15rem var(--display);color:var(--gold-lt);margin:1rem 0 .1rem}
+.row{border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 46px}
+.line{display:grid;grid-template-columns:36px minmax(0,1fr) 122px 92px auto;gap:.3rem .7rem;align-items:center;padding:.32rem .3rem;cursor:pointer}
+.line:hover{background:linear-gradient(90deg,rgba(var(--accent-rgb),.13),transparent)}
+.sigil{width:30px;height:30px;margin:0}.nm{font-size:1.12rem;font-weight:500;color:#fff;background:none;border:0;padding:0;text-align:left;font-family:var(--reading);cursor:pointer}
+.tags{color:var(--text-dim);font-size:.95rem;margin-left:.5rem}.tags i{font-style:normal;color:var(--gold-lt)}
+.sm{font-size:.95rem;color:var(--text-dim)}.act{display:flex;gap:.5rem;justify-content:flex-end;align-items:center;min-width:96px}
+.body{padding:.2rem .4rem 1rem 3rem;max-width:74ch}.body .facts{color:var(--text-dim);margin-bottom:.4rem}.body .more{display:flex;flex-wrap:wrap;gap:.3rem 1.4rem;margin-top:.7rem}
+.note{padding:.6rem .9rem;margin:.8rem 0;background:color-mix(in srgb,var(--surface) 80%,transparent);box-shadow:inset 3px 0 0 var(--gold-lt)}
+.dim .nm{color:var(--text-dim)}
+/* choosing */
+.choose{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:2.4rem;align-items:start}.tray{position:sticky;top:64px;max-height:calc(100vh - 90px);overflow:auto;padding:1rem 1.1rem;background:color-mix(in srgb,var(--surface) 88%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--gold) 38%,transparent)}
+.tray h3{margin:0 0 .3rem;font-size:1.3rem}.tray li{display:flex;justify-content:space-between;gap:.5rem;padding:.12rem 0}.tray ul{list-style:none;margin:0 0 .6rem;padding:0}.tray .x{background:none;border:0;color:var(--text-dim);font-size:1.1rem;cursor:pointer;padding:0 .4rem}.tray .x:hover{color:#ffb0a6}
+.choose .line{grid-template-columns:36px minmax(0,1fr) auto}
+.filters{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.4rem 0}.filters select{width:auto}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);padding:.7rem 1.2rem;background:var(--surface2);box-shadow:0 0 0 1px var(--gold);opacity:0;transition:opacity .2s;pointer-events:none;z-index:99}#toast.on{opacity:1}
+@media(max-width:760px){main,.mock{padding-left:1rem;padding-right:1rem}.choose{grid-template-columns:1fr}.tray{position:static;order:-1;max-height:none}.line{grid-template-columns:32px minmax(0,1fr) auto}.line .sm{display:none}}
+</style></head><body>
+<div class="mock"><span><b>Mockup controls</b></span><span>Character:<span id="m-ch"></span></span><span>Slot shape:<span id="m-sh"></span></span></div>
+<main id="app"></main><div id="toast" role="status"></div>
+<script>const practiceKey=k=>'mock_'+k;const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));</script>
+<script src="../../../look.js"></script><script src="../../../rules-text.js"></script><script src="data.js"></script>
+<script>
+const by=new Map(SPELLS.map(s=>[s.n.toLowerCase(),s])), S=n=>by.get(n.toLowerCase());
+const ord=['Cantrips','1st level','2nd level','3rd level','4th level','5th level','6th level','7th level','8th level','9th level'], sh=['','1st','2nd','3rd','4th','5th','6th','7th','8th','9th'];
+const P=(cls,o,...names)=>names.map(n=>({n,cls,p:true,...o}));
+const CH={
+ multi:{label:'Cleric 5 / Wizard 3',slots:{1:[3,4],2:[2,3],3:[3,3],4:[2,2]},
+  classes:[{c:'Cleric',l:5,dc:15,atk:7,can:4,prep:9,max:3,sub:'Life Domain',how:'A Cleric prepares from the whole Cleric list. Change them after a long rest.'},{c:'Wizard',l:3,dc:14,atk:6,can:3,prep:6,max:2,book:10,how:'A Wizard copies spells into a spellbook, then prepares some of them each day.'}],
+  sp:[...P('Cleric',{},'Guidance','Sacred Flame','Light','Thaumaturgy','Healing Word','Guiding Bolt','Shield of Faith','Command','Spiritual Weapon','Silence','Spirit Guardians'),
+   ...P('Cleric',{from:'Life Domain'},'Aid','Bless','Cure Wounds','Lesser Restoration','Mass Healing Word','Revivify'),
+   ...P('Wizard',{},'Fire Bolt','Mage Hand','Minor Illusion','Shield','Magic Missile','Mage Armor','Misty Step','Web'),
+   ...P('Wizard',{p:false},'Detect Magic','Find Familiar','Sleep','Invisibility'),
+   ...P('Feat',{from:'Fey-Touched',free:1},'Hex')]},
+ fresh:{label:'New Wizard 1',slots:{1:[2,2]},classes:[{c:'Wizard',l:1,dc:13,atk:5,can:3,prep:4,max:1,book:6,how:'A Wizard copies spells into a spellbook, then prepares some of them each day.'}],sp:[]}};
+let who='multi',shape='star',open=null,q='',view=null,lvl='all',f={school:'',conc:false,rit:false},edit=false,swap=null,swapHome=false,group='class';
+const ch=()=>CH[who],$=s=>document.querySelector(s);
+const SHAPES={gem:['Cut gem','<path class="f" d="M11 1 21 10 11 27 1 10Z"/><path class="hi" d="M11 4 15 10 11 13 7 10Z"/>'],star:['Star','<path class="f" d="M11 1 13.6 11.4 21 14 13.6 16.6 11 27 8.4 16.6 1 14 8.4 11.4Z"/><path class="hi" d="M11 10 12.4 12.6 15 14 12.4 15.4 11 18 9.6 15.4 7 14 9.6 12.6Z"/>'],moon:['Round orb','<circle class="f" cx="11" cy="14" r="9.5"/><circle class="hi" cx="8" cy="11" r="2.6"/>']};
+let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)};
+const counts=c=>{const own=ch().sp.filter(e=>e.cls===c.c&&!e.from);return{can:own.filter(e=>S(e.n).l===0).length,prep:own.filter(e=>S(e.n).l>0&&e.p).length,book:own.filter(e=>S(e.n).l>0).length}};
+const tags=s=>[s.i&&'Ritual',s.c&&'Concentration'].filter(Boolean).join(', ');
+const cnt=(l,a,b)=>`<span class="cnt${a>b?' over':''}">${l} <b>${a} of ${b}</b>${a<b?`, ${b-a} left to choose`:a>b?`, ${a-b} over`:''}</span>`;
+function bodyHtml(s,extra=''){return `<div class="body"><div class="facts">${[s.s,s.t,s.r,s.u,s.k].filter(Boolean).map(esc).join(' · ')}</div><div class="rules-text">${renderRulesText(s.d,s.l===0?{level:8}:null)}</div><div class="sm" style="margin-top:.5rem">${esc(s.b)}</div>${extra}</div>`}
+function ownRow(e,i){const s=S(e.n),k='o'+i,isBook=ch().classes.find(c=>c.c===e.cls)?.book&&s.l>0;const castable=e.p||s.i;
+ return `<div class="row${e.p?'':' dim'}"><div class="line" data-open="${k}">${Look.sigil(s.s)}<div><button class="nm" aria-expanded="${open===k}">${esc(s.n)}</button><span class="tags">${e.from?`<i>${esc(e.from)}${e.was?`, instead of ${esc(e.was)}`:''}</i>`:''}${e.from&&tags(s)?' · ':''}${tags(s)}${e.p?'':(tags(s)?' · ':'')+'Not prepared'}</span></div><span class="sm">${esc(s.t.split(',')[0])}</span><span class="sm">${esc(s.r)}</span><div class="act">${isBook&&!e.from?`<button class="btn btn-sm" data-prep="${i}">${e.p?'Unprepare':'Prepare'}</button>`:''}${castable?`<button class="btn btn-sm btn-primary" data-cast="${i}">${e.p?'Cast':'Cast as ritual'}</button>`:''}</div></div>
+ ${open===k?bodyHtml(s,`<div class="more">${e.from?`<button class="quiet" data-swap="${i}">Swap for another spell</button>`:''}${e.was?`<button class="quiet" data-back="${i}">Put ${esc(e.was)} back</button>`:''}<button class="quiet" data-rm="${i}">Remove</button></div>`):''}</div>`}
+function levels(list,row){const g={};list.forEach(x=>(g[S(x.n).l]??=[]).push(x));return Object.keys(g).sort((a,b)=>a-b).map(l=>`<div class="lv">${ord[l]}</div>`+g[l].sort((a,b)=>a.n.localeCompare(b.n)).map(row).join('')).join('')}
+function rank(list){const t=q.trim().toLowerCase();if(!t)return list;const r=s=>s.n.toLowerCase().startsWith(t)?0:s.n.toLowerCase().split(/[\s'/-]+/).some(w=>w.startsWith(t))?1:s.n.toLowerCase().includes(t)?2:t.length>3&&s.d.toLowerCase().includes(t)?3:9;return list.map(s=>[r(s),s]).filter(x=>x[0]<9).sort((a,b)=>a[0]-b[0]||a[1].l-b[1].l||a[1].n.localeCompare(b[1].n)).map(x=>x[1])}
+const has=(n,c)=>ch().sp.find(e=>e.n===n&&(!c||e.cls===c));
+function addBtns(s,cs){return cs.map(c=>{const e=has(s.n,c.c);const verb=s.l===0?'Learn':c.book?'Add to book':'Prepare';if(e?.from)return `<button class="btn btn-sm" data-swap="${ch().sp.indexOf(e)}">Swap</button>`;
+ if(!e)return `<button class="btn btn-sm" data-add="${esc(s.n)}" data-c="${c.c}">${verb}${cs.length>1?` (${c.c})`:''}</button>`;
+ return (c.book&&s.l>0?`<button class="btn btn-sm${e.p?' btn-primary':''}" data-prepn="${esc(s.n)}" data-c="${c.c}">${e.p?'✓ Prepared':'Prepare'}</button>`:'')+`<button class="btn btn-sm${c.book&&s.l>0?'':' btn-primary'}" data-drop="${esc(s.n)}" data-c="${c.c}">${c.book&&s.l>0?'✓ In book':s.l===0?'✓ Known':'✓ Prepared'}</button>`}).join('')}
+function dbRow(s,cs,why){const k='d'+s.n,g=cs.map(c=>has(s.n,c.c)).find(e=>e?.from);return `<div class="row"><div class="line" data-open="${esc(k)}">${Look.sigil(s.s)}<div><button class="nm">${esc(s.n)}</button><span class="tags">${s.l?sh[s.l]:'Cantrip'} · ${esc(s.s)}${tags(s)?' · '+tags(s):''}${g?` · <i>Free from ${esc(g.from)}${g.was?`, instead of ${esc(g.was)}`:''}</i>`:''}${why?` · <i>${esc(why)}</i>`:''}</span></div><div class="act">${why?`<button class="quiet" data-add="${esc(s.n)}" data-c="${cs[0].c}">Add anyway</button>`:swap!=null?`<button class="btn btn-sm btn-primary" data-swapto="${esc(s.n)}">Use this one</button>`:addBtns(s,cs)}</div></div>${open===k?bodyHtml(s):''}</div>`}
+const onList=s=>ch().classes.filter(c=>s.x.includes(c.c)), when=s=>onList(s).map(c=>`${c.c} level ${s.l*2-1}`).join(' or ');
+const forClass=s=>ch().classes.filter(c=>s.x.includes(c.c)&&s.l<=c.max);
+function home(){const c=ch();let main;
+ if(q.trim()){const mine=rank(c.sp.map(e=>S(e.n))).map(s=>s.n),set=new Set(mine);const rest=rank(SPELLS).filter(s=>!set.has(s.n));
+  const yours=rest.filter(s=>forClass(s).length),later=rest.filter(s=>!forClass(s).length&&onList(s).length),other=rest.filter(s=>!onList(s).length);
+  main=`${mine.length?`<div class="lv">On your sheet</div>${mine.map(n=>{const i=c.sp.findIndex(e=>e.n===n);return ownRow(c.sp[i],i)}).join('')}`:''}
+  <div class="choose" style="display:block">${yours.length?`<div class="lv">You could add</div>${yours.map(s=>dbRow(s,forClass(s))).join('')}`:''}${later.length?`<div class="lv">Not yet: you need a higher level</div>${later.map(s=>dbRow(s,onList(s),'Unlocks at '+when(s))).join('')}`:''}${other.length?`<div class="lv">Not on your class lists</div>${other.map(s=>dbRow(s,c.classes.slice(0,1),s.x?'Only for '+s.x:'No class list')).join('')}`:''}</div>${!mine.length&&!rest.length?`<p>No spell matches “${esc(q)}”. Check the spelling, or make it as a custom spell.</p>`:''}`}
+ else if(group==='level')main=levels(c.sp.filter(e=>e.p),e=>ownRow(e,c.sp.indexOf(e)));
+ else main=c.classes.map(k=>{const n=counts(k),l=c.sp.filter(e=>e.cls===k.c);return `<section class="cls"><div class="clshead"><h3>${k.c} ${k.l}</h3>${cnt('Cantrips',n.can,k.can)}${k.book?cnt('Spellbook',n.book,k.book):''}${cnt('Prepared',n.prep,k.prep)}<button class="btn btn-sm" data-choose="${k.c}">Choose spells</button></div>${l.length?levels(l,e=>ownRow(e,c.sp.indexOf(e))):`<p class="sm" style="margin:1rem 0">No spells yet. ${k.how}</p>`}</section>`}).join('')+(c.sp.some(e=>e.cls==='Feat')?`<section class="cls"><div class="clshead"><h3>From feats</h3></div>${levels(c.sp.filter(e=>e.cls==='Feat'),e=>ownRow(e,c.sp.indexOf(e)))}</section>`:'');
+ return `<h2>Spells</h2><div class="stats">${c.classes.map(k=>`<span>${k.c}: save DC <b>${k.dc}</b>, attack <b>+${k.atk}</b></span>`).join('')}</div>
+ <div class="slots${edit?' editing':''}">${Object.entries(c.slots).map(([l,[a,m]])=>`<div class="slotlv"><span>${sh[l]}</span><div class="pips">${Array.from({length:m},(_,i)=>`<button class="pip${i<a?' on':''}" data-pip="${l},${i}" aria-label="${sh[l]} level slot ${i+1}, ${i<a?'ready':'used'}"><svg viewBox="0 0 22 28">${SHAPES[shape][1]}</svg></button>`).join('')}</div><div class="adj"><button class="slot-adj-btn" data-adj="${l},-1">−</button><button class="slot-adj-btn" data-adj="${l},1">+</button></div></div>`).join('')}<button class="quiet" data-edit style="margin-left:auto">${edit?'Done':'Change slot totals'}</button></div>
+ <div class="find"><input type="text" id="q" value="${esc(q)}" placeholder="Search any spell, on your sheet or not" aria-label="Search any spell"></div>
+ ${q.trim()||!c.sp.length?'':`<div class="chips"><button class="chip" data-group="class" aria-pressed="${group==='class'}">By class</button><button class="chip" data-group="level" aria-pressed="${group==='level'}">Ready to cast, by level</button></div>`}<div id="list">${main}</div>`}
+function choose(){const k=ch().classes.find(c=>c.c===view),n=counts(k),sw=swap!=null?ch().sp[swap]:null;
+ let list=SPELLS.filter(s=>sw||lvl==='any'||s.x.includes(k.c));list=list.filter(s=>(lvl==='all'?s.l<=k.max:lvl==='any'?true:s.l===+lvl)&&(!f.school||s.s===f.school)&&(!f.conc||s.c)&&(!f.rit||s.i)&&(!sw||s.l<=k.max));list=rank(list);
+ const all=ch().sp.filter(e=>e.cls===k.c),mine=all.filter(e=>!e.from),given=all.filter(e=>e.from);
+ if(!sw){const have=new Set(list.map(s=>s.n));given.map(e=>S(e.n)).filter(s=>!have.has(s.n)&&lvl==='all'&&!q.trim()&&!f.school&&!f.conc&&!f.rit).forEach(s=>list.push(s))}
+ return `<button class="quiet" ${sw?'data-cancel':'data-home'}>${sw?'Cancel swap':'Back to my spells'}</button><h2 style="margin-top:.4rem">${sw?`Swap ${esc(sw.n)}`:`Choose ${k.c} spells`}</h2><p class="sm" style="margin:.2rem 0">${sw?`${esc(sw.from)} gives you this spell. Whatever you pick takes its place and stays free of your limit.`:k.how}</p>
+ <div class="choose"><div><div class="find"><input type="text" id="q" value="${esc(q)}" placeholder="Search ${sw?'all':k.c} spells" aria-label="Search spells"></div>
+ <div class="chips">${[['all','All you can cast'],['0','Cantrips'],...Array.from({length:k.max},(_,i)=>[String(i+1),sh[i+1]]),['any','Every spell']].map(([v,t])=>`<button class="chip" data-lvl="${v}" aria-pressed="${lvl===v}">${t}</button>`).join('')}</div>
+ <div class="filters"><select data-school aria-label="School"><option value="">Any school</option>${['Abjuration','Conjuration','Divination','Enchantment','Evocation','Illusion','Necromancy','Transmutation'].map(x=>`<option${f.school===x?' selected':''}>${x}</option>`).join('')}</select><label><input type="checkbox" data-f="rit" ${f.rit?'checked':''}> Rituals</label><label><input type="checkbox" data-f="conc" ${f.conc?'checked':''}> Concentration</label></div>
+ ${k.max&&lvl==='any'?`<div class="note">This shows every spell in the game. You can add ones your class or level wouldn't normally allow.</div>`:''}<div class="sm">${list.length} spells</div>
+ ${q.trim()?list.map(s=>dbRow(s,[k])).join(''):levels(list,s=>dbRow(s,[k]))}</div>
+ <aside class="tray"><h3>${k.c} ${k.l}</h3><div>${cnt('Cantrips',n.can,k.can)}</div>${k.book?`<div>${cnt('Spellbook',n.book,k.book)}</div>`:''}<div>${cnt('Prepared',n.prep,k.prep)}</div><hr style="border:0;border-top:1px solid var(--line);margin:.7rem 0">
+ ${given.length?`<strong class="lv" style="font-size:1rem">Free from ${esc(given[0].from)}</strong><ul>${given.map(e=>`<li><span>${esc(e.n)}${e.was?` <span class="sm">was ${esc(e.was)}</span>`:''}</span><button class="quiet" data-${e.was?'back':'swap'}="${ch().sp.indexOf(e)}">${e.was?'Undo':'Swap'}</button></li>`).join('')}</ul>`:''}
+  ${mine.length?Object.entries(mine.reduce((g,e)=>((g[S(e.n).l]??=[]).push(e),g),{})).map(([l,es])=>`<strong class="lv" style="font-size:1rem">${ord[l]}</strong><ul>${es.map(e=>`<li><span>${esc(e.n)}${e.from?` <span class="sm">${esc(e.from)}</span>`:e.p?'':' <span class="sm">not prepared</span>'}</span>${e.from?'':`<button class="x" data-drop="${esc(e.n)}" data-c="${k.c}" aria-label="Remove ${esc(e.n)}">×</button>`}</li>`).join('')}</ul>`).join(''):'<p class="sm">Spells you choose show up here.</p>'}${sw?'':'<button class="btn btn-primary" data-home style="width:100%">Done</button>'}</aside></div>`}
+function draw(keep){const a=document.activeElement,foc=a?.id==='q'?a.selectionStart:null,y=scrollY;$('#app').innerHTML=view?choose():home();
+ $('#m-ch').innerHTML=Object.entries(CH).map(([k,c])=>`<button class="pick" data-who="${k}" aria-pressed="${k===who}">${c.label}</button>`).join('');$('#m-sh').innerHTML=Object.entries(SHAPES).map(([k,s])=>`<button class="pick" data-shape="${k}" aria-pressed="${k===shape}">${s[0]}</button>`).join('');
+ if(foc!=null){$('#q').focus();$('#q').setSelectionRange(foc,foc)}scrollTo(0,keep===false?0:y)}
+const add=(n,c)=>{const k=ch().classes.find(x=>x.c===c),s=S(n);ch().sp.push({n,cls:c,p:!(k.book&&s.l>0)});const m=counts(k);if(s.l>k.max)toast(`${n} is above what a ${c} ${k.l} can normally cast. Added anyway.`);else if(s.l===0&&m.can>k.can)toast(`That's ${m.can} cantrips; a ${c} ${k.l} normally has ${k.can}. Added anyway.`);else if(s.l>0&&!k.book&&m.prep>k.prep)toast(`That's ${m.prep} prepared; a ${c} ${k.l} normally has ${k.prep}. Added anyway.`)};
+document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;open=null;draw()}});
+document.addEventListener('change',e=>{const d=e.target.dataset;if('school'in d){f.school=e.target.value;draw()}if(d.f){f[d.f]=e.target.checked;draw()}});
+document.addEventListener('click',e=>{const b=e.target.closest('button,[data-open]');if(!b)return;const d=b.dataset,sp=ch().sp;
+ if(d.who){who=d.who;view=null;q='';open=null;swap=null;return draw(false)}
+ if(d.shape){shape=d.shape;return draw()}
+ if(d.pip){const[l,i]=d.pip.split(',').map(Number),s=ch().slots[l];s[0]=i<s[0]?i:i+1;return draw()}
+ if(d.adj){const[l,x]=d.adj.split(',').map(Number),s=ch().slots[l],was=s[1];s[1]=Math.max(0,Math.min(9,was+x));s[0]=Math.max(0,Math.min(s[1],s[0]+(s[1]>was?1:0)));return draw()}
+ if('edit'in d){edit=!edit;return draw()}
+ if(d.group){group=d.group;return draw()}
+ if(d.choose){view=d.choose;q='';lvl='all';open=null;return draw(false)}
+ if('home'in d){view=null;swap=null;q='';open=null;return draw(false)}
+ if(d.lvl){lvl=d.lvl;return draw()}
+ if(d.cast){const x=sp[d.cast],s=S(x.n);if(s.l===0||!x.p)return toast(`${s.n} cast${x.p?'':' as a ritual'}. No slot used.`);if(x.free){x.free=0;return toast(`${s.n} cast with the free use from ${x.from}. It comes back after a long rest.`)}const l=Object.keys(ch().slots).find(l=>l>=s.l&&ch().slots[l][0]>0);if(!l)return toast('No slots left that are high enough.');ch().slots[l][0]--;toast(`${s.n} cast with a ${sh[l]} level slot. The real app lets you pick the slot.`);return draw()}
+ if(d.prep){sp[d.prep].p=!sp[d.prep].p;return draw()}
+ if('cancel'in d){swap=null;q='';lvl='all';open=null;if(swapHome)view=null;return draw(false)}
+ if(d.swap){swapHome=!view;swap=+d.swap;const c=sp[swap].cls;view=ch().classes.some(k=>k.c===c)?c:ch().classes[0].c;lvl=String(S(sp[swap].n).l);q='';open=null;return draw(false)}
+ if(d.swapto){const x=sp[swap],w=x.was||x.n;x.n=d.swapto;x.was=w===x.n?null:w;swap=null;if(swapHome)view=null;lvl='all';q='';open=null;toast(`${x.n} now takes the place of ${w}.`);return draw(false)}
+ if(d.back){const x=sp[d.back];x.n=x.was;x.was=null;return draw()}
+ if(d.rm){sp.splice(+d.rm,1);open=null;return draw()}
+ if(d.add){add(d.add,d.c);return draw()}
+ if(d.prepn){const x=has(d.prepn,d.c);x.p=!x.p;return draw()}
+ if(d.drop){sp.splice(sp.indexOf(has(d.drop,d.c)),1);return draw()}
+ const o=e.target.closest('[data-open]');if(o){open=open===o.dataset.open?null:o.dataset.open;draw()}});
+document.body.style.backgroundColor='#0f0a1a';Look.paint('arcane',{a:'#9b6dff',g:'#9d97c0',l:'#c4bfe0',b:'#0f0a1a'});draw();
+</script></body></html>
