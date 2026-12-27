@@ -267,31 +267,52 @@ body[data-view="character"] #app, body[data-view="npc"] #app { max-width: none; 
 .hd-val { margin-left: auto; font: 700 1.05rem var(--label); color: #fff; }
 .survival-panel .death-saves-row { margin-top: 0.5rem; gap: 0.4rem 1.4rem; }
 
-/* Spells */
-.spell-stat-box { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
-.spell-stat-label { font: 600 0.92rem var(--label); color: var(--gold-lt); } .spell-stat-val { font: 700 1.5rem var(--label); color: #fff; }
-.spell-slots-grid { flex-flow: row wrap; gap: 0.4rem 1.6rem; }
-.spell-slot-row { padding: 0.1rem 0; border: 0; background: none; } .spell-slot-row-empty { opacity: .45; }
-.spell-slot-lbl { width: auto; font: 600 1rem var(--label); }
-.spell-slot-bubbles { gap: 5px; min-height: 26px; }
-.spell-bubble { width: 18px; height: 26px; border-radius: 50% 50% 50% 50% / 68% 68% 32% 32%; border: 1.2px solid var(--text-dim); background: #0006; }
-.spell-bubble.filled, .pact-magic-section .spell-bubble.filled { border-color: var(--gold-lt); background: radial-gradient(ellipse 34% 40% at 50% 52%, var(--gold-lt), transparent), var(--accent); box-shadow: none; }
-.slot-adj-btn { width: 19px; height: 19px; font-size: 13px !important; } .slot-max-val { font: 600 0.95rem var(--label); color: inherit; }
-.spell-tabs { margin: 1rem 0 0; padding: 0; gap: 0.4rem 1.4rem; flex-wrap: wrap; border-color: var(--line); }
-.spell-tab { padding: 0.2rem 0 0.5rem; font: 600 1.05rem var(--label); } .spell-tab.active { color: #fff; border-bottom-color: var(--gold-lt); }
-.spell-count { font-size: 0.9rem; color: inherit; }
-.spell-filter-input, .spell-filter-select, .spell-filter-toggle { font-size: 0.95rem; }
-.cs-sheet .spell-filter-select { width: auto; max-width: 11.5rem; }
-.spell-search-wrap { flex-basis: 100%; }
-.spell-api-list { max-height: 62vh; }
-.spell-group-heading { font: 700 1.2rem var(--display); color: var(--gold-lt); border-color: var(--line); }
-.spell-card { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; padding: 0.45rem 0.4rem; }
-.spell-card:hover { background: linear-gradient(90deg, rgba(var(--accent-rgb), .13), transparent); }
-.sigil { flex: none; width: 32px; height: 32px; margin-right: 0.35rem; }
-.cs-sheet .spell-name { font-size: 1.1rem !important; font-weight: 500; color: #fff; max-width: none; white-space: normal; }
+/* Spells (spells-view.js) */
+.slot-adj-btn { width: 22px; height: 22px; font-size: 14px !important; }
+.sigil { flex: none; width: 32px; height: 32px; }
 .spell-badge { font-size: 0.9rem; border: 0; padding: 0; } .spell-tag { font-size: 0.9rem; }
-.spell-meta { font-size: 0.95rem; color: var(--text-dim); margin-left: 2.35rem; }
-.spell-desc, .cs-sheet .rules-text { font-size: 1rem; color: inherit; max-width: 72ch; }
+.rules-text { font-size: 1rem; color: inherit; }
+.link-btn { padding: 0.15rem 0; border: 0; background: none; color: var(--gold-lt); font: 500 1rem var(--reading); text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--gold) 55%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.link-btn:hover { color: #fff; }
+.tab-left { margin-left: 0.35rem; font: 500 0.95rem var(--reading); color: var(--gold-lt); }
+#spells-page { scroll-margin-top: 84px; --dim: color-mix(in srgb, var(--text-dim) 60%, #fff); }
+.sp-h { font-size: 1.75rem; margin: 0; }
+.sp-stats { display: flex; flex-wrap: wrap; gap: 0.2rem 2rem; margin: 0.3rem 0 0.9rem; font-size: 1.05rem; } .sp-stats b { font: 700 1.12rem var(--label); color: #fff; }
+.sp-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.8rem; padding: 0.7rem 0; border: solid var(--line); border-width: 1px 0; }
+.sp-slots > .link-btn { margin-left: auto; }
+.sp-slotlv { display: flex; align-items: center; gap: 0.5rem; } .sp-slotname { font: 600 1rem var(--label); color: var(--gold-lt); } .sp-slotname small { display: block; font: 400 0.9rem var(--reading); color: var(--dim); }
+.sp-stars { display: flex; }
+.sp-star { width: 30px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; background: none; cursor: pointer; }
+.sp-star svg { width: 23px; height: 29px; overflow: visible; fill: #0006; stroke: var(--gold); stroke-width: 1.5; } .sp-star .hi { fill: none; stroke: none; }
+.sp-star.is-on svg { fill: var(--accent); stroke: var(--gold-lt); } .sp-star.is-on .hi { fill: var(--gold-lt); opacity: .8; } .sp-star:hover { filter: brightness(1.35); }
+.sp-adj { display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--label); }
+.sp-bonus { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; } .cs-sheet .sp-bonus input { width: 3.6rem; padding: 0.2rem 0.4rem; text-align: center; }
+.cs-sheet input.sp-search { width: 100%; margin: 1.1rem 0 0.3rem; padding: 0.55rem 0.9rem; font-size: 1.12rem; }
+.sp-chips { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; margin: 0.5rem 0; }
+.sp-chip { padding: 0.2rem 0; border: 0; border-bottom: 2px solid transparent; background: none; font: 600 1rem var(--label); color: var(--dim); cursor: pointer; } .sp-chip:hover { color: var(--gold-lt); } .sp-chip[aria-pressed="true"] { color: #fff; border-color: var(--gold-lt); }
+.sp-section { margin-top: 1.7rem; } .sp-section:first-child { margin-top: 1rem; }
+.sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.4rem; padding-bottom: 0.45rem; border-bottom: 1px solid color-mix(in srgb, var(--gold) 50%, transparent); }
+.sp-head h3 { margin: 0; font-size: 1.5rem; color: #fff; } .sp-head .btn { margin-left: auto; align-self: center; } .sp-counts { flex: 1 1 16rem; display: flex; flex-wrap: wrap; gap: 0.1rem 1.4rem; }
+.sp-count b { font: 700 1.03rem var(--label); color: #fff; } .sp-count.is-over, .sp-count.is-over b { color: #ffc27a; }
+.sp-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.6rem; padding: 0.6rem 0 0; } .cs-sheet .sp-variant select { width: auto; margin-left: 0.3rem; }
+.sp-lv { margin: 0.95rem 0 0.1rem; font: 700 1.15rem var(--display); color: var(--gold-lt); }
+.sp-note { margin: 0.5rem 0; color: var(--dim); }
+.sp-row { border-bottom: 1px solid var(--line); }
+.sp-line { display: grid; grid-template-columns: 34px minmax(0, 1fr) 112px 84px minmax(86px, auto); gap: 0.2rem 0.7rem; align-items: center; padding: 0.3rem 0.3rem; cursor: pointer; } .sp-line.is-db { grid-template-columns: 34px minmax(0, 1fr) auto; }
+.sp-line:hover { background: linear-gradient(90deg, rgba(var(--accent-rgb), .13), transparent); }
+.sp-name { margin-right: 0.3rem; padding: 0; border: 0; background: none; font: 500 1.1rem var(--reading); color: #fff; text-align: left; cursor: pointer; } .is-dim .sp-name { color: var(--dim); }
+.sp-tags, .sp-when, .sp-facts { font-size: 0.95rem; color: var(--dim); } .sp-tags i { font-style: normal; color: var(--gold-lt); }
+.sp-act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem; }
+.sp-body { max-width: 74ch; padding: 0.1rem 0.4rem 1rem 3rem; } .sp-facts { margin: 0.2rem 0 0.4rem; } .sp-more { display: flex; flex-wrap: wrap; gap: 0.3rem 1.5rem; margin-top: 0.6rem; }
+.sp-choose { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 2rem; align-items: start; }
+.sp-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; } .cs-sheet .sp-filters select { width: auto; max-width: 11.5rem; font-size: 0.95rem; }
+.sp-tray { position: sticky; top: 74px; padding: 0.9rem 1rem 1.1rem; background: color-mix(in srgb, var(--surface) 90%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 38%, transparent); }
+.sp-tray h3 { margin: 0 0 0.2rem; font-size: 1.3rem; } .sp-tray-counts > * { display: block; } .sp-tray summary { margin-top: 0.6rem; font: 600 1rem var(--label); color: var(--gold-lt); cursor: pointer; } .sp-tray ul { margin: 0; padding: 0; list-style: none; } .sp-tray small { font-size: 0.9rem; color: var(--dim); }
+.sp-tray li, .sp-tray-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; } .sp-tray > .btn { width: 100%; margin-top: 1rem; }
+.sp-x { flex: none; width: 28px; height: 28px; border: 0; background: none; font-size: 1.15rem; color: var(--dim); cursor: pointer; } .sp-x:hover { color: #ffb0a6; }
+.cast-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; margin: 0.8rem 0; } .cast-opt { flex-direction: column; } .cast-opt small { font: 400 0.92rem var(--reading); }
+@media (max-width: 1100px) { .sp-choose { grid-template-columns: 1fr; } .sp-tray { position: static; order: -1; } }
+@media (max-width: 760px) { #spells-page { scroll-margin-top: 150px; } .sp-line { grid-template-columns: 34px minmax(0, 1fr) auto; } .sp-when { display: none; } .is-db .sp-act:has(.btn + .btn) { grid-column: 2 / -1; justify-content: flex-start; } .sp-body { padding-left: 0.4rem; } }
 
 /* Bag, Features, Story */
 .eq-item { font-size: 1.05rem; padding: 0.4rem 0; flex-wrap: wrap; } .eq-weight { font-size: 0.95rem; }
@@ -517,7 +538,6 @@ body[data-view="campaign"] #app > .text-dim { font-size: 1.1rem; text-shadow: 0 
   .emblems { justify-content: center; }
   .attacks-table thead { display: none; } .attacks-table tr { display: grid; grid-template-columns: 1fr 1fr; padding: 0.5rem 0; border-bottom: 1px solid var(--line); } .attacks-table tr td { border: 0 !important; } .attack-actions { grid-column: 1 / -1; text-align: left; }
   .attacks-table td[colspan] { grid-column: 1 / -1; }
-  .spell-card-top { flex-wrap: wrap; }
 }
 @media (max-width: 380px) { .cs-portrait { transform: scale(.9); transform-origin: top center; margin-inline: -8px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

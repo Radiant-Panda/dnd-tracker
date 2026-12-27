@@ -60,7 +60,7 @@ function sourceHandlers() {
       cmp(JSON.parse(before), JSON.parse(after), 'db');
 
       // One edit changes one thing
-      IS_PLAYER_VIEW = false; closeModal(); currentCampaignId = 'c1'; spellViewTab = 'known'; showCharacter('pc4'); await wait(20);
+      IS_PLAYER_VIEW = false; closeModal(); currentCampaignId = 'c1'; showCharacter('pc4'); await wait(20);
       const edits = {};
       const edit = (name, fn) => { const x = data(); fn(); const y = data(), d = diff.splice(0); cmp(JSON.parse(x), JSON.parse(y), 'db'); edits[name] = diff.splice(0).map(s => s.split(':')[0]); diff.push(...d); };
       edit('name', () => ch_field('name', 'Kitt'));

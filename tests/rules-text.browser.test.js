@@ -74,10 +74,10 @@ const shots = process.argv[2];
     await fetchAllSpells();
     const ch = db.characters[currentCharId];
     ch.spells.known.push({ name: 'Confusion', level_int: 4 }, { name: 'Fireball', level_int: 3 });
-    const html = renderKnownView(ch);
-    const div = document.createElement('div'); div.innerHTML = html;
+    const div = document.createElement('div');
+    div.innerHTML = ['Confusion', 'Fireball'].map(n => { _spv.char = ch.id; _spv.open = `own|Wizard|${n}`; return renderSpellsSection(ch); }).join('');
     const text = div.textContent;
-    return { table: !!div.querySelector('.spell-desc .rt-table'), runin: [...div.querySelectorAll('.spell-desc .rt-runin')].map(e => e.textContent),
+    return { table: !!div.querySelector('.sp-body .rt-table'), runin: [...div.querySelectorAll('.sp-body .rt-runin')].map(e => e.textContent),
       fireballFix: text.includes('increases by 1d6 for each spell slot level above 3'), junk: /\[Area of Effect\]/.test(text) };
   });
   check('Confusion shows its behavior table', r.table, r);

@@ -21,11 +21,11 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
       const want = { '.cs-header-name input': 'top', '#save-btn': 'top', '#hp-now': 'top', '#hp-amount': 'top', '#temp-hp-val': 'top', '.hp-long-btn': 'top', '.hp-short-btn': 'top', '.conc-tracker': 'top', '.combat-stat-card': 'top', '.cs-combat-duo': 'top', '#cs-portrait': 'top',
         '#ab-str': 'side', '.skill-list': 'side', '.ex-pip': 'side', '.cs-inspiration-toggle': 'top',
         '.attack-input': 'actions', '.res-panel': 'actions', '.own-companions-panel': 'actions', '.survival-panel .hd-val': 'actions', '.conditions-panel': 'actions',
-        '#spell-tab-content': 'spells', '.spell-bubble': 'spells', '#spell-bonus-dc': 'spells',
+        '#spell-q': 'spells', '.sp-star': 'spells', '[data-adjust]': 'spells',
         '#eq-input': 'bag', '.attune-slot': 'bag', '.currency-grid': 'bag', '#encumbrance-panel': 'bag',
         '.features-panel': 'features', '.senses-passive-grid': 'features', '#prof-add-input': 'features', '.lang-add-select[onchange*=addLanguage]': 'features',
         '#mc-editor-slot': 'story', '.mc-total': 'story', '[onchange*=changeRace]': 'story', '[oninput*=notes]': 'story', '[oninput*=flaws]': 'story', '.session-log': 'story' };
-      return { tabs: [...document.querySelectorAll('.sheet-tab')].map(e => e.textContent), open: document.querySelectorAll('.sheet-tab-panel:not([hidden])').length, wrong: Object.entries(want).filter(([s, w]) => at(s) !== w).map(([s, w]) => `${s}: ${at(s)}, want ${w}`), duos: document.querySelectorAll('.cs-combat-duo').length };
+      return { tabs: [...document.querySelectorAll('.sheet-tab')].map(e => e.textContent.replace(/ \d+ to choose$/, '')), open: document.querySelectorAll('.sheet-tab-panel:not([hidden])').length, wrong: Object.entries(want).filter(([s, w]) => at(s) !== w).map(([s, w]) => `${s}: ${at(s)}, want ${w}`), duos: document.querySelectorAll('.cs-combat-duo').length };
     });
     check('five tabs, one open', t.tabs.join() === 'Actions,Spells,Bag,Features,Story' && t.open === 1, t);
     check('every feature is in the place the design gives it', !t.wrong.length, t.wrong);
