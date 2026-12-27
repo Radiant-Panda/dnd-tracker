@@ -265,8 +265,57 @@ const { launch, openApp } = require('./browser');
       }
       check('every feat that gives spells can be picked from start to finish', done > 15 && !bad.length, [done, bad]);
     });
+    await part('species spells', async () => {
+      const ch = mk('2024', 'Fighter 5'); const sel = q => $(`#spells-page select${q}`), choose = (q, v) => { sel(q).value = v; sel(q).dispatchEvent(new Event('change')); };
+      changeRace('2024|Tiefling'); showSheetTab('spells');
+      check('a species asks for its legacy', text(section('species')).includes('From your species') && !!sel('[data-sub="Tiefling"]') && text($('#sheet-tab-spells')).includes('1 to choose'), text(section('species')));
+      choose('[data-sub="Tiefling"]', 'Infernal');
+      check('and then gives its spells', ['Thaumaturgy', 'Fire Bolt', 'Hellish Rebuke', 'Darkness'].every(n => row(n)) && !text($('#sheet-tab-spells')).includes('to choose'), names());
+      choose('[data-source="Tiefling"]', 'cha'); check('the ability can be picked', ch.spells.traitAbility.Tiefling === 'cha' && text($('.sp-stats')).includes('Species spells (CHA)'), text($('.sp-stats')));
+      btn(row('Hellish Rebuke'), 'Cast').click(); mbtn('Free cast').click();
+      check('a free cast is counted', text(row('Hellish Rebuke')).includes('free cast used') && ch.sessionLog[0].text.includes('free, Tiefling'), text(row('Hellish Rebuke')));
+      row('Hellish Rebuke').querySelector('.sp-line').click(); btn(row('Hellish Rebuke'), 'Give a free cast back').click();
+      check('and can be given back', text(row('Hellish Rebuke')).includes('free cast ready'));
+      useFree(ch, _book(ch).entries.find(e => e.name === 'Darkness')); doLongRest(); showSheetTab('spells');
+      check('a long rest brings it back', text(row('Darkness')).includes('free cast ready'));
+      btn(row('Hellish Rebuke'), 'Swap for another spell').click(); type('sleep'); btn(row('Sleep'), 'Use this one').click();
+      check('it can be swapped', text(row('Sleep')).includes('instead of Hellish Rebuke') && !row('Hellish Rebuke'), names());
+      changeRace('2024|Orc'); showSheetTab('spells'); check('changing species takes them away', !section('species') && !row('Sleep'), names());
+      changeRace('2014|Tiefling'); showSheetTab('spells'); btn(row('Hellish Rebuke'), 'Cast') || 0;
+    });
+    await part('2014 species', async () => {
+      const ch = mk('2014', 'Wizard 5', [], [], { race: 'Tiefling', raceEdition: '2014' });
+      btn(row('Hellish Rebuke'), 'Cast').click();
+      check('a 2014 tiefling casts it once at 2nd level, not with slots', text(modal()).includes('cast at 2nd level') && !mbtn('3rd level'), text(modal())); closeModal();
+      const elf = mk('2014', 'Wizard 1', [], [], { race: 'Elf', raceEdition: '2014', terrainPicks: { Elf: 'High Elf' } });
+      btn(section('species'), 'Pick a spell').click();
+      check('a high elf picks from Wizard cantrips only', row('Fire Bolt') && !row('Guidance') && !row('Shield'), names().slice(0, 9));
+      btn(row('Fire Bolt'), 'Use this one').click(); check('and it shows', text(row('Fire Bolt')).includes('Elf'), names());
+    });
+    await part('feats that work by themselves', async () => {
+      const ch = mk('2024', 'Wizard 5'); window._featVisible = [{ name: 'Mark of Storm' }]; addFeatByIdx(0); window._featVisible = [{ name: 'Potent Dragonmark' }]; addFeatByIdx(0); showSheetTab('spells');
+      check('a dragonmark gives its spells', row('Thunderclap') && row('Gust of Wind') && row('Sleet Storm') && toasts.some(t => t.includes('Mark of Storm')), names());
+      btn(row('Shatter'), 'Cast').click(); mbtn('Dragonmark slot').click(); btn(row('Shatter'), 'Cast').click();
+      check('the dragonmark slot is spent', mbtn('Dragonmark slot')?.disabled === true, text(modal())); closeModal();
+      restoreResources('short'); check('and back on a short rest', !ch.spells.freeUsed['Potent Dragonmark|slot']);
+      const card = mk('2024', 'Wizard 5', [], [], { featuresList: [{ name: 'Cartomancer', _feat: true }] });
+      btn(section('feat'), 'Pick a spell').click(); check('Cartomancer offers one-action class spells', row('Fireball') && !row('Shield') && !row('Cure Wounds'), names().length);
+      btn(row('Fireball'), 'Use this one').click(); btn(row('Fireball'), 'Cast').click(); check('the card casts without a slot', !!mbtn('Free cast') && !mbtn('3rd level'), text(modal())); closeModal();
+      const bad = [];
+      for (const n of Object.keys(TRAIT_SPELLS.feats)) for (const ed of ['2014', '2024']) { const c = mk(ed, 'Sorcerer 17', [], [], { featuresList: [{ name: n, _feat: true }, { name: 'Mark of Making', _feat: true }] }); const v = _book(c);
+        if (v.entries.some(e => e.trait && (e.level === null || (!e.castable && !e.ritual)))) bad.push(n); for (const s of v.sections.filter(x => x.trait)) for (const x of s.choices) { _spv.swap = x.id; _spv.choose = s.cls; updateSpellsPage(); if ($$('#spells-page .is-db').length < 3) bad.push(n + ' has nothing to pick'); } }
+      for (const k of Object.keys(TRAIT_SPELLS.species)) { const [race, ed] = k.split('|'); for (const v of [null, ...Object.keys(TRAIT_SPELLS.species[k].variants || {})]) { const c = mk(ed, 'Fighter 5', [], [], { race, raceEdition: ed, terrainPicks: { [race]: v } }), b2 = _book(c);
+        if (b2.entries.some(e => !e.castable)) bad.push(k + v); for (const s of b2.sections) for (const x of s.choices) { _spv.swap = x.id; _spv.choose = s.cls; updateSpellsPage(); if ($$('#spells-page .is-db').length < 3) bad.push(k + v + ' has nothing to pick'); } } }
+      check('every species and feat works', !bad.length, bad);
+    });
     return out;
   });
+  if (process.env.SHOT) {
+    await pg.evaluate(() => { const ch = newCharacter('Vesh', 'Tiefling', 'Wizard', 5); ch.edition = '2024'; ch.raceEdition = '2024'; ch.classes = [{ class: 'Wizard', level: 5, subclass: '' }]; migrateCharacter(ch); applySpellSlots(ch);
+      ch.terrainPicks = { Tiefling: 'Infernal' }; ch.featuresList = [{ name: 'Mark of Making', _feat: true, desc: '' }, { name: 'Cartomancer', _feat: true, desc: '' }]; ch.spells.known = [{ name: 'Shield', level_int: 1, _cls: 'Wizard' }];
+      db.characters[ch.id] = ch; currentCharId = ch.id; renderApp(); showSheetTab('spells'); document.getElementById('spells-page').scrollIntoView(); });
+    await pg.setViewport({ width: 1400, height: 1700 }); await new Promise(r => setTimeout(r, 600)); await pg.screenshot({ path: process.env.SHOT });
+  }
   results.forEach(r => console.log(r)); if (errs.length) console.log('PAGE ERRORS', errs);
   const failed = results.filter(r => r.startsWith('FAIL')).length; console.log(`\n${results.length - failed}/${results.length} passed`);
   await b.close(); process.exit(failed || errs.length ? 1 : 0);

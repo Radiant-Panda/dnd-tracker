@@ -6,7 +6,9 @@
 //
 // Saved extras: `_cls` on a spell (the class it was chosen for), spells.swaps
 // ({ "<source>|<free spell>": "<replacement>" or null for removed }), spells.slotExtra and
-// spells.pactExtra (hand changes to slot totals, as a difference from the rules).
+// spells.pactExtra (hand changes to slot totals, as a difference from the rules),
+// spells.freeUsed ({ "<free spell id>": casts used } for species and feat spells) and
+// spells.traitAbility ({ "<species or feat>": 'int' | 'wis' | 'cha' }).
 if (typeof module !== 'undefined') Object.assign(globalThis, require('./spellcasting-rules.js'));
 
 const _SB_BOOK = new Set(['Wizard']), _SB_LIST = new Set(['Cleric', 'Druid', 'Paladin', 'Artificer']);
@@ -66,6 +68,41 @@ function _sbSources(ch, e) {
   }
   return out;
 }
+// Species and feats that give spells (data/trait_spells.js). These follow the character's level, not a class level
+const _sbHas = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const _sbCharLevel = ch => Math.max(1, Math.min(20, _sbClasses(ch).reduce((n, e) => n + e.level, 0)));
+function _sbTraits(ch) {
+  if (typeof TRAIT_SPELLS === 'undefined') return [];
+  const out = [], T = TRAIT_SPELLS, ed = ch.raceEdition || (ch.edition === '2014' ? '2014' : '2024');
+  const key = [ed, ...(ch.raceEdition ? [] : ['2024', '2014'])].map(x => `${ch.race}|${x}`).find(k => _sbHas(T.species, k));
+  const add = (cls, source, base) => {
+    const picked = base.variants && (ch.terrainPicks || {})[source], v = picked && _sbHas(base.variants, picked) ? base.variants[picked] : null;
+    out.push({ cls, source, base, data: v || base, picked: v ? picked : null });
+  };
+  if (key && (T.species[key].spells.length || T.species[key].choose || T.species[key].variants)) add('species', ch.race, T.species[key]);
+  for (const n of new Set((ch.featuresList || []).filter(f => f && f._feat).map(f => f.name))) if (_sbHas(T.feats, n)) add('feat', n, T.feats[n]);
+  // Potent Dragonmark: every spell on the mark's list that the character's classes can cast
+  const potent = out.find(t => t.base.potent), marks = out.filter(t => t.cls === 'feat' && t.data.expanded);
+  if (potent) {
+    const top = Math.max(0, ..._sbClasses(ch).map(e => maxSpellLevel(ch, e)));
+    potent.data = { spells: marks.flatMap(t => t.data.expanded).filter(x => x.sl <= top).filter((x, i, all) => all.findIndex(y => y.n === x.n) === i).map(x => ({ l: 1, n: x.n })), ability: marks[0] ? marks[0].data.ability : null, abilityFrom: marks[0] && marks[0].source };
+  }
+  return out;
+}
+function _sbTraitAbility(ch, t) {
+  if (t.data.ability !== 'choose') return t.data.ability || null;
+  const three = ['int', 'wis', 'cha'], set = ((ch.spells || {}).traitAbility || {})[t.data.abilityFrom || t.source], score = a => Number((ch.abilities || {})[a]) || 0;
+  return three.includes(set) ? set : three.reduce((a, b) => score(b) > score(a) ? b : a);
+}
+// "One of your class's spells, of a level you have slots for" needs the character to mean anything
+function _sbFilterFor(ch, f) {
+  if (!f.ownClass) return f;
+  const casters = _sbClasses(ch).filter(e => e.prog), t = spellSlotMaxes(ch), top = Math.max(0, t.hasPact ? t.pactLevel : 0, ...Object.keys(t.slots).filter(l => t.slots[l] > 0).map(Number));
+  return casters.length && top ? { action: f.action, levels: Array.from({ length: top }, (_, i) => i + 1), classes: casters.map(e => SPELLCASTING_DATA.classes[e.cls] ? e.cls : 'Wizard') } : null;
+}
+const _sbFreeMax = (ch, u) => u === 'pb' ? 2 + Math.floor((_sbCharLevel(ch) - 1) / 4) : u === 'long' || u === 'short' ? 1 : 0;
+const _SB_MARK_SLOT = 'Potent Dragonmark|slot';
+
 // A Wizard's subclass choices go in the book as extra spells rather than being always prepared
 const _sbIsBookChoice = (e, c) => _SB_BOOK.has(e.cls) && (c.filter.classes || []).includes(e.cls);
 
@@ -78,12 +115,23 @@ function grantsFor(ch) {
       for (let k = 0; k < c.count; k++) out.push({ id: `${source}|choice ${c.l}.${i}.${k}`, source, cls: e.cls, name: null, l: c.l, u: null, choose: c.filter });
     });
   }
+  const level = _sbCharLevel(ch), traits = _sbTraits(ch), slot = traits.some(t => t.base.potent);
+  for (const t of traits) {
+    const more = { source: t.source, cls: t.cls, trait: true, ability: _sbTraitAbility(ch, t), mark: slot && t.cls === 'feat' && !!(t.data.expanded || t.base.potent) };
+    for (const s of t.data.spells) if (s.l <= level) out.push({ ...more, id: `${t.source}|${s.n}`, name: s.n, l: s.l, u: s.u || null, at: s.at || 0, noSlots: !!t.data.noSlots });
+    (t.data.choose || []).forEach((c, i) => {
+      const filter = c.l <= level && _sbFilterFor(ch, c.filter); if (!filter) return;
+      for (let k = 0; k < c.count; k++) out.push({ ...more, id: `${t.source}|choice ${c.l}.${i}.${k}`, name: null, l: c.l, u: c.u || null, at: 0, noSlots: !!(t.data.noSlots || c.noSlots), choose: filter });
+    });
+  }
   return out;
 }
 
 const _sbLists = spell => String((spell && spell.dnd_class) || '').split(',').map(s => s.trim().toLowerCase());
 function spellMatches(filter, spell) {
   const f = filter || {}, l = spell.level_int;
+  if (f.any) return f.any.some(x => spellMatches(x, spell));
+  if ((f.schools && !f.schools.includes(spell.school)) || (f.ritual && spell.ritual !== 'yes') || (f.action && !/^(1 )?action/i.test(spell.casting_time || ''))) return false;
   return (!f.names || f.names.includes(spell.name)) && (!f.levels || f.levels.includes(l)) && (!f.school || _sbLc(spell.school) === _sbLc(f.school))
     && (!f.src || spell.src === f.src) && (!f.classes || f.classes.some(c => _sbLists(spell).includes(c.toLowerCase())));
 }
@@ -92,7 +140,7 @@ function onSpellList(ch, e, spell) {
   if (!e.prog || !spell) return false;
   const list = SPELLCASTING_DATA.classes[e.cls] ? e.cls : 'Wizard'; // Eldritch Knights and Arcane Tricksters
   if (_sbLists(spell).includes(list.toLowerCase())) return true;
-  return _sbSources(ch, e).some(({ data }) => (data.expanded || []).some(x => (x.l === undefined || x.l <= e.level)
+  return _sbSources(ch, e).concat(_sbTraits(ch)).some(({ data }) => (data.expanded || []).some(x => (x.l === undefined || x.l <= e.level)
     && (x.n ? x.n === spell.name : spellMatches(x.all, spell))));
 }
 const _sbCanChoose = (ch, e, spell) => spell.level_int === 0 ? !!e.prog.cantrips : spell.level_int <= maxSpellLevel(ch, e);
@@ -113,20 +161,30 @@ function spellbookView(ch, find) {
   const make = (name, item, more) => {
     const spell = find(item || name) || (item && typeof item === 'object' && item.level_int !== undefined ? item : null);
     const lvl = spell && Number.isInteger(spell.level_int) ? spell.level_int : null;
-    return { key: '', id: null, name, level: lvl, cls: 'other', source: '', origin: 'own', prepared: false, castable: false, ritual: false, free: null, uses: null, was: null, choice: false, note: '', ability: null, known: -1, prep: -1, spell, ...more };
+    return { key: '', id: null, name, level: lvl, cls: 'other', source: '', origin: 'own', prepared: false, castable: false, ritual: false, free: null, uses: null, was: null, choice: false, note: '', ability: null, known: -1, prep: -1, trait: false, at: 0, noSlots: false, mark: null, filter: null, spell, ...more };
   };
 
   // Free spells, with swaps applied. `hidden` are names whose untagged saved copy is that same free spell
-  const hidden = new Set();
+  // (for species and feats only when no class could have chosen it: see `given`)
+  const hidden = new Set(), given = new Set(), used = sp.freeUsed || {}, slotLevel = Math.min(5, Math.ceil(_sbCharLevel(ch) / 2));
   for (const g of grantsFor(ch)) {
     const swapped = Object.prototype.hasOwnProperty.call(swaps, g.id) ? swaps[g.id] : undefined;
-    if (g.name) hidden.add(_sbLc(g.name));
+    const hide = g.trait ? given : hidden;
+    if (g.name) hide.add(_sbLc(g.name));
     if (swapped === null && g.name) { removed.push({ id: g.id, name: g.name, source: g.source, cls: g.cls }); continue; }
     const name = typeof swapped === 'string' && swapped ? swapped : g.name;
     if (!name) { choices.push({ id: g.id, source: g.source, cls: g.cls, filter: g.choose }); continue; }
-    hidden.add(_sbLc(name));
+    hide.add(_sbLc(name));
     const e = make(name, null, { id: g.id, key: g.id, cls: g.cls, source: g.source, origin: 'grant', was: g.name && name !== g.name ? g.name : null, choice: !g.name });
     const u = e.was ? null : g.u, tracker = _SB_TRACKER[`${g.cls}|${name}`], res = tracker ? resources.findIndex(r => r && r.name === tracker) : -1;
+    if (g.trait) {
+      const max = e.level ? _sbFreeMax(ch, g.u) : 0; // a swapped spell keeps the free cast; cantrips need none
+      Object.assign(e, { trait: true, ability: g.ability, at: e.was ? 0 : g.at, noSlots: g.noSlots, filter: g.choose || null, uses: e.level && ['will', 'ritual'].includes(g.u) ? g.u : null });
+      e.castable = e.level !== null && e.uses !== 'ritual'; e.prepared = e.castable; e.ritual = e.uses === 'ritual';
+      if (max) e.free = { res: -1, id: g.id, rest: g.u === 'short' ? 'short' : 'long', max, left: Math.max(0, max - (Number(used[g.id]) || 0)) };
+      if (g.mark && e.level && e.level <= slotLevel) e.mark = { level: slotLevel, left: used[_SB_MARK_SLOT] ? 0 : 1 };
+      entries.push(e); continue;
+    }
     e.castable = e.level !== null && u !== 'ritual'; e.prepared = e.castable; e.ritual = u === 'ritual'; e.uses = u;
     if (res >= 0) e.free = { res, left: Number(resources[res].current) || 0 };
     entries.push(e);
@@ -150,6 +208,7 @@ function spellbookView(ch, find) {
   const seen = new Set(), feats = [];
   for (const r of rows) {
     if (!r.tag && hidden.has(_sbLc(r.name))) continue;
+    if (!r.tag && given.has(_sbLc(r.name))) { const s = find(r.item); if (!s || !casters.some(c => onSpellList(ch, c, s))) continue; }
     const e = make(r.name, r.item, { known: r.known, prep: r.prep });
     if (r.tag.startsWith('feat:')) {
       const id = r.tag.slice(5), res = resources.findIndex(x => x && (x._sfId === id || x._miId === id) && _sbLc(x.name).endsWith(': ' + _sbLc(r.name)));
@@ -205,6 +264,14 @@ function spellbookView(ch, find) {
       removed: removed.filter(x => x.cls === e.cls).map(({ id, name, source }) => ({ id, name, source })),
       variant: sub && sub.variants ? { sub: e.subclass, options: Object.keys(sub.variants), picked: Object.prototype.hasOwnProperty.call(sub.variants, (ch.terrainPicks || {})[e.subclass]) ? ch.terrainPicks[e.subclass] : null } : null };
   });
+  const traits = _sbTraits(ch);
+  for (const cls of ['species', 'feat']) {
+    const mine = traits.filter(t => t.cls === cls), open = choices.filter(c => c.cls === cls); if (!mine.length) continue;
+    const none = { cantrips: null, prepared: null, known: null, arcanum: null }, variants = mine.filter(t => t.base.variants).map(t => ({ sub: t.source, options: Object.keys(t.base.variants), picked: t.picked, kind: t.base.kind, optional: !!t.base.optional }));
+    sections.push({ cls, subclass: '', level: _sbCharLevel(ch), kind: null, trait: true, max: 0, ability: null, counts: { cantrips: 0, known: 0, prepared: 0, arcanum: 0 }, limits: none,
+      left: open.length + variants.filter(v => !v.picked && !v.optional).length, choices: open, removed: removed.filter(x => x.cls === cls).map(({ id, name, source }) => ({ id, name, source })), variant: null, variants,
+      abilities: mine.filter(t => t.data.ability === 'choose' && !t.data.abilityFrom).map(t => ({ source: t.source, value: _sbTraitAbility(ch, t) })) });
+  }
   return { entries, sections };
 }
 // ── Changes ── each takes an entry from a fresh spellbookView(ch, find)
@@ -230,6 +297,22 @@ function setSwap(ch, id, name) {
   const swaps = { ...(_sbStore(ch).swaps || {}) };
   if (name === undefined) delete swaps[id]; else swaps[id] = name;
   if (Object.keys(swaps).length) ch.spells.swaps = swaps; else delete ch.spells.swaps;
+}
+// Free casts: older feats and Mystic Arcanum have a tracker on the sheet, species and newer feats a count of their own
+function useFree(ch, entry, by = 1) {
+  const f = entry.free; if (!f) return;
+  if (f.res >= 0) { ch.resources[f.res].current = Math.max(0, f.left - by); return; }
+  const sp = _sbStore(ch), n = Math.max(0, Math.min(f.max, f.max - f.left + by)), next = { ...(sp.freeUsed || {}) };
+  if (n) next[f.id] = n; else delete next[f.id];
+  sp.freeUsed = next;
+}
+function useMark(ch) { const sp = _sbStore(ch); sp.freeUsed = { ...(sp.freeUsed || {}), [_SB_MARK_SLOT]: 1 }; }
+function restFree(ch, rest) {
+  const sp = ch.spells; if (!sp || !sp.freeUsed) return;
+  if (rest === 'long') { delete sp.freeUsed; return; }
+  const next = { ...sp.freeUsed }; delete next[_SB_MARK_SLOT];
+  for (const g of grantsFor(ch)) if (g.u === 'short') delete next[g.id];
+  sp.freeUsed = next;
 }
 function removeSpell(ch, entry) {
   if (entry.origin === 'grant') { setSwap(ch, entry.id, entry.choice ? undefined : null); return; }
@@ -293,5 +376,5 @@ function captureSlotExtra(ch) {
 }
 if (typeof module !== 'undefined') {
   module.exports = { spellKind, maxSpellLevel, bookGuide, grantSub, grantsFor, spellMatches, onSpellList, spellReason, spellbookView,
-    addSpell, removeSpell, setPrepared, moveSpell, setSwap, dropFreeCopies, slotTotals, applySlotTotals, adjustSlots, normalSlots, captureSlotExtra };
+    addSpell, removeSpell, useFree, useMark, restFree, setPrepared, moveSpell, setSwap, dropFreeCopies, slotTotals, applySlotTotals, adjustSlots, normalSlots, captureSlotExtra };
 }

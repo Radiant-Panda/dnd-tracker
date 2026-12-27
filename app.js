@@ -6361,6 +6361,7 @@ function addFeatToChar(featName) {
   if (!f) return;
   ch.featuresList = ch.featuresList || [];
   ch.featuresList.push({ name: f.name, desc: f.desc || '', _feat: true, _featSource: f.source });
+  if (Object.prototype.hasOwnProperty.call(TRAIT_SPELLS.feats, f.name)) showToast(`The spells from <strong>${esc(f.name)}</strong> are on the Spells tab.`);
   saveData(db);
   updateFeatResults();
   renderApp();
@@ -6690,7 +6691,7 @@ const SPELL_FEAT_CONFIG = {
   'Telekinetic':    { ability:'choose', fixed:[{name:'Mage Hand',freeCast:false,level:0}] },
   'Telepathic':     { ability:'choose', fixed:[{name:'Detect Thoughts',freeCast:true,level:2}] },
   'Drow High Magic':   { ability:'cha', fixed:[{name:'Detect Magic',freeCast:false,level:1},{name:'Levitate',freeCast:true,level:2},{name:'Dispel Magic',freeCast:true,level:3}] },
-  'Fey Teleportation': { ability:'int', fixed:[{name:'Misty Step',freeCast:true,level:2}] },
+  'Fey Teleportation': { ability:'int', fixed:[{name:'Misty Step',freeCast:true,rest:'short',level:2}] },
   'Adept of the Black Robes': { ability:'choose', picks:[{type:'spell',level:2,count:1,schoolFilter:['Enchantment','Necromancy'],freeCast:true,label:'2nd-Level Enchantment or Necromancy Spell (free 1/LR)'}] },
   'Adept of the Red Robes':   { ability:'choose', picks:[{type:'spell',level:2,count:1,schoolFilter:['Illusion','Transmutation'],freeCast:true,label:'2nd-Level Illusion or Transmutation Spell (free 1/LR)'}] },
   'Adept of the White Robes': { ability:'choose', picks:[{type:'spell',level:2,count:1,schoolFilter:['Abjuration','Divination'],freeCast:true,label:'2nd-Level Abjuration or Divination Spell (free 1/LR)'}] },
@@ -6986,7 +6987,7 @@ function _sfAddSpells(ch, featName, config, sfId, ability, archetype, pickNamesA
     if (!ch.spells.known.some(s => s && s._sfId === sfId && s.name === sp.name))
       ch.spells.known.push({ ...sp, _fromFeat: featName, _sfId: sfId, _sfAbility: ability, _sfFixed: true, _sfFreeCast: !!fx.freeCast });
     if (fx.freeCast && spLevel > 0) {
-      const res = { name: `${featName}: ${sp.name}`, max: 1, current: 1, recharge: 'long', type: 'pips', custom: true, _fromFeat: featName, _sfId: sfId, desc: `Free cast 1/Long Rest.${abStr ? ' Ability: ' + abStr + '.' : ''}` };
+      const res = { name: `${featName}: ${sp.name}`, max: 1, current: 1, recharge: fx.rest || 'long', type: 'pips', custom: true, _fromFeat: featName, _sfId: sfId, desc: `Free cast 1/${fx.rest === 'short' ? 'Short' : 'Long'} Rest.${abStr ? ' Ability: ' + abStr + '.' : ''}` };
       const ei = ch.resources.findIndex(r => r._sfId === sfId && r.name === res.name);
       if (ei >= 0) ch.resources[ei] = res; else ch.resources.push(res);
     }
@@ -7770,6 +7771,7 @@ function restoreResources(rechargeType, charId) {
     const recharge = resourceRecharge(r, ch);
     if (recharge === rechargeType || (rechargeType === 'long' && recharge === 'short')) r.current = resourceMax(r, ch);
   });
+  restFree(ch, rechargeType); // free casts from species and feats
 }
 
 // ── Toast Notifications ───────────────────────────────────────────────────────

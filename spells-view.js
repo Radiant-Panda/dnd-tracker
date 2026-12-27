@@ -68,6 +68,7 @@ function _spSaved(ch) { saveData(db); updateSpellsPage(); }
 const _spBtn = (label, call, cls = '', more = '') => `<button class="btn btn-sm ${cls}" onclick="${call}" ${more}>${label}</button>`;
 const _spLink = (label, call, more = '') => `<button class="link-btn" onclick="${call}" ${more}>${label}</button>`;
 const _spCount = (label, n, max) => max === null ? '' : `<span class="sp-count${n > max ? ' is-over' : ''}">${label} <b>${n} of ${max}</b>${n < max ? `, ${max - n} left to choose` : n > max ? `, ${n - max} over` : ''}</span>`;
+const _spTitle = s => s.trait ? (s.cls === 'species' ? 'From your species' : 'From feats') : `${esc(s.cls)} ${s.level}`;
 const _spCounts = s => _spCount('Cantrips', s.counts.cantrips, s.limits.cantrips) + (s.kind === 'book' ? _spCount('Spellbook', s.counts.known, s.limits.known) : s.kind === 'known' ? _spCount('Known', s.counts.known, s.limits.known) : '')
   + _spCount('Prepared', s.counts.prepared, s.limits.prepared) + _spCount('Mystic Arcanum', s.counts.arcanum, s.limits.arcanum);
 const _SP_HOW = { book: 'spells go into a spellbook, and some of them are prepared each day.', list: 'prepares from the whole class list. Change them after a long rest.', fixed: 'prepares a set of spells that changes slowly, usually on a level up.', known: 'knows a set of spells and can always cast them.' };
@@ -85,11 +86,12 @@ function _spBody(ch, spell, buttons = '') {
 // One spell the character has
 function _spOwnRow(ch, e, book) {
   const s = e.spell, open = _spv.open === e.key, kind = (book.sections.find(x => x.cls === e.cls) || {}).kind;
-  const info = [e.source && `<i>${esc(e.source)}${e.was ? `, instead of ${esc(e.was)}` : ''}</i>`, s && _spTags(s), e.note && `<i>${esc(e.note)}</i>`, !e.prepared && e.level !== null && e.origin !== 'grant' && 'Not prepared'].filter(Boolean).join(' · ');
+  const info = [e.source && `<i>${esc(e.source)}${e.was ? `, instead of ${esc(e.was)}` : ''}</i>`, e.trait && e.free && `<i>${e.free.left ? `free cast ready${e.free.max > 1 ? ` (${e.free.left} of ${e.free.max})` : ''}` : 'free cast used'}</i>`, s && _spTags(s), e.note && `<i>${esc(e.note)}</i>`, !e.prepared && e.level !== null && e.origin !== 'grant' && 'Not prepared'].filter(Boolean).join(' · ');
   const canPrep = e.level > 0 && (e.origin === 'own' || e.origin === 'left') && kind !== 'known' && kind;
   const others = e.origin === 'own' ? book.sections.filter(x => x.kind && x.cls !== e.cls && !book.entries.some(y => y.cls === x.cls && y.name === e.name && y.origin === 'own')) : [];
   const more = !open ? '' : [canPrep && _spLink(e.prep >= 0 ? 'Unprepare' : 'Prepare', 'spellPrepare(this)'), e.origin === 'grant' && _spLink('Swap for another spell', 'spellSwap(this)'),
     e.was && _spLink(`Put ${esc(e.was)} back`, 'spellPutBack(this)', `data-id="${esc(e.id)}"`), ...others.map(x => _spLink(`Move to ${esc(x.cls)}`, 'spellMove(this)', `data-cls="${esc(x.cls)}"`)),
+    e.trait && e.free && e.free.left < e.free.max && _spLink('Give a free cast back', 'spellFreeBack(this)'),
     s && s._custom && _spLink('Edit', 'spellEditCustom(this)', `data-spell="${esc(e.name)}"`), _spLink('Remove', 'spellRemove(this)')].filter(Boolean).join('');
   return `<div class="sp-row${e.prepared || e.ritual ? '' : ' is-dim'}" data-key="${esc(e.key)}">
     <div class="sp-line" onclick="spellOpen(this)">${s ? Look.sigil(s.school) || '<span></span>' : '<span></span>'}
@@ -153,8 +155,8 @@ function _spStatsHtml(ch, book) {
   const pb = profBonus(ch.level), dc = parseInt(ch.spellBonus?.dc) || 0, atk = parseInt(ch.spellBonus?.atk) || 0, sign = n => (n >= 0 ? '+' : '') + n;
   const line = (label, ab) => `<span>${esc(label)} (${ABILITY_SHORT[ab]}): save DC <b>${8 + pb + mod(ch.abilities[ab]) + dc}</b>, attack <b>${sign(pb + mod(ch.abilities[ab]) + atk)}</b></span>`;
   const casts = book.sections.filter(s => s.ability), abs = new Set(casts.map(s => s.ability));
-  const feats = [...new Set(book.entries.filter(e => e.origin === 'feat' && ABILITY_SHORT[e.ability] && !abs.has(e.ability)).map(e => e.ability))];
-  const lines = casts.map(s => line(s.cls, s.ability)).concat(feats.map(ab => line('Feat spells', ab)));
+  const feats = [...new Set(book.entries.filter(e => (e.origin === 'feat' || e.trait) && ABILITY_SHORT[e.ability] && !abs.has(e.ability)).map(e => e.ability))];
+  const lines = casts.map(s => line(s.cls, s.ability)).concat(feats.map(ab => { const by = book.entries.filter(e => e.ability === ab), sp = by.some(e => e.cls === 'species'), ft = by.some(e => e.cls === 'feat'); return line(sp && ft ? 'Species and feat spells' : sp ? 'Species spells' : 'Feat spells', ab); }));
   return `<div class="sp-stats">${lines.join('') || `<span>${esc(ch.class)} doesn't cast spells. You can still search for one and add it.</span>`}</div>`;
 }
 
@@ -179,26 +181,35 @@ function _spHomeList(ch, book, q) {
   if (_spv.group === 'level') return group + (byLevel(book.entries.filter(e => e.castable)) || '<p class="sp-note">Nothing prepared yet.</p>');
   const sections = book.sections.map(s => {
     const mine = book.entries.filter(e => e.cls === s.cls);
-    const extra = [s.variant && `<label class="sp-variant">${esc(s.variant.sub)}: <select data-sub="${esc(s.variant.sub)}" onchange="spellVariant(this)"><option value="">Choose one…</option>${s.variant.options.map(o => `<option${o === s.variant.picked ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`,
+    const options = (list, now) => list.map(([v, t]) => `<option value="${esc(v)}"${v === now ? ' selected' : ''}>${esc(t)}</option>`).join('');
+    const traits = [...(s.variants || []).map(v => `<label class="sp-variant">${esc(v.sub)}: <select data-sub="${esc(v.sub)}" onchange="spellVariant(this)"><option value="">${v.optional ? `${esc(v.kind)}: standard` : `Choose your ${esc(v.kind.toLowerCase())}…`}</option>${options(v.options.map(o => [o, o]), v.picked)}</select></label>`),
+      ...(s.abilities || []).map(a => `<label class="sp-variant">${esc(a.source)} casts with <select data-source="${esc(a.source)}" onchange="spellTraitAbility(this)">${options([['int', 'Intelligence'], ['wis', 'Wisdom'], ['cha', 'Charisma']], a.value)}</select></label>`)];
+    const extra = [...traits, s.variant && `<label class="sp-variant">${esc(s.variant.sub)}: <select data-sub="${esc(s.variant.sub)}" onchange="spellVariant(this)"><option value="">Choose one…</option>${s.variant.options.map(o => `<option${o === s.variant.picked ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`,
       ...s.choices.map(c => `<span>${esc(c.source)} gives you a free spell. ${_spBtn('Pick a spell', 'spellSwap(this)', '', `data-id="${esc(c.id)}"`)}</span>`),
       ...s.removed.map(r => _spLink(`Put ${esc(r.name)} back`, 'spellPutBack(this)', `data-id="${esc(r.id)}"`))].filter(Boolean);
-    return `<section class="sp-section" data-cls="${esc(s.cls)}"><div class="sp-head"><h3>${esc(s.cls)} ${s.level}</h3><div class="sp-counts">${_spCounts(s)}</div>${s.kind ? _spBtn('Choose spells', 'spellChoose(this)') : ''}</div>
-      ${extra.length ? `<div class="sp-extra">${extra.join('')}</div>` : ''}${byLevel(mine) || `<p class="sp-note">No spells yet. ${_spHow(s)}</p>`}</section>`;
+    return `<section class="sp-section" data-cls="${esc(s.cls)}"><div class="sp-head"><h3>${_spTitle(s)}</h3><div class="sp-counts">${_spCounts(s)}</div>${s.kind ? _spBtn('Choose spells', 'spellChoose(this)') : ''}</div>
+      ${extra.length ? `<div class="sp-extra">${extra.join('')}</div>` : ''}${byLevel(mine) || (s.trait ? '' : `<p class="sp-note">No spells yet. ${_spHow(s)}</p>`)}</section>`;
   }).join('');
   const rest = (cls, title) => { const l = book.entries.filter(e => e.cls === cls); return l.length ? `<section class="sp-section" data-cls="${cls}"><div class="sp-head"><h3>${title}</h3></div>${byLevel(l)}</section>` : ''; };
-  return (book.entries.length ? group : '') + sections + rest('feat', 'From feats') + rest('other', 'Other spells');
+  return (book.entries.length ? group : '') + sections + (book.sections.some(s => s.cls === 'feat') ? '' : rest('feat', 'From feats')) + rest('other', 'Other spells');
 }
 
 // ── Choose spells ── also the swap screen, while _spv.swap holds the free spell's id
 function _spSwapInfo(book) {
   if (!_spv.swap) return null;
-  const e = book.entries.find(x => x.id === _spv.swap); if (e) return { cls: e.cls, name: e.name, source: e.source, level: e.level, filter: null };
+  const e = book.entries.find(x => x.id === _spv.swap); if (e) return { cls: e.cls, name: e.name, source: e.source, level: e.level, filter: e.filter };
   for (const s of book.sections) { const c = s.choices.find(x => x.id === _spv.swap); if (c) return { cls: s.cls, name: null, source: c.source, level: null, filter: c.filter }; }
   return null;
 }
+// The highest spell level to offer for a swap. A trait's choice says its own levels
+function _spSwapTop(sec, swap) {
+  if (!sec.trait) return Math.max(sec.max, swap.level || 0);
+  const levels = f => f.any ? f.any.flatMap(levels) : f.levels || [];
+  return !swap.filter ? swap.level || 0 : swap.filter.any ? 9 : swap.filter.names ? 9 : Math.max(0, ...levels(swap.filter));
+}
 function _spChooseHtml(ch, book, sec) {
   const swap = _spSwapInfo(book); if (!swap) _spv.swap = null;
-  const top = swap ? Math.max(sec.max, swap.level || 0) : sec.max;
+  const top = swap ? _spSwapTop(sec, swap) : sec.max;
   const chips = [['all', 'All you can cast'], ['0', 'Cantrips'], ...Array.from({ length: top }, (_, i) => [String(i + 1), _ORD[i + 1]]), ['any', 'Every spell']].filter(([v]) => v !== '0' || sec.limits.cantrips !== null || swap);
   const f = _spv.f, opt = (v, t, now) => `<option value="${esc(v)}"${now === v ? ' selected' : ''}>${esc(t)}</option>`;
   const books = new Map(); (allSpellsDb || []).forEach(s => { if (s.src) books.set(s.src, s.book || s.src); });
@@ -209,13 +220,13 @@ function _spChooseHtml(ch, book, sec) {
     <p class="sp-note">${swap ? `${esc(swap.source)} gives you this spell. What you pick ${swap.name ? 'takes its place and ' : ''}stays free of your limit.` : _spHow(sec)}</p>
     <div class="sp-list-head"><input type="text" id="spell-q" class="sp-search" value="${esc(_spv.q)}" placeholder="Search these spells" aria-label="Search these spells" autocomplete="off" oninput="spellSearch(this.value)">
       <div class="sp-chips">${chips.map(([v, t]) => `<button class="sp-chip" aria-pressed="${f.lvl === v}" onclick="spellFilter('lvl','${v}')">${t}</button>`).join('')}</div>
-      <div class="sp-filters"><select id="spell-f-list" aria-label="Spell list" onchange="spellFilter('list',this.value)">${opt('mine', `${sec.cls} list`, f.list)}${classes.map(c => opt(c, `${c} list`, f.list)).join('')}</select>
+      <div class="sp-filters"><select id="spell-f-list" aria-label="Spell list" onchange="spellFilter('list',this.value)">${opt('mine', sec.trait ? 'Spells that fit' : `${sec.cls} list`, f.list)}${classes.map(c => opt(c, `${c} list`, f.list)).join('')}</select>
         <select id="spell-f-school" aria-label="School" onchange="spellFilter('school',this.value)">${opt('all', 'Any school', f.school)}${Object.keys(SCHOOL_COLORS).map(s => opt(s, s, f.school)).join('')}</select>
         <select id="spell-f-src" aria-label="Book" onchange="spellFilter('src',this.value)">${opt('all', 'Any book', f.src)}${[...books].sort((a, b) => a[1].localeCompare(b[1])).map(([v, t]) => opt(v, t, f.src)).join('')}</select>
         <label><input type="checkbox" id="spell-f-ritual" ${f.ritual ? 'checked' : ''} onchange="spellFilter('ritual',this.checked)"> Rituals</label>
         <label><input type="checkbox" id="spell-f-conc" ${f.conc ? 'checked' : ''} onchange="spellFilter('conc',this.checked)"> Concentration</label>${_spLink('Make a custom spell', 'openCustomSpellModal()')}</div></div>
     ${allSpellsDb ? '' : _spStatus()}<div class="sp-list sp-results">${_spChooseList(ch, book, sec, swap)}</div></div>
-  <aside class="sp-tray"><h3>${esc(sec.cls)} ${sec.level}</h3><div class="sp-tray-counts">${_spCounts(sec)}</div>
+  <aside class="sp-tray"><h3>${_spTitle(sec)}</h3><div class="sp-tray-counts">${_spCounts(sec)}</div>
     <details${(_spv.tray ?? innerWidth > 1100) ? ' open' : ''} ontoggle="_spv.tray=this.open"><summary>Spells so far</summary>
     ${free.length ? `<h4 class="sp-lv">Free spells</h4><ul>${_spSort(free).map(e => `<li data-key="${esc(e.key)}"><span>${esc(e.name)}${e.was ? ` <small>was ${esc(e.was)}</small>` : ''}</span>${swap ? '' : e.was ? _spLink('Undo', 'spellPutBack(this)', `data-id="${esc(e.id)}"`) : _spLink('Swap', 'spellSwap(this)')}</li>`).join('')}</ul>` : ''}
     ${_spByLevel(_spSort(chosen), e => e.level, e => `<div class="sp-tray-row" data-key="${esc(e.key)}"><span>${esc(e.name)}${e.prepared ? '' : ' <small>not prepared</small>'}</span><button class="sp-x" onclick="spellRemove(this)" aria-label="Remove ${esc(e.name)}">×</button></div>`)}
@@ -223,13 +234,13 @@ function _spChooseHtml(ch, book, sec) {
 }
 function _spChooseList(ch, book, sec, swap) {
   const f = _spv.f, any = f.lvl === 'any', me = { cls: sec.cls, subclass: sec.subclass, level: sec.level, prog: (casterEntries(ch).find(e => e.cls === sec.cls) || {}).prog };
-  const top = swap ? Math.max(sec.max, swap.level || 0) : any ? 9 : sec.max, given = new Set(book.entries.filter(e => e.cls === sec.cls).map(e => e.name));
+  const top = swap ? _spSwapTop(sec, swap) : any ? 9 : sec.max, given = new Set(book.entries.filter(e => e.cls === sec.cls).map(e => e.name));
   const pool = f.src === 'all' ? getMergedSpells(ch) : getMergedSpells(ch, (allSpellsDb || []).filter(s => s.src === f.src));
   const ok = s => {
     if (s.level_int > top || (f.lvl !== 'all' && !any && s.level_int !== +f.lvl)) return false;
     if ((f.school !== 'all' && s.school !== f.school) || (f.conc && s.concentration !== 'yes') || (f.ritual && s.ritual !== 'yes')) return false;
     if (f.list !== 'mine') return String(s.dnd_class || '').split(',').some(c => c.trim() === f.list);
-    return any || (swap && swap.filter ? spellMatches(swap.filter, s) : s._custom || onSpellList(ch, me, s) || (!swap && given.has(s.name)));
+    return any || (swap && swap.filter ? spellMatches(swap.filter, s) : s._custom || sec.trait || onSpellList(ch, me, s) || (!swap && given.has(s.name)));
   };
   const list = _spRank(pool.filter(ok), _spv.q), row = s => _spDbRow(ch, s, book, [sec.cls], '');
   const count = `<p class="sp-note">${list.length} spell${list.length === 1 ? '' : 's'}</p>`;
@@ -267,6 +278,11 @@ function spellSwapTo(btn) {
   const ch = _spChar(), name = btn.closest('[data-spell]').dataset.spell, id = _spv.swap; if (!ch || !id) return;
   setSwap(ch, id, id.endsWith('|' + name) ? undefined : name); saveData(db); spellSwapCancel();
 }
+function spellTraitAbility(sel) {
+  const ch = _spChar(); if (!ch) return;
+  ch.spells.traitAbility = { ...(ch.spells.traitAbility || {}), [sel.dataset.source]: sel.value }; _spSaved(ch);
+}
+function spellFreeBack(btn) { const ch = _spChar(), e = ch && _spEntry(ch, _spKey(btn)); if (e) { useFree(ch, e, -1); _spSaved(ch); } }
 function spellPutBack(btn) { const ch = _spChar(); if (!ch) return; setSwap(ch, btn.dataset.id, undefined); _spSaved(ch); }
 function spellVariant(sel) {
   const ch = _spChar(); if (!ch) return;
@@ -326,13 +342,14 @@ function openCastModal(spellName, minLevel, key) {
   _spCasting = e && e.name === spellName ? { key, name: spellName } : null;
   const opt = (title, note, call, ok) => `<button class="btn cast-opt${ok ? ' btn-primary' : ''}" ${ok ? '' : 'disabled'} onclick="${call}"><span>${title}</span><small>${note}</small></button>`;
   const opts = [], arcanum = e?.origin === 'arcanum';
-  if (e?.free) opts.push(opt(arcanum ? 'Mystic Arcanum' : 'Free cast', e.free.left > 0 ? `${e.free.left} left` : 'used up', 'confirmCastFree()', e.free.left > 0));
-  else if (e?.uses) opts.push(opt('Cast without a slot', e.uses === 'daily' ? 'once per long rest' : e.uses === 'ritual' ? 'as a ritual' : `spend points from ${esc(e.source)}`, 'confirmCastFree()', true));
-  if (!arcanum) {
+  if (e?.free) opts.push(opt(arcanum ? 'Mystic Arcanum' : 'Free cast', e.free.left > 0 ? `${e.free.left} left${e.at ? `, cast at ${_ORD[e.at]} level` : ''}` : 'used up', 'confirmCastFree()', e.free.left > 0));
+  else if (e?.uses) opts.push(opt('Cast without a slot', e.uses === 'daily' ? 'once per long rest' : e.uses === 'will' ? 'as often as you like' : e.uses === 'ritual' ? 'as a ritual' : `spend points from ${esc(e.source)}`, 'confirmCastFree()', true));
+  if (e?.mark) opts.push(opt(`Dragonmark slot (${_ORD[e.mark.level]})`, e.mark.left > 0 ? 'back on a short rest' : 'used up', 'confirmCastMark()', e.mark.left > 0));
+  if (!arcanum && !e?.noSlots) {
     for (let l = minLevel; l <= 9; l++) if ((sp.slotsMax[l] || 0) > 0) opts.push(opt(`${_ORD[l]} level`, `${sp.slots[l] || 0} slot${sp.slots[l] === 1 ? '' : 's'}`, `confirmCast(${q},${l})`, sp.slots[l] > 0));
     if (sp.pactSlotsMax > 0) opts.push(opt(`Pact slot (${_ORD[sp.pactSlotLevel]})`, sp.pactSlotLevel < minLevel ? 'too low for this spell' : `${sp.pactSlots || 0} of ${sp.pactSlotsMax} left`, `confirmCastPact(${q})`, sp.pactSlots > 0 && sp.pactSlotLevel >= minLevel));
   }
-  if (full.ritual === 'yes') opts.push(opt('Cast as a ritual', 'no slot, 10 minutes longer', `confirmCastRitual(${q})`, true));
+  if (full.ritual === 'yes' && !e?.noSlots) opts.push(opt('Cast as a ritual', 'no slot, 10 minutes longer', `confirmCastRitual(${q})`, true));
   const upcast = String(full.desc || '').split(/\n{2,}/).find(b => /^\*\*(Using a Higher-Level Spell Slot|At Higher Levels)\.\*\*/.test(b));
   openModal(`<h2>Cast ${esc(spellName)}</h2><div class="cast-opts">${opts.join('') || '<p>You have no slot that can cast this spell.</p>'}</div>
     ${upcast ? `<div class="rules-text">${renderRulesText(upcast)}</div>` : ''}<div class="form-actions"><button class="btn" onclick="closeModal()">Cancel</button></div>`);
@@ -369,7 +386,12 @@ function confirmCastFree() {
   const ch = _spChar(), e = ch && _spCasting && _spEntry(ch, _spCasting.key); if (!e) return;
   if (e.free && e.free.left <= 0) { showAlert('That free cast is used up.'); return; }
   const how = e.origin === 'arcanum' ? 'Mystic Arcanum' : `free, ${e.source}`;
-  _spFinishCast(ch, e.name, e.level, `${e.name} (${how})`, () => { if (e.free) ch.resources[e.free.res].current = e.free.left - 1; });
+  _spFinishCast(ch, e.name, e.at || e.level, `${e.name} (${how})`, () => useFree(ch, e));
+}
+function confirmCastMark() {
+  const ch = _spChar(), e = ch && _spCasting && _spEntry(ch, _spCasting.key); if (!e || !e.mark) return;
+  if (e.mark.left <= 0) { showAlert('That slot is used up.'); return; }
+  _spFinishCast(ch, e.name, e.mark.level, `${e.name} cast at ${_ORD[e.mark.level]} level (dragonmark)`, () => useMark(ch));
 }
 function castCantrip(name) {
   const ch = _spChar(); if (!ch) return;
