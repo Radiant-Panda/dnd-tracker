@@ -6477,6 +6477,20 @@ function removeClassOptionByName(name) {
   updateClassOptionResults();
 }
 
+// Redraws a feat's spell picker, keeping the cursor in the search box and the list where it was
+function _featPickerModal(html) {
+  const modal = document.getElementById('modal-content'), at = document.activeElement;
+  const id = at && modal.contains(at) ? at.id : '', typing = id && at.tagName === 'INPUT';
+  const sel = typing ? [at.selectionStart, at.selectionEnd] : null, step = modal.querySelector('[data-pick-step]');
+  const was = step && !typing ? [step.dataset.pickStep, step.scrollTop] : null;
+  openModal(html);
+  const list = modal.querySelector('[data-pick-step]');
+  if (list && was && was[0] === list.dataset.pickStep) list.scrollTop = was[1];
+  const el = id && document.getElementById(id);
+  if (el) { el.focus({ preventScroll: true }); if (sel) el.setSelectionRange(...sel); }
+}
+const _featPicksLine = names => names.length ? `<p style="font-size:0.9rem;margin:0 0 0.5rem">Chosen: <strong>${names.map(esc).join(', ')}</strong></p>` : '';
+
 // ── Magic Initiate Spell Picker ──────────────────────────────────────────────
 const _MI_2014_CLASSES = ['Bard','Cleric','Druid','Sorcerer','Warlock','Wizard'];
 const _MI_2024_CLASSES = ['Cleric','Druid','Wizard'];
@@ -6557,8 +6571,8 @@ function _renderMiSpellStep(level, count, title, nextStep) {
   ).slice(0, 300);
   const selectedNames = new Set(level === 0 ? cantrips.map(s => s.name) : (spell1 ? [spell1.name] : []));
   const selCount = selectedNames.size;
-  const rows = _miSpellPool.map((sp, idx) => {
-    const isSel = selectedNames.has(sp.name);
+  const rows = _spRank(_miSpellPool, _miState.filter || '').map(sp => {
+    const idx = _miSpellPool.indexOf(sp), isSel = selectedNames.has(sp.name);
     const sc = SCHOOL_COLORS[sp.school || ''] || '#7b6d8d';
     return `<div class="spell-browser-row" style="${isSel ? 'background:rgba(var(--accent-rgb),0.1)' : ''}">
       <div class="spell-browser-left" style="flex:1;min-width:0">
@@ -6567,17 +6581,20 @@ function _renderMiSpellStep(level, count, title, nextStep) {
         ${sp.concentration === 'yes' ? `<span class="spell-tag conc">C</span>` : ''}
         ${sp.ritual === 'yes' ? `<span class="spell-tag ritual">R</span>` : ''}
       </div>
-      <button class="btn btn-sm${isSel ? ' btn-primary' : ''}" onclick="_miToggleByIdx(${idx},${level})">${isSel ? '✓' : 'Select'}</button>
+      <button id="mi-pick-${idx}" class="btn btn-sm${isSel ? ' btn-primary' : ''}" onclick="_miToggleByIdx(${idx},${level})">${isSel ? '✓' : 'Select'}</button>
     </div>`;
   }).join('');
   const canProceed = selCount >= count;
   const nextBtn = nextStep !== null
     ? `<button class="btn btn-primary" onclick="_miNextStep(${nextStep})" ${canProceed ? '' : 'disabled'}>Next: Level 1 Spell →</button>`
     : `<button class="btn btn-primary" onclick="_miConfirm()" ${canProceed ? '' : 'disabled'}>✓ Add Magic Initiate</button>`;
-  openModal(`<h2>✦ Magic Initiate — ${esc(title)}</h2>
+  _featPickerModal(`<h2>✦ Magic Initiate — ${esc(title)}</h2>
     <p style="color:var(--text-dim);font-size:0.9rem;margin-bottom:0.5rem">${esc(cls)} list · ${esc(ABILITY_LABELS[ability] || ability)} · Selected: <strong>${selCount}/${count}</strong></p>
-    <div style="max-height:340px;overflow-y:auto;border:1px solid rgba(var(--accent-rgb),0.2);border-radius:6px;padding:0.2rem">
-      ${rows || '<p style="padding:0.5rem;color:var(--text-dim)">No spells found for this class.</p>'}
+    ${_featPicksLine([...selectedNames])}
+    <input id="mi-pick-filter" type="text" class="search-input" placeholder="Search spells…" aria-label="Search spells" autocomplete="off" value="${esc(_miState.filter || '')}"
+      oninput="_miSetFilter(this.value)" style="width:100%;margin-bottom:0.6rem;box-sizing:border-box">
+    <div data-pick-step="mi${level}" style="max-height:340px;overflow-y:auto;border:1px solid rgba(var(--accent-rgb),0.2);border-radius:6px;padding:0.2rem">
+      ${rows || `<p style="padding:0.5rem;color:var(--text-dim)">No spells match. This list only has ${esc(cls)} spells.</p>`}
     </div>
     <div class="form-actions" style="margin-top:0.8rem">
       <button class="btn" onclick="_miNextStep(${level === 0 ? 1 : 2})">← Back</button>
@@ -6606,7 +6623,8 @@ function _miSetClass(cls) {
 }
 
 function _miSetAbility(a) { _miState.ability = a; _renderMiModal(); }
-function _miNextStep(step) { _miState.step = step; _renderMiModal(); }
+function _miNextStep(step) { _miState.step = step; _miState.filter = ''; _renderMiModal(); }
+function _miSetFilter(v) { if (_miState) { _miState.filter = v; _renderMiModal(); } }
 
 function _miConfirm() {
   const ch = db.characters[currentCharId]; if (!ch) return;
@@ -6695,6 +6713,21 @@ const SPELL_FEAT_CONFIG = {
     picks:[
       {type:'cantrip',count:1,classFilter:'Wizard',label:'1 Wizard Cantrip'},
       {type:'fromList',count:1,freeCast:true,label:'1st-Level Spell from Moon List (free 1/LR)'}
+    ]
+  },
+  'Strixhaven Initiate': {
+    classChoice:['Lorehold','Prismari','Quandrix','Silverquill','Witherbloom'], classLabel:'College', ability:'choose',
+    archetypeSpellList:{
+      Lorehold:['Light','Sacred Flame','Thaumaturgy'],
+      Prismari:['Fire Bolt','Prestidigitation','Ray of Frost'],
+      Quandrix:['Druidcraft','Guidance','Mage Hand'],
+      Silverquill:['Sacred Flame','Thaumaturgy','Vicious Mockery'],
+      Witherbloom:['Chill Touch','Druidcraft','Spare the Dying']
+    },
+    archetypeClassFilter:{ Lorehold:['Cleric','Wizard'], Prismari:['Bard','Sorcerer'], Quandrix:['Druid','Wizard'], Silverquill:['Bard','Cleric'], Witherbloom:['Druid','Wizard'] },
+    picks:[
+      {type:'fromList',count:2,level:0,label:'2 cantrips from your college'},
+      {type:'spell',level:1,count:1,classFilter:'{class}',freeCast:true,label:'1st-level {class} spell (free 1/LR)'}
     ]
   },
   'Ritual Caster|PHB': {
@@ -6812,6 +6845,7 @@ function _renderSfConfigStep() {
 
 function _sfSetArchetype(a) {
   if (!_sfState) return;
+  if (_sfState.archetype !== a) _sfState.picks = []; // another college or class has other spells
   _sfState.archetype = a;
   const cfg = _sfConfigKey(_sfState.featData);
   if (cfg?.classAbility?.[a]) _sfState.ability = cfg.classAbility[a];
@@ -6839,7 +6873,7 @@ function _sfGetPool(pick, state) {
   else if (pick.type === 'spell') pool = pool.filter(sp => sp.level_int === pick.level);
   let classF = pick.classFilter;
   if (classF === '{class}') classF = config.archetypeClassFilter?.[state.archetype] || state.archetype || '';
-  if (classF) pool = pool.filter(sp => sp.dnd_class && sp.dnd_class.includes(classF));
+  if (classF) pool = pool.filter(sp => sp.dnd_class && [].concat(classF).some(c => sp.dnd_class.includes(c)));
   if (pick.schoolFilter?.length) pool = pool.filter(sp => pick.schoolFilter.includes(sp.school));
   if (pick.ritual) pool = pool.filter(sp => sp.ritual === 'yes');
   return pool;
@@ -6876,17 +6910,17 @@ function _renderSfPickStep(pickIdx) {
   const curPick  = state.picks[pickIdx] || [];
   let classF = pick.classFilter;
   if (classF === '{class}') classF = config.archetypeClassFilter?.[state.archetype] || state.archetype || '';
-  const label = pick.label.replace('{class}', classF || '');
+  const label = pick.label.replace('{class}', [].concat(classF || '').join(' or '));
   const totalSteps = picks.length;
   const stepLabel  = totalSteps > 1 ? ` (${pickIdx + 1}/${totalSteps})` : '';
   const backStep   = pickIdx === 0 ? (needsConfig ? 0 : 'cancel') : pickIdx;
   const isLast     = pickIdx + 1 >= totalSteps;
-  const sfFilter   = (state._filter || '').toLowerCase();
-  const filtered   = pool.filter(sp => !sfFilter || sp.name.toLowerCase().includes(sfFilter));
+  const sfFilter   = state._filter || '';
+  const filtered   = _spRank(pool, sfFilter);
 
   const rows = filtered.map(sp => {
     const sel = curPick.includes(sp.name);
-    const sc  = _schoolColor(sp.school || '');
+    const sc  = SCHOOL_COLORS[sp.school || ''] || '#7b6d8d';
     return `<div class="spell-list-item" onclick="_sfToggle(${pool.indexOf(sp)},${pickIdx})"
         style="cursor:pointer;padding:0.4rem 0.6rem;border-radius:6px;margin-bottom:2px;${sel ? 'background:rgba(var(--accent-rgb),0.18)' : ''}">
       <div style="display:flex;align-items:center;gap:0.4rem">
@@ -6903,15 +6937,16 @@ function _renderSfPickStep(pickIdx) {
   const needed     = pick.count;
   const canProceed = selected === needed;
 
-  openModal(`
+  _featPickerModal(`
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem">
       <h3 style="margin:0">${esc(state.featData.name)}</h3>
       <span style="font-size:0.9rem;color:var(--text-dim)">${selected}/${needed} chosen${stepLabel}</span>
     </div>
     <div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.6rem">${esc(label)}</div>
+    ${_featPicksLine(curPick)}
     <input id="sf-pick-filter" type="text" class="search-input" placeholder="Search spells…" value="${esc(sfFilter)}"
       oninput="_sfSetFilter(this.value,${pickIdx})" style="width:100%;margin-bottom:0.6rem;box-sizing:border-box">
-    <div style="max-height:55vh;overflow-y:auto">${rows || '<p style="color:var(--text-dim);text-align:center;padding:1rem">No spells found.</p>'}</div>
+    <div data-pick-step="sf${pickIdx}" style="max-height:55vh;overflow-y:auto">${rows || '<p style="color:var(--text-dim);text-align:center;padding:1rem">No spells found.</p>'}</div>
     <div style="display:flex;gap:0.5rem;justify-content:flex-end;margin-top:0.75rem">
       <button class="btn" onclick="${backStep === 'cancel' ? '_sfCancel()' : '_sfNextStep(' + backStep + ')'}">${backStep === 'cancel' ? 'Cancel' : '← Back'}</button>
       <button class="btn btn-primary" onclick="${isLast ? '_sfConfirm()' : '_sfNextStep(' + (pickIdx + 2) + ')'}" ${canProceed ? '' : 'disabled'}>${isLast ? 'Confirm →' : 'Next →'}</button>

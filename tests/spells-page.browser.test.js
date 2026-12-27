@@ -212,6 +212,59 @@ const { launch, openApp } = require('./browser');
       const old = mk('2024', 'Cleric 3 Life Domain', ['Bless', 'Command'], ['Bless', 'Command']); chClassField(0, 'subclass', 'War Domain');
       check('new subclass: old free copies go, choices stay', !spells(old).includes('Bless') && spells(old).includes('Command') && !!row('Shield of Faith') && text(row('Shield of Faith')).includes('War Domain'), names());
     });
+    await part('feat pickers', async () => {
+      const feat = n => ({ ...FEATS_ITEMS_DATA.feats.find(x => x.name === n) }), mc = () => $('#modal-content');
+      const typeIn = (id, v) => { for (let i = 1; i <= v.length; i++) { const q = document.activeElement; if (i > 1 && q.id !== id) return false; const box = $('#' + id); if (i === 1) box.focus(); box.value = v.slice(0, i); box.setSelectionRange(i, i); box.dispatchEvent(new Event('input', { bubbles: true })); } return document.activeElement.id === id && $('#' + id).selectionStart === v.length; };
+      const ch = mk('2024', 'Fighter 4');
+      openMagicInitiatePicker(FEATS_ITEMS_DATA.feats.find(x => x.name === 'Magic Initiate' && x.source_key === 'XPHB')); _miSetClass('Wizard'); _miNextStep(2);
+      check('Magic Initiate has a search box', !!$('#mi-pick-filter'));
+      const miRows = () => [...mc().querySelectorAll('.spell-browser-row')].map(r => text(r.querySelector('.spell-name')));
+      const pickMi = n => [...mc().querySelectorAll('.spell-browser-row')].find(r => text(r.querySelector('.spell-name')) === n).querySelector('button').click();
+      check('typing there keeps the cursor', typeIn('mi-pick-filter', 'Fire'), document.activeElement.id);
+      check('the search narrows the list, best match first', miRows()[0] === 'Fire Bolt' && !miRows().includes('Mage Hand'), miRows());
+      pickMi('Fire Bolt'); check('picking from a search takes the right spell', _miState.cantrips.map(s => s.name).join() === 'Fire Bolt', _miState.cantrips);
+      typeIn('mi-pick-filter', 'mage h'); check('earlier picks stay in sight', text(mc()).includes('Fire Bolt') && !miRows().includes('Fire Bolt'), text(mc()).slice(0, 200)); pickMi('Mage Hand');
+      typeIn('mi-pick-filter', 'zzzz'); check('no match says so', /no spells match/i.test(text(mc())), text(mc()).slice(0, 200));
+      mbtn('Next').click(); check('the next step starts with an empty search', $('#mi-pick-filter').value === '' && miRows().includes('Shield'));
+      typeIn('mi-pick-filter', 'shield'); pickMi('Shield'); mbtn('Add Magic Initiate').click();
+      check('the feat is saved with its spells', ['Fire Bolt', 'Mage Hand', 'Shield'].every(n => row(n)) && ch.resources.some(r => r.name === 'MI: Shield'), names());
+
+      const all = { Lorehold: [['Light', 'Sacred Flame', 'Thaumaturgy'], ['Cleric', 'Wizard']], Prismari: [['Fire Bolt', 'Prestidigitation', 'Ray of Frost'], ['Bard', 'Sorcerer']], Quandrix: [['Druidcraft', 'Guidance', 'Mage Hand'], ['Druid', 'Wizard']], Silverquill: [['Sacred Flame', 'Thaumaturgy', 'Vicious Mockery'], ['Bard', 'Cleric']], Witherbloom: [['Chill Touch', 'Druidcraft', 'Spare the Dying'], ['Druid', 'Wizard']] };
+      const s = mk('2014', 'Rogue 4'); s.featuresList = [{ name: 'Strixhaven Initiate', desc: '', _feat: true, _featSource: 'Strixhaven' }];
+      _editSfFeat(0); check('Strixhaven Initiate has a picker, for feats already on a sheet too', !!mbtn('Lorehold') && !!mbtn('Witherbloom'), text(mc()).slice(0, 200));
+      if (!_sfState) return;
+      const sfRows = () => [...mc().querySelectorAll('.spell-list-item span:first-child')].map(text);
+      const pickSf = n => [...mc().querySelectorAll('.spell-list-item')].find(r => text(r).startsWith(n)).click();
+      for (const [college, [cantrips, classes]] of Object.entries(all)) {
+        _sfNextStep(0); mbtn(college).click(); mbtn('Intelligence').click(); mbtn('Choose Spells').click();
+        check(college + ' cantrips', sfRows().sort().join() === cantrips.join() && text(mc()).includes('0/2'), [sfRows(), text(mc()).slice(0, 80)]);
+        pickSf(cantrips[0]); pickSf(cantrips[1]); mbtn('Next').click();
+        const want = getMergedSpells().filter(x => x.level_int === 1 && classes.some(c => (x.dnd_class || '').includes(c))).map(x => x.name).sort().join('|');
+        check(college + ' level 1 spells', want.length > 100 && sfRows().sort().join('|') === want && text(mc()).includes(classes.join(' or ')), text(mc()).slice(0, 160));
+      }
+      check('typing in this search keeps the cursor and the capitals', typeIn('sf-pick-filter', 'Cure') && $('#sf-pick-filter').value === 'Cure', document.activeElement.id);
+      pickSf('Cure Wounds'); mbtn('Confirm').click();
+      const e = _book(s).entries.filter(x => x.origin === 'feat');
+      check('Strixhaven spells are on the sheet, the level 1 one with a free cast', e.length === 3 && e.find(x => x.name === 'Cure Wounds')?.free?.left === 1 && e.every(x => x.ability === 'int' && x.castable) && s.featuresList.length === 1, e.map(x => [x.name, x.ability, x.free]));
+      _editSfFeat(0); mbtn('Choose Spells').click(); check('editing starts from the saved picks', text(mc()).includes('2/2')); _sfCancel();
+      closeModal();
+    });
+    await part('every spell feat', async () => {
+      const bad = [], feats = FEATS_ITEMS_DATA.feats.filter(f => _sfConfigKey(f)); let done = 0;
+      for (const f of feats) {
+        const ch = mk(f.source_key === 'XPHB' ? '2024' : '2014', 'Fighter 4'), cfg = _sfConfigKey(f), key = f.name + ' ' + f.source_key;
+        try {
+          openSpellFeatPicker({ ...f });
+          if (_sfState && _sfState.step === 0) { if (cfg.classChoice) mbtn(cfg.classChoice[cfg.classChoice.length - 1]).click(); if (cfg.ability === 'choose') mbtn('Wisdom').click(); mbtn((cfg.picks || []).length ? 'Choose Spells' : 'Add Feat').click(); }
+          for (const pick of cfg.picks || []) { for (let i = 0; i < pick.count; i++) [...$('#modal-content').querySelectorAll('.spell-list-item')][i].click(); (mbtn('Next') || mbtn('Confirm')).click(); }
+          const want = (cfg.fixed || []).length + (cfg.classFixed ? 1 : 0) + (cfg.picks || []).reduce((n, x) => n + x.count, 0), got = _book(ch).entries.filter(e => e.origin === 'feat');
+          const free = [...(cfg.fixed || []), ...(cfg.classFixed ? Object.values(cfg.classFixed)[0] : []), ...(cfg.picks || [])].filter(x => x.freeCast).length;
+          if (got.length !== want || got.filter(e => e.free).length !== free || !ch.featuresList.some(x => x.name === f.name)) bad.push([key, want, free, got.map(e => e.name)]); else done++;
+        } catch (e) { bad.push([key, e.message]); }
+        _sfState = null; closeModal();
+      }
+      check('every feat that gives spells can be picked from start to finish', done > 15 && !bad.length, [done, bad]);
+    });
     return out;
   });
   results.forEach(r => console.log(r)); if (errs.length) console.log('PAGE ERRORS', errs);
