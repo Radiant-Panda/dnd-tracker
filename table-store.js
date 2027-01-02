@@ -51,7 +51,7 @@ const _tableCloud = {
   async get(gm, camp, what, id) { const d = await this._doc(gm, camp, what, id).get(); return !d.exists ? null : what === 'live' ? d.data() : d.data().data; },
   save(gm, camp, what, id, data) { return this._doc(gm, camp, what, id).set(what === 'live' ? data : { what, id, data }); },
   remove(gm, camp, what, id) { return this._doc(gm, camp, what, id).delete(); },
-  async rows(gm, camp) { return (await this._shelf(gm, camp).get()).docs.map(d => d.data()); },
+  async rows(gm, camp, what) { const all = this._shelf(gm, camp); return (await (what ? all.where('what', '==', what) : all).get()).docs.map(d => d.data()); },
   async removeAll(gm, camp) {
     const found = await this._shelf(gm, camp).get();
     await Promise.all([...found.docs.map(d => d.ref.delete()), ...TABLE_LIVE.map(id => this.remove(gm, camp, 'live', id))]);
@@ -94,7 +94,7 @@ const _tableLocal = {
   async get(gm, camp, what, id) { const r = await this._run('readonly', s => s.get(`${camp}/${what}~${id}`)); return r ? r.data : null; },
   async save(gm, camp, what, id, data) { await this._run('readwrite', s => s.put({ key: `${camp}/${what}~${id}`, what, id, data })); this._changed(camp, what); },
   async remove(gm, camp, what, id) { await this._run('readwrite', s => s.delete(`${camp}/${what}~${id}`)); this._changed(camp, what); },
-  rows(gm, camp) { return this._run('readonly', s => s.getAll(this._range(camp))); },
+  rows(gm, camp, what) { return this._run('readonly', s => s.getAll(this._range(camp, what))); },
   async removeAll(gm, camp) { await this._run('readwrite', s => s.delete(this._range(camp))); this._changed(camp); },
 };
 
@@ -108,6 +108,8 @@ var tableStore = {
     return () => { on = false; stop(); };
   },
   async get(gm, camp, what, id) { _tableCheck(what, id); return _tableClean(what, await this._place(gm).get(gm, camp, what, id)); },
+  // Everything of one kind, once
+  async list(gm, camp, what) { return _tableGather(what, await this._place(gm).rows(gm, camp, what)); },
   // The database refuses undefined values, so they are dropped here
   async save(gm, camp, what, id, data) { _tableCheck(what, id); await this._place(gm).save(gm, camp, what, id, JSON.parse(JSON.stringify(data))); },
   async remove(gm, camp, what, id) { _tableCheck(what, id); await this._place(gm).remove(gm, camp, what, id); },

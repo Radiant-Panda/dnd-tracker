@@ -3033,7 +3033,7 @@ function setCombatantTempHP(i, amount) {
   if (cb && Number.isFinite(n)) CharacterStore.updateInitiativeHP(currentCampaignId, i, cb.hp, Math.max(0, Math.min(999, n)));
   renderApp();
 }
-function removeCombatant(i) { const init=getInitiative(); const name=init.combatants[i]?.name||'Unknown'; init.combatants.splice(i,1); if(i<(init.currentIndex||0)) init.currentIndex--; if(init.currentIndex>=init.combatants.length) init.currentIndex=0; combatLog(`${name} removed from combat`); saveData(db); renderApp(); }
+function removeCombatant(i) { const init=getInitiative(); const name=init.combatants[i]?.name||'Unknown'; if (init.combatants[i]) _tidyPieces([init.combatants[i]]); init.combatants.splice(i,1); if(i<(init.currentIndex||0)) init.currentIndex--; if(init.currentIndex>=init.combatants.length) init.currentIndex=0; combatLog(`${name} removed from combat`); saveData(db); renderApp(); }
 function spendLegendary(i, pipIdx) {
   const cb = getInitiative().combatants[i];
   if (!cb || !cb.legendaryMax) return;
@@ -3473,6 +3473,7 @@ function clearInitiative() {
         db.characters[cb.charId].combat.conditions = [];
       }
     });
+    _tidyPieces(combatants);
     // Waiting combat requests belong to this fight; auto-apply, undo and the combat id go with it
     _clearCombatRequests();
     getCampaign().initiative={round:1,currentIndex:0,combatants:[],log:[]};
