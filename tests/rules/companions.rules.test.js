@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, runTransaction } = require('firebase/firestore');
 
 (async () => {
   const env = await initializeTestEnvironment({
@@ -67,6 +67,25 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } = requi
   await test('Full edit: initiative bonus must be a number', () => assertFails(updateDoc(player(), { initBonus: 'x' })));
   await test('Full edit: names have a length limit', () => assertFails(updateDoc(player(), { name: 'x'.repeat(201) })));
   await test('Full edit: the stat block must be a map', () => assertFails(updateDoc(player(), { statBlock: 'nope' })));
+
+  // Shared by several players: each change is made to the newest copy, as _pvSaveCompanion does
+  const { mergeCompanionChange } = require('../../companion-rules.js');
+  await seed({ ownerCharIds: ['a', 'b'], wholeParty: false, hp: 20, statBlock: { spellcasting: { slots: { 1: 4 } } } });
+  const asPlayer = (uid, before, patch, how) => { const fs2 = env.authenticatedContext(uid).firestore(), ref = doc(fs2, 'users/gm/companions/c1'); return runTransaction(fs2, async tx => { const s = await tx.get(ref); tx.update(ref, mergeCompanionChange(s.data(), before, patch, how)); }); };
+  await test('two players changing one companion at once both count', async () => {
+    const seen = { ...base, hp: 20 };
+    await Promise.all([assertSucceeds(asPlayer('p1', seen, { hp: 15 }, { damage: 5 })), assertSucceeds(asPlayer('p2', seen, { hp: 17, uses: { 'slot:1': 1 }, conditions: ['Prone'] }, { damage: 3 }))]);
+    const now = (await getDoc(player())).data(); if (now.hp !== 12 || now.uses['slot:1'] !== 1 || now.conditions[0] !== 'Prone') throw new Error(JSON.stringify(now));
+  });
+  await test('a player cannot add themselves to the owners or the whole party', async () => { await assertFails(updateDoc(player(), { ownerCharIds: ['a', 'b', 'z'] })); await assertFails(updateDoc(player(), { wholeParty: true })); });
+  await test('a removed player is refused: the old card is gone', async () => {
+    await env.withSecurityRulesDisabled(async ctx => { const d = ctx.firestore(); await deleteDoc(doc(d, 'users/gm/companions/c1')); await setDoc(doc(d, 'users/gm/companions/c9'), { ...base, id: 'c9', shareToken: 'new', ownerCharIds: ['b'] }); });
+    await assertFails(updateDoc(player(), { hp: 5 })); await assertFails(getDocs(collection(env.authenticatedContext('p1').firestore(), 'users/gm/companions')));
+  });
+  await test("the GM's own stat blocks are private", async () => {
+    await assertSucceeds(setDoc(doc(env.authenticatedContext('gm').firestore(), 'users/gm/statBlocks/s1'), { id: 's1', name: 'Mine', form: {} }));
+    await assertFails(getDoc(doc(env.authenticatedContext('anon').firestore(), 'users/gm/statBlocks/s1')));
+  });
 
   // Not shared
   await seed({ shareToken: null });

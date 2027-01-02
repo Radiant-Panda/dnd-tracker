@@ -1,6 +1,6 @@
 # NPC or companion: kinds, shared companions and custom stat blocks
 
-Status: waiting for Kiana's approval. Mockup (Kiana: "all looks really cool"): `companion-kinds-mockup/kind-v2.html`.
+Status: approved by Kiana 2027-01-01. Mockup (Kiana: "all looks really cool"): `companion-kinds-mockup/kind-v2.html`.
 
 ## Why
 

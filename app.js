@@ -25,7 +25,8 @@ const _FS_DEBOUNCE = 1500;   // ms to wait before writing to Firestore
 let _FS_USER = 'local';      // authenticated user's UID (set on sign-in)
 
 // Snapshot of each doc's JSON — used for change detection
-let _dbSnap = { campaigns: {}, characters: {}, npcs: {}, companions: {} };
+let _dbSnap = { campaigns: {}, characters: {}, npcs: {}, companions: {}, statBlocks: {} };
+function _blankDb() { return { campaigns: [], characters: {}, npcs: {}, companions: {}, statBlocks: {} }; }   // statBlocks: the GM's own, shared by all their campaigns
 
 // Flag to suppress Firestore re-writes when we're applying a Firestore snapshot
 let _fromFirestore = false;
@@ -104,7 +105,7 @@ function signOut() {
   _stopRequestListener();
   // Clear local state
   _FS_USER = 'local';
-  db = { campaigns: [], characters: {}, npcs: {}, companions: {} };
+  db = _blankDb();
   currentView = 'campaigns';
   currentCampaignId = null;
   currentCharId = null;
@@ -148,11 +149,12 @@ async function _initDataForUser(hasLocalData) {
   }
   const base = `users/${_FS_USER}`;
   try {
-    const [campSnap, charSnap, npcSnap, compSnap] = await Promise.all([
+    const [campSnap, charSnap, npcSnap, compSnap, blockSnap] = await Promise.all([
       _fireDb.collection(`${base}/campaigns`).get(),
       _fireDb.collection(`${base}/characters`).get(),
       _fireDb.collection(`${base}/npcs`).get(),
       _fireDb.collection(`${base}/companions`).get(),
+      _fireDb.collection(`${base}/statBlocks`).get(),
     ]);
 
     const hasRemoteData = !campSnap.empty || !charSnap.empty || !npcSnap.empty;
@@ -180,6 +182,8 @@ async function _initDataForUser(hasLocalData) {
       db.npcs       = remoteNpcs;
       db.companions = {};
       compSnap.forEach(doc => { const c = doc.data(); db.companions[c.id || doc.id] = c; });
+      db.statBlocks = {};
+      blockSnap.forEach(doc => { db.statBlocks[doc.id] = doc.data(); });
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (_) {}
 
       renderApp();
@@ -208,6 +212,7 @@ async function _initDataForUser(hasLocalData) {
 
     _takeSnapshot(db);
     _setupFirestoreListeners();
+    _afterRemoteChange();
   } catch (e) {
     console.warn('[Firestore] Initial load failed — using localStorage:', e.message);
     _takeSnapshot(db);
@@ -216,7 +221,7 @@ async function _initDataForUser(hasLocalData) {
 
 async function _migrateLocalToCloud() {
   if (!_firestoreReady) return;
-  _takeSnapshot({ campaigns: [], characters: {}, npcs: {}, companions: {} });
+  _takeSnapshot(_blankDb());
   await _writeChangesToFirestore(db);
   showToast('<span style="color:#22c55e">&#10003; Data synced to cloud!</span>', 3000);
 }
@@ -321,11 +326,12 @@ function _queuePortraitMigration(charId) {
 
 // Take a snapshot of the current db state for change detection
 function _takeSnapshot(data) {
-  _dbSnap = { campaigns: {}, characters: {}, npcs: {}, companions: {} };
+  _dbSnap = { campaigns: {}, characters: {}, npcs: {}, companions: {}, statBlocks: {} };
   (data.campaigns || []).forEach(c => { _dbSnap.campaigns[c.id] = JSON.stringify(c); });
   Object.entries(data.characters || {}).forEach(([id, ch]) => { _dbSnap.characters[id] = JSON.stringify(ch); });
   Object.entries(data.npcs || {}).forEach(([id, npc]) => { _dbSnap.npcs[id] = JSON.stringify(npc); });
   Object.entries(data.companions || {}).forEach(([id, c]) => { _dbSnap.companions[id] = JSON.stringify(c); });
+  Object.entries(data.statBlocks || {}).forEach(([id, b]) => { _dbSnap.statBlocks[id] = JSON.stringify(b); });
   window._dbSnap = _dbSnap; // keep window reference in sync for player listeners
 }
 
@@ -398,6 +404,17 @@ async function _writeChangesToFirestore(data) {
   });
   Object.keys(_dbSnap.companions || {}).forEach(id => {
     if (!curComps[id]) { batch.delete(_fireDb.doc(`${base}/companions/${id}`)); changeCount++; }
+  });
+
+  // ── The GM's own stat blocks ──
+  const curBlocks = {};
+  Object.entries(data.statBlocks || {}).forEach(([id, b]) => {
+    const json = JSON.stringify(b);
+    curBlocks[id] = json;
+    if ((_dbSnap.statBlocks || {})[id] !== json) { batch.set(_fireDb.doc(`${base}/statBlocks/${id}`), JSON.parse(json)); changeCount++; }
+  });
+  Object.keys(_dbSnap.statBlocks || {}).forEach(id => {
+    if (!curBlocks[id]) { batch.delete(_fireDb.doc(`${base}/statBlocks/${id}`)); changeCount++; }
   });
 
   if (changeCount === 0) return;
@@ -479,6 +496,7 @@ function _setupFirestoreListeners() {
       _takeSnapshot(db);
       saveData(db); // localStorage only (re-write suppressed by _fromFirestore flag)
       _fromFirestore = false;
+      _afterRemoteChange();
       renderApp();
     }, err => console.warn('[Firestore] Campaigns listener error:', err))
   );
@@ -500,6 +518,7 @@ function _setupFirestoreListeners() {
       _takeSnapshot(db);
       saveData(db);
       _fromFirestore = false;
+      _afterRemoteChange();
       renderApp();
     }, err => console.warn('[Firestore] Characters listener error:', err))
   );
@@ -542,6 +561,22 @@ function _setupFirestoreListeners() {
       _fromFirestore = false;
       renderApp();
     }, err => console.warn('[Firestore] Companions listener error:', err))
+  );
+
+  // The GM's own stat blocks (another of their devices may have changed one)
+  _snapshotUnsubs.push(
+    _fireDb.collection(`${base}/statBlocks`).onSnapshot(snap => {
+      if (snap.metadata.hasPendingWrites) return;
+      _fromFirestore = true;
+      db.statBlocks = db.statBlocks || {};
+      snap.docChanges().forEach(change => {
+        if (change.type === 'removed') delete db.statBlocks[change.doc.id]; else db.statBlocks[change.doc.id] = change.doc.data();
+      });
+      _takeSnapshot(db);
+      saveData(db);
+      _fromFirestore = false;
+      renderApp();
+    }, err => console.warn('[Firestore] Stat blocks listener error:', err))
   );
 }
 
@@ -930,16 +965,19 @@ function migrateCharacter(ch) {
 function loadData() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY_BACKUP));
-    if (!raw) return { campaigns: [], characters: {}, npcs: {}, companions: {} };
+    if (!raw) return _blankDb();
     if (!raw.npcs) raw.npcs = {};
     if (!raw.companions) raw.companions = {};
+    if (!raw.statBlocks) raw.statBlocks = {};
     raw.campaigns.forEach(c => migrateCampaign(c));
     Object.values(raw.characters).forEach(ch => migrateCharacter(ch));
     return raw;
-  } catch { return { campaigns: [], characters: {}, npcs: {}, companions: {} }; }
+  } catch { return _blankDb(); }
 }
 
 function saveData(data) {
+  // Companions follow the characters they use and the party they travel with
+  if (data === db && !_fromFirestore) refreshCompanionKinds();
   // ① Synchronous localStorage write — always immediate
   try {
     const json = JSON.stringify(data);
@@ -1244,7 +1282,7 @@ function deleteCharacter(id) {
 }
 function deleteCharacterNow(id) {
   const ch = db.characters[id];
-  _endCompanionsOf(id);
+  _untickCompanionsOf(id);
   // Delete portrait from Firebase Storage if applicable
   if (ch && _isStorageUrl(ch.portrait)) _deletePortraitFromStorage(id);
   delete db.characters[id];
@@ -1441,64 +1479,6 @@ function _pagePortraitHtml({ pic, has, hp, max, upload, plate, steps }) {
       ${steps ? `<button class="hp-step hp-step-up" onclick="${steps[1]}" aria-label="Regain 1 hit point">+</button>` : ''}</div>
   </div>`;
 }
-const _NPC_NOTES = [['Personality Traits', 'personality', 'How do they speak, act, carry themselves?'], ['Goals & Motivations', 'goals', 'What do they want?'], ['Secrets (DM only)', 'secrets', 'What are they hiding?'],
-  ['Relationships', 'relationships', 'Allies, enemies, family connections...'], ['Notes', 'notes', 'Session appearances, dialogue, plot hooks...']];
-function renderNpcSheet() {
-  const npc = db.npcs[currentNpcId];
-  if (!npc) return '<p>NPC not found.</p>';
-  const comp = _companionForNpc(npc), who = comp || npc, hp = comp ? comp.hp : (npc.hp ?? 10), max = npc.maxHP ?? 10, init = _npcInitBonus(npc);
-  const text = (label, field) => `<div class="form-group"><label>${label}<input type="text" value="${esc(npc[field])}" oninput="npc_field('${field}',this.value)"></label></div>`;
-  return `<div class="cs-sheet npc-page npc-combat-stats">
-    <section class="cs-top">
-      ${_pagePortraitHtml({ pic: _creaturePic(who, npc.name, npc.statBlock), has: !!who.portrait, hp, max, upload: `uploadNpcPortrait(event,'${npc.id}')`, steps: ['npcStepHP(-1)', 'npcStepHP(1)'],
-        plate: `<input type="number" data-field="hp" min="0" value="${esc(hp)}" aria-label="Current hit points" oninput="npc_field('hp',+this.value)"><span>/</span><input type="number" class="hp-max" data-field="maxHP" min="0" value="${esc(max)}" aria-label="Maximum hit points" oninput="npc_field('maxHP',+this.value)">` })}
-      <div class="cs-top-main">
-        <div class="cs-header-name"><input type="text" value="${esc(npc.name)}" placeholder="Unnamed NPC" aria-label="NPC name" oninput="npc_field('name',this.value)"></div>
-        <div class="npc-sub">${[npc.role || 'NPC', npc.race, npc.location || 'Unknown location'].filter(Boolean).map(esc).join(' &bull; ')}</div>
-        <div class="cs-subrow">
-          <span class="npc-disposition npc-disp-${esc((npc.disposition || 'Unknown').toLowerCase())}">${esc(npc.disposition || 'Unknown')}</span>
-          ${comp ? `<span class="companion-tag">Companion · ${esc(_companionOwnerName(comp))}</span>` : ''}
-          ${who.portrait ? `<button class="btn btn-sm" onclick="adjustNpcPortrait('${npc.id}')">Adjust picture</button>` : ''}
-          <button id="npc-save-btn" class="btn btn-primary btn-sm" onclick="saveNpcSheet()">Save</button>
-        </div>
-        <div class="emblems">
-          ${_emblemHtml('shield', 'Armor', `<input type="number" data-field="ac" value="${npc.ac ?? 10}" aria-label="Armor class" oninput="npc_field('ac',+this.value)">`)}
-          ${npc.statBlock ? _emblemHtml('bolt', 'Initiative', `<span class="emblem-num" title="DEX, from the stat block">${init >= 0 ? '+' : ''}${init}</span>`)
-            : _emblemHtml('bolt', 'Initiative', `<input type="number" data-field="initBonus" value="${npc.initBonus ?? 0}" aria-label="Initiative bonus" oninput="npc_field('initBonus',+this.value)">`)}
-          ${_speedEmblem(npc.statBlock)}
-        </div>
-        ${comp ? `<p class="page-hint">HP is shared with the companion sheet.</p>` : ''}
-      </div>
-    </section>
-    <div class="cs-low"><div class="cs-body">
-      <div class="cs-side">
-        <div class="sheet-panel"><div class="cs-section-label">Who they are</div>
-          ${text('Role', 'role')}${text('Race', 'race')}${text('Location', 'location')}
-          <div class="form-group"><label>Disposition
-            <select onchange="npc_field('disposition',this.value)">${['Friendly','Neutral','Hostile','Unknown'].map(d=>`<option${npc.disposition===d?' selected':''}>${d}</option>`).join('')}</select></label>
-          </div>
-        </div>
-        ${_renderNpcCompanionPanel(npc, comp)}
-      </div>
-      <div class="cs-main">
-        <div class="npc-notes">${_NPC_NOTES.map(([label, field, ph]) =>
-          `<div class="sheet-panel"><div class="cs-section-label">${label}</div><textarea class="sheet-textarea" rows="4" aria-label="${label}" oninput="npc_field('${field}',this.value)" placeholder="${ph}">${esc(npc[field])}</textarea></div>`).join('')}</div>
-        <div class="sheet-panel npc-stat-block">
-          <div class="cs-section-label">Stat block</div>
-          ${npc.statBlock ? `
-            <div class="npc-sb-source">${esc(npc.statSource || 'Custom')}</div>
-            <div class="npc-sb-body">${renderCombatantStatBlock(npc.statBlock, null, { quickBar: false })}</div>
-            <div class="flex gap-1" style="margin-top:0.6rem">
-              <button class="btn btn-sm" onclick="openNpcStatBlockPicker('${npc.id}')">Change</button>
-              <button class="btn btn-sm btn-danger" onclick="removeNpcStatBlock('${npc.id}')">Remove</button>
-            </div>`
-          : `<p class="page-hint">Give ${esc(_npcName(npc))} a monster's stats (e.g. Bandit Captain, Mage, Noble) to fill in AC, HP and actions for combat.</p>
-            <button class="btn btn-sm" onclick="openNpcStatBlockPicker('${npc.id}')">Choose stat block</button>`}
-        </div>
-      </div>
-    </div></div>
-  </div>`;
-}
 // Redraws only the ring, so typing a number keeps its place
 function _npcRing(npc) {
   const comp = _companionForNpc(npc), hp = comp ? comp.hp : npc.hp ?? 10, slot = document.querySelector('.npc-page .ring-slot'); if (!slot) return;
@@ -1541,49 +1521,87 @@ function npc_field(field, value) {
 let _confirmEndCompanion = null;   // NPC id awaiting "End companionship?" confirmation
 function _companionForNpc(npc) { return npc?.companionId ? (db.companions || {})[npc.companionId] || null : null; }
 function _newCompanionId() { return 'comp_' + uid(); }
-function _companionOwnerName(comp) { return db.characters[comp?.ownerCharId]?.name || 'Unknown'; }
-function makeCompanion(npcId, charId) {
-  const npc = db.npcs[npcId], ch = db.characters[charId];
-  if (!npc || !ch || _companionForNpc(npc)) return null;
+// "Aria", "Aria and Bram", "the whole party"; a player only knows their own name, so theirs says "Aria and 2 others"
+function _companionOwnerName(comp) {
+  if (comp?.wholeParty && !comp._own) return 'the whole party';
+  const ids = companionOwnerIds(comp), names = ids.map(id => db.characters[id]?.name).filter(Boolean), more = IS_PLAYER_VIEW ? ids.length - names.length : 0;
+  if (!ids.length) return 'nobody yet';
+  if (!names.length && !more) return 'Unknown';
+  return _namesList([...names, ...(more ? [`${more} other${more > 1 ? 's' : ''}`] : [])]);
+}
+function _namesList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+function _npcCampaign(npc) { return db.campaigns.find(c => (c.npcs || []).includes(npc?.id)) || db.campaigns.find(c => c.id === (npc?.campaignId || currentCampaignId)) || null; }
+// The characters who could travel with this NPC
+function _npcParty(npc) { return (_npcCampaign(npc)?.characters || []).map(id => db.characters[id]).filter(Boolean); }
+
+function makeCompanion(npcId, owners, more = {}) {
+  const npc = db.npcs[npcId], ids = [].concat(owners || []);
+  if (!npc || _companionForNpc(npc) || ids.some(id => !db.characters[id])) return null;
   db.companions = db.companions || {};
-  const campaignId = currentCampaignId || db.campaigns.find(c => (c.npcs || []).includes(npcId))?.id;
-  const rec = buildCompanionRecord(npc, charId, campaignId, _newCompanionId(), uid() + uid());
+  const rec = Object.assign(buildCompanionRecord(npc, ids, _npcCampaign(npc)?.id || currentCampaignId, _newCompanionId(), uid() + uid()), more);
   db.companions[rec.id] = rec;
-  ch.companionIds = [...(ch.companionIds || []), rec.id];
+  ids.forEach(id => { const ch = db.characters[id]; ch.companionIds = [...(ch.companionIds || []), rec.id]; });
   npc.companionId = rec.id;
+  // Anyone already fighting as the NPC keeps their place, now as the companion
+  db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.npcId === npcId) { rec.conditions = JSON.parse(JSON.stringify(cb.conditions || [])); delete cb.npcId; cb.companionId = rec.id; cb.type = 'companion'; } }));
   saveData(db); renderApp();
   return rec.id;
 }
-// A new id (and share token) on every reassignment, so the previous owner's browser loses access
-function changeCompanionOwner(npcId, newCharId) {
-  const npc = db.npcs[npcId], old = _companionForNpc(npc), ch = db.characters[newCharId];
-  if (!old || !ch || old.ownerCharId === newCharId) return old?.id || null;
-  const rec = { ...JSON.parse(JSON.stringify(old)), id: _newCompanionId(), shareToken: uid() + uid(), ownerCharId: newCharId };
-  const prev = db.characters[old.ownerCharId];
-  if (prev) prev.companionIds = (prev.companionIds || []).filter(x => x !== old.id);
-  ch.companionIds = [...(ch.companionIds || []), rec.id];
-  delete db.companions[old.id];
-  db.companions[rec.id] = rec;
-  npc.companionId = rec.id;
-  db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.companionId === old.id) cb.companionId = rec.id; }));
+// Who runs them. Taking anyone off gives the card a new id and share token, so that player's browser loses
+// access; the others and the fight move to the new card. Returns the card's id. The caller saves.
+function _setOwners(comp, ids, wholeParty) {
+  const was = companionOwnerIds(comp), now = [...new Set(ids)].filter(id => db.characters[id]), gone = was.filter(id => !now.includes(id)), oldId = comp.id;
+  if (gone.length) {
+    const rec = { ...JSON.parse(JSON.stringify(comp)), id: _newCompanionId(), shareToken: uid() + uid() };
+    delete db.companions[oldId]; db.companions[rec.id] = rec;
+    const npc = db.npcs[comp.npcId]; if (npc) npc.companionId = rec.id;
+    db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.companionId === oldId) cb.companionId = rec.id; }));
+    comp = rec;
+  }
+  comp.ownerCharIds = now; comp.ownerCharId = now[0] || null; comp.wholeParty = !!wholeParty;
+  new Set([...was, ...now]).forEach(id => {
+    const ch = db.characters[id]; if (!ch) return;
+    const rest = (ch.companionIds || []).filter(x => x !== oldId && x !== comp.id);
+    ch.companionIds = now.includes(id) ? [...rest, comp.id] : rest;
+  });
+  return comp.id;
+}
+function setCompanionOwners(npcId, ids, wholeParty = false) {
+  const npc = db.npcs[npcId], comp = _companionForNpc(npc); if (!comp) return null;
+  const id = _setOwners(comp, wholeParty ? _npcParty(npc).map(c => c.id) : ids, wholeParty);
   saveData(db); renderApp();
-  return rec.id;
+  return id;
+}
+function toggleCompanionOwner(npcId, charId) {
+  const npc = db.npcs[npcId], comp = _companionForNpc(npc); if (!comp) return;
+  const ids = companionOwnerIds(comp);
+  setCompanionOwners(npcId, ids.includes(charId) ? ids.filter(x => x !== charId) : [...ids, charId]);
+}
+// Ticking Whole party adds everyone; unticking it leaves everyone ticked by name
+function toggleWholeParty(npcId) {
+  const comp = _companionForNpc(db.npcs[npcId]); if (comp) setCompanionOwners(npcId, companionOwnerIds(comp), !comp.wholeParty);
 }
 function endCompanionship(npcId) {
   const npc = db.npcs[npcId], comp = _companionForNpc(npc);
   if (!comp) return;
   npc.hp = comp.hp; npc.tempHP = comp.tempHP || 0;
   if (comp.portrait) { npc.portrait = comp.portrait; npc.portraitZoom = comp.portraitZoom; npc.portraitX = comp.portraitX; npc.portraitY = comp.portraitY; if (comp.portraitTilt) npc.portraitTilt = comp.portraitTilt; else delete npc.portraitTilt; }
-  const owner = db.characters[comp.ownerCharId];
-  if (owner) owner.companionIds = (owner.companionIds || []).filter(x => x !== comp.id);
-  db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.companionId === comp.id) delete cb.companionId; }));
+  // Remembered for switching back
+  npc.travels = { ownerCharIds: companionOwnerIds(comp), wholeParty: !!comp.wholeParty, playerAccess: comp.playerAccess };
+  companionOwnerIds(comp).forEach(id => { const ch = db.characters[id]; if (ch) ch.companionIds = (ch.companionIds || []).filter(x => x !== comp.id); });
+  db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.companionId === comp.id) { delete cb.companionId; cb.npcId = npc.id; if (cb.type === 'companion') cb.type = 'npc'; } }));
   delete db.companions[comp.id];
   delete npc.companionId;
   _confirmEndCompanion = null;
   saveData(db); renderApp();
 }
-function _endCompanionsOf(charId) {
-  Object.values(db.npcs).filter(n => _companionForNpc(n)?.ownerCharId === charId).forEach(n => endCompanionship(n.id));
+// A character who is deleted is unticked; whoever else travels with the companion keeps them
+function _untickCompanionsOf(charId) {
+  Object.values(db.npcs).forEach(n => {
+    const comp = _companionForNpc(n);
+    if (comp && companionOwnerIds(comp).includes(charId)) _setOwners(comp, companionOwnerIds(comp).filter(x => x !== charId), comp.wholeParty);
+    if (n.kind) freezeKindFrom(n, charId);
+  });
 }
 function setCompanionAccess(npcId, access) {
   const comp = _companionForNpc(db.npcs[npcId]);
@@ -1609,11 +1627,13 @@ function _syncNpcFromCompanion(comp, changedKeys) {
   for (const k of changedKeys) {
     if (!COMPANION_FULL_FIELDS.includes(k) || COMPANION_PLAY_FIELDS.includes(k)) continue;
     if (k === 'initBonus') { if (!comp.statBlock) npc.initBonus = comp.initBonus; continue; }
+    if (k === 'statBlock' && npc.kind) npc.kind = { type: 'creature', key: comp.statSource || '' };
     npc[k] = k === 'statBlock' ? (comp.statBlock ? JSON.parse(JSON.stringify(comp.statBlock)) : null) : comp[k];
   }
 }
 // Writes a change to a companion card. The player view narrows it to what the access setting allows (Task 5).
-function _companionWrite(comp, patch) {
+// how: { damage } or { heal }, so a player's change can be redone on the newest copy of a shared companion
+function _companionWrite(comp, patch, how) {
   if (!comp) return;
   // Own companions live on the character record; only play state, art and the name are stored
   if (comp._own) {
@@ -1628,8 +1648,9 @@ function _companionWrite(comp, patch) {
     const allowed = new Set(companionFieldsFor(comp.playerAccess));
     const kept = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.has(k)));
     if (!Object.keys(kept).length) return;
+    const before = JSON.parse(JSON.stringify(comp));
     Object.assign(comp, kept);
-    _pvSaveCompanion(comp.id, kept);
+    _pvSaveCompanion(comp.id, kept, before, how);
     return;
   }
   Object.assign(comp, patch);
@@ -1650,11 +1671,29 @@ function _onCompanionSnapshot(data, docId) {
     if (changed.length) _syncNpcFromCompanion(comp, changed);
   }
 }
-// Player view: send only the changed, allowed fields; the security rules check them again
-function _pvSaveCompanion(id, patch) {
+// Player view: send only the changed, allowed fields; the security rules check them again. Someone else may be
+// changing the same companion, so the change is made to the newest copy. Changes go one after another, and
+// while any are on their way the newest copy from the database waits (_pvHeld), so numbers don't flicker.
+let _pvSending = {}, _pvHeld = {};
+function _pvSaveCompanion(id, patch, before, how) {
   if (!IS_PLAYER_VIEW || !_firestoreReady || !_pvGmUid) return;
-  _fireDb.doc(`users/${_pvGmUid}/companions/${id}`).update(patch).catch(e => {
+  const ref = _fireDb.doc(`users/${_pvGmUid}/companions/${id}`);
+  const plain = () => ref.update(patch).catch(e => { console.warn('[PlayerView] Companion save failed:', e.message); });
+  if (!before || !_fireDb.runTransaction || navigator.onLine === false) return plain();
+  const send = () => _fireDb.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (snap.exists) tx.update(ref, JSON.parse(JSON.stringify(mergeCompanionChange(snap.data(), before, patch, how))));
+  }).catch(e => {
+    if (e.code === 'unavailable') { plain(); return; }   // sent when the connection is back; later changes don't wait for it
     console.warn('[PlayerView] Companion save failed:', e.message);
+  });
+  const q = _pvSending[id] = _pvSending[id] || { n: 0, last: Promise.resolve() };
+  q.n++;
+  return q.last = q.last.then(send).then(() => {
+    if (--q.n) return;
+    delete _pvSending[id];
+    const held = _pvHeld[id]; delete _pvHeld[id];
+    if (held && db.companions?.[id]) { db.companions[id] = held; renderApp(); }
   });
 }
 // Player view: follow the companions listed on the player's character; drop ones that are removed
@@ -1665,13 +1704,17 @@ function _pvSyncCompanionListeners(ch) {
   const want = new Set(ch.companionIds || []);
   Object.keys(_pvCompanionUnsubs).forEach(id => {
     if (want.has(id)) return;
-    _pvCompanionUnsubs[id](); delete _pvCompanionUnsubs[id]; delete db.companions[id];
+    _pvCompanionUnsubs[id](); delete _pvCompanionUnsubs[id]; delete db.companions[id]; delete _pvHeld[id];
   });
   want.forEach(id => {
     if (_pvCompanionUnsubs[id]) return;
     _pvCompanionUnsubs[id] = _fireDb.doc(`users/${_pvGmUid}/companions/${id}`).onSnapshot(snap => {
       if (snap.metadata.hasPendingWrites) return;
-      if (snap.exists) db.companions[id] = sanitizeCompanion({ ...snap.data(), id }, CONDITIONS); else delete db.companions[id];
+      if (snap.exists) {
+        const fresh = sanitizeCompanion({ ...snap.data(), id }, CONDITIONS);
+        if (_pvSending[id]) { _pvHeld[id] = fresh; return; }
+        db.companions[id] = fresh;
+      } else delete db.companions[id];
       renderApp();
     }, () => { delete db.companions[id]; renderApp(); });   // gone or no longer shared
   });
@@ -2106,13 +2149,13 @@ function companionDamage(id, amt) {
   const comp = _companionById(id); amt = parseInt(amt) || 0; if (!comp || amt <= 0) return;
   let remaining = amt, temp = comp.tempHP || 0;
   if (temp > 0) { const absorbed = Math.min(temp, remaining); temp -= absorbed; remaining -= absorbed; }
-  _companionWrite(comp, { tempHP: temp, hp: Math.max(0, comp.hp - remaining) });
+  _companionWrite(comp, { tempHP: temp, hp: Math.max(0, comp.hp - remaining) }, { damage: amt });
   if (comp._own) { const f = _findOwnCompanion(id); if (f) _ownAtZero(f.ch, f.oc); }
   renderApp();
 }
 function companionHeal(id, amt) {
   const comp = _companionById(id); amt = parseInt(amt) || 0; if (!comp || amt <= 0) return;
-  _companionWrite(comp, { hp: Math.min(comp.maxHP, comp.hp + amt) });
+  _companionWrite(comp, { hp: Math.min(comp.maxHP, comp.hp + amt) }, { heal: amt });
   renderApp();
 }
 function companionSetTemp(id, amt) {
@@ -2177,17 +2220,10 @@ function _applyMonsterToCompanion(id, m) {
   _monsterPickCompanionId = null;
   closeModal(); renderApp();
 }
-function renderCompanionSheet(comp) {
-  if (!comp) return '';
-  const can = _companionEditable(comp);
-  const id = comp.id, sb = comp.statBlock;
-  const bonus = comp.initBonus || 0;
-  const sub = [comp._own ? '' : comp.role, comp.race, comp.location].filter(Boolean).map(esc).join(' &bull; ');
-  const down = comp.hp <= 0;
-  const hpEdit = can.has('hp');
-  const defs = parseUses(sb);
-  const uses = comp.uses || {};
-  const usesHtml = defs.length ? `<div class="sheet-panel"><div class="cs-section-label">Limited Uses</div>
+// The limited-use pips and the conditions, shared by the companion sheet and the GM's companion page
+function _companionUsesHtml(comp, hpEdit) {
+  const id = comp.id, defs = parseUses(comp.statBlock), uses = comp.uses || {};
+  return defs.length ? `<div class="sheet-panel"><div class="cs-section-label">Limited Uses</div>
     <div class="use-pips">${defs.map(d => {
       const used = Math.min(uses[d.key] || 0, d.max);
       const rest = { long: 'Long rest', short: 'Short or long rest', recharge: `Recharge ${d.rechargeMin === 6 ? '6' : d.rechargeMin + '–6'}`, manual: 'Reset by hand' }[d.restore];
@@ -2198,11 +2234,24 @@ function renderCompanionSheet(comp) {
         ${hpEdit && d.restore === 'manual' && used ? `<button class="btn btn-sm" onclick="companionResetUse('${id}','${jsStr(d.key)}')">Reset</button>` : ''}
       </div>`;
     }).join('')}</div></div>` : '';
+}
+function _companionCondHtml(comp, hpEdit) {
+  const id = comp.id;
   const conds = comp.conditions || [];
-  const condHtml = `<div class="sheet-panel"><div class="cs-section-label">Conditions</div>
+  return `<div class="sheet-panel"><div class="cs-section-label">Conditions</div>
     <div class="condition-row">${conds.map(c => `<span class="condition-tag ${getConditionClass(c)}" onclick="openConditionRef('${esc(jsStr(condName(c)))}')">${getConditionEmoji(c)} ${esc(condName(c))}${hpEdit ? ` <button class="companion-cond-remove" onclick="event.stopPropagation();companionToggleCondition('${id}','${esc(jsStr(condName(c)))}')" title="Remove">×</button>` : ''}</span>`).join('') || '<span class="text-dim" style="font-size:0.9rem">None</span>'}
       ${hpEdit ? `<select class="companion-cond-add" onchange="if(this.value){companionToggleCondition('${id}',this.value)}"><option value="">+ Condition</option>${CONDITIONS.filter(c => !conds.some(x => condName(x) === c)).map(c => `<option>${c}</option>`).join('')}</select>` : ''}
     </div></div>`;
+}
+function renderCompanionSheet(comp) {
+  if (!comp) return '';
+  const can = _companionEditable(comp);
+  const id = comp.id, sb = comp.statBlock;
+  const bonus = comp.initBonus || 0;
+  const sub = [comp._own ? '' : comp.role, comp.race, comp.location].filter(Boolean).map(esc).join(' &bull; ');
+  const down = comp.hp <= 0;
+  const hpEdit = can.has('hp');
+  const usesHtml = _companionUsesHtml(comp, hpEdit), condHtml = _companionCondHtml(comp, hpEdit);
   const field = (label, key, type = 'text') => can.has(key) && IS_PLAYER_VIEW
     ? `<label class="companion-field">${label}<input type="${type}" data-cfield="${key}" value="${esc(comp[key] ?? '')}" onchange="companionSetField('${id}','${key}',this.value)"></label>` : '';
   const fullEdit = IS_PLAYER_VIEW && can.has('statBlock') ? `<div class="sheet-panel companion-full-edit"><div class="cs-section-label">Edit companion</div>
@@ -2237,6 +2286,7 @@ function renderCompanionSheet(comp) {
     </section>
     <div class="cs-low"><div class="cs-body is-single">
     ${comp._own ? renderOwnSheetExtras(comp) : ''}
+    ${companionSpellsHtml(comp)}
     ${condHtml}
     ${usesHtml}
     ${fullEdit}
@@ -2265,52 +2315,6 @@ function adjustCompanionPortrait(companionId) { _portraitTarget = { companionId 
 function _companionArtHtml(comp, size = 72) {
   return `<div class="companion-art" style="width:${size}px;height:${size}px">${_creaturePic(comp, comp?.name, comp?.statBlock)}</div>`;
 }
-function _renderNpcCompanionPanel(npc, comp) {
-  const chars = (getCampaign()?.characters || []).map(id => db.characters[id]).filter(Boolean);
-  if (!comp) {
-    if (!chars.length) return `<div class="sheet-panel npc-companion-panel" style="margin-top:0.8rem"><div class="panel-title">Companion</div>
-      <p class="text-dim" style="font-size:0.9rem;margin:0">Add a character to this campaign to give them ${esc(_npcName(npc))} as a companion.</p></div>`;
-    return `<div class="sheet-panel npc-companion-panel" style="margin-top:0.8rem">
-      <div class="panel-title">Companion</div>
-      ${npc.statBlock ? '' : `<p class="text-dim" style="font-size:0.9rem;margin:0 0 0.5rem">Tip: choose a stat block first, so the player sees ${esc(_npcName(npc))}'s actions — without one they only see AC and HP.</p>`}
-      <div class="form-group"><label>Make companion of</label>
-        <select id="npc-companion-owner">${chars.map(c => `<option value="${c.id}">${esc(c.name || 'Unnamed')}</option>`).join('')}</select>
-      </div>
-      <button class="btn btn-sm btn-primary" onclick="makeCompanion('${npc.id}', document.getElementById('npc-companion-owner').value)">Make companion</button>
-    </div>`;
-  }
-  const owner = db.characters[comp.ownerCharId];
-  const others = chars.filter(c => c.id !== comp.ownerCharId);
-  return `<div class="sheet-panel npc-companion-panel" style="margin-top:0.8rem">
-    <div class="panel-title">Companion</div>
-    <div class="npc-companion-head">
-      ${_companionArtHtml(comp)}
-      <div>
-        <div class="npc-companion-owner">Companion of ${esc(_companionOwnerName(comp))}</div>
-        <div class="flex gap-1" style="flex-wrap:wrap;margin-top:0.35rem">
-          <label class="btn btn-sm">${comp.portrait ? 'Change art' : 'Upload art'}<input type="file" accept="image/*" style="display:none" onchange="uploadCompanionPortrait(event,'${comp.id}')"></label>
-          ${comp.portrait ? `<button class="btn btn-sm" onclick="adjustCompanionPortrait('${comp.id}')">Adjust</button><button class="btn btn-sm" onclick="removeCompanionPortrait('${comp.id}')">Remove</button>` : ''}
-        </div>
-      </div>
-    </div>
-    ${owner && !owner.shareToken ? `<p class="npc-companion-note">${esc(owner.name)} isn't shared with their player yet — use <strong>Share</strong> on ${esc(owner.name)}'s card so they can see this companion.</p>` : ''}
-    <div class="form-group"><label>Player access</label>
-      <select data-role="access" onchange="setCompanionAccess('${npc.id}', this.value)">
-        ${[['view', 'View only'], ['play', 'Run in play'], ['full', 'Full edit']].map(([v, l]) => `<option value="${v}"${comp.playerAccess === v ? ' selected' : ''}>${l}</option>`).join('')}
-      </select>
-    </div>
-    ${others.length ? `<div class="form-group"><label>Change owner</label>
-      <select data-role="owner" onchange="if(this.value) changeCompanionOwner('${npc.id}', this.value)">
-        <option value="">Choose a character…</option>${others.map(c => `<option value="${c.id}">${esc(c.name || 'Unnamed')}</option>`).join('')}
-      </select></div>` : ''}
-    ${_confirmEndCompanion === npc.id
-      ? `<div class="npc-companion-confirm">End the companionship? ${esc(_npcName(npc))} keeps their current HP.
-          <button class="btn btn-sm btn-danger" onclick="endCompanionship('${npc.id}')">End it</button>
-          <button class="btn btn-sm" onclick="_confirmEndCompanion=null;renderApp()">Keep</button></div>`
-      : `<button class="btn btn-sm btn-danger" onclick="_confirmEndCompanion='${npc.id}';renderApp()">End companionship</button>`}
-  </div>`;
-}
-
 // Initiative bonus: DEX from the stat block, else the number set on the NPC's page
 function _npcInitBonus(npc) {
   if (!npc) return 0;
@@ -2318,18 +2322,13 @@ function _npcInitBonus(npc) {
 }
 async function openNpcStatBlockPicker(npcId) { await openMonsterSearchModal(npcId); }
 function _applyMonsterToNpc(npcId, m) {
-  const npc = db.npcs[npcId]; if (!npc || !m) return;
-  const { statBlock, legendaryMax } = _statBlockFromMonster(m);
-  npc.statBlock = statBlock; npc.statSource = m.name; npc.legendaryMax = legendaryMax;
-  npc.ac = m.ac || npc.ac; npc.maxHP = m.hp || npc.maxHP; npc.hp = npc.maxHP; npc.tempHP = 0;
-  const comp = _companionForNpc(npc); if (comp) comp.hp = npc.maxHP;
-  _syncCompanionFromNpc(npc);
-  _monsterPickNpcId = null;
-  saveData(db); closeModal(); renderApp();
+  if (!db.npcs[npcId] || !m) return;
+  _monsterPickNpcId = null; closeModal();
+  setNpcKind(npcId, m._customId ? { type: 'custom', key: m._customId } : { type: 'creature', key: `${m.name}|${m.source || ''}` }, m);
 }
 function removeNpcStatBlock(npcId) {
   const npc = db.npcs[npcId]; if (!npc) return;
-  delete npc.statBlock; delete npc.statSource; delete npc.legendaryMax;
+  delete npc.statBlock; delete npc.statSource; delete npc.legendaryMax; delete npc.kind;
   _syncCompanionFromNpc(npc);
   saveData(db); renderApp();
 }
@@ -2586,7 +2585,7 @@ function openAddCombatantModal() {
       ${npcs.filter(n => !_companionForNpc(n)).map(n=>`<button class="btn btn-sm" onclick="quickAddCombatant('${n.id}','npc')">${esc(_npcName(n))}</button>`).join('')}
     </div>
     ${comps.length ? `<div class="panel-title" style="margin:0.6rem 0 0.4rem">Companions</div>
-    <div class="flex gap-1 flex-wrap">${comps.map(c => `<button class="btn btn-sm" onclick="quickAddCombatant('${c.id}','companion')">${esc(c.name)} · ${esc(_companionOwnerName(c))}'s companion</button>`).join('')}</div>` : ''}
+    <div class="flex gap-1 flex-wrap">${comps.map(c => `<button class="btn btn-sm" onclick="quickAddCombatant('${c.id}','companion')">${esc(c.name)} · ${companionOwnerIds(c).length ? `${esc(_companionOwnerName(c))}'s companion` : 'companion'}</button>`).join('')}</div>` : ''}
     ${own.length ? `<div class="panel-title" style="margin:0.6rem 0 0.4rem">Character companions</div>
     <div class="flex gap-1 flex-wrap">${own.map(({ ch, oc }) => `<button class="btn btn-sm" onclick="quickAddOwnCompanion('${ch.id}','${oc.id}')">${esc(oc.name)} · ${esc(ch.name)}'s</button>`).join('')}</div>` : ''}`:''}
     <div class="form-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="addCombatant()">Add</button></div>`);
@@ -3008,7 +3007,7 @@ function _syncRequestListener() {
 function _charOwnsCompanion(charId, compId) {
   const ch = db.characters[charId];
   return !!ch && ((ch.ownCompanions || []).some(oc => oc.id === compId) || (ch.companionIds || []).includes(compId)
-    || (db.companions || {})[compId]?.ownerCharId === charId);
+    || companionOwnerIds((db.companions || {})[compId]).includes(charId));
 }
 function _onCombatRequests(campId, docs) {
   if (campId !== _reqCampaign) return;
@@ -3701,10 +3700,12 @@ function searchMonsters(resetCount) {
   if (bookF !== 'all') filtered = filtered.filter(m => m.book === bookF);
   if (crF !== 'all') filtered = filtered.filter(m => m.cr_num === parseFloat(crF));
 
-  if (!filtered.length) { el.innerHTML = `<p class="text-dim">No monsters found.</p>`; return; }
+  const mine = bookF === 'all' ? Object.values(db.statBlocks || {}).filter(b => b.name.toLowerCase().includes(q)).map(b => [b, customMonster(b.id)]).filter(([, m]) => crF === 'all' || m.cr_num === parseFloat(crF)) : [];
+  const own = mine.length ? `<div class="monster-own"><strong>Your stat blocks</strong>${mine.map(([b, m]) => `<button class="monster-row" onclick="loadCustomStat('${esc(jsStr(b.id))}')"><span>${esc(b.name)}</span><span class="monster-row-meta">AC ${m.ac}, ${m.hp} HP</span></button>`).join('')}</div>` : '';
+  if (!filtered.length) { el.innerHTML = own || `<p class="text-dim">No monsters found.</p>`; return; }
   const showing = filtered.slice(0, monsterShowCount);
   const remaining = filtered.length - showing.length;
-  el.innerHTML = `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${filtered.length} results${remaining > 0 ? ` (showing ${showing.length})` : ''}</div>`
+  el.innerHTML = own + `<div style="font-size:0.9rem;color:var(--text-dim);margin-bottom:0.5rem">${filtered.length} results${remaining > 0 ? ` (showing ${showing.length})` : ''}</div>`
     + showing.map(m => {
       const color = MONSTER_BOOK_COLORS[m.book] || '#888';
       const fullName = m.source_label || MONSTER_BOOK_NAMES[m.book] || m.book;
@@ -3739,19 +3740,24 @@ async function loadMonsterStat(idx) {
   const el = document.getElementById('monster-results');
   if (el) el.innerHTML = `<p class="text-dim" style="text-align:center">Loading...</p>`;
   try {
-    if (!monsterFullData) {
-      const res = await fetch('./data/monsters.json?v=3');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      monsterFullData = await res.json();
-      _applyLimitedFlags();
-    }
-    const m = monsterFullData[idx];
+    const m = (await _loadMonsters())[idx];
     if (el) el.innerHTML = renderMonsterStatBlock(m);
   } catch {
     if (el) el.innerHTML = `<p class="text-red">Failed to load monster stats.</p>`;
   }
 }
 
+function loadCustomStat(id) {
+  const el = document.getElementById('monster-results'), m = customMonster(id);
+  if (el && m) el.innerHTML = renderMonsterStatBlock(m);
+}
+async function _loadMonsters() {
+  if (!monsterFullData) {
+    const res = await fetch('./data/monsters.json?v=3'); if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    monsterFullData = await res.json(); _applyLimitedFlags();
+  }
+  return monsterFullData;
+}
 let _pendingMonster = null;
 
 
@@ -3880,13 +3886,14 @@ const _ACTION_KINDS = { bonus: 'Bonus action', reaction: 'Reaction', legendary: 
 // Last roll of each action, so it is still there after the screen is redrawn. Never saved.
 let _actionRolls = {};
 
-// who: a row number in the fight, or 'c:<id>' for a companion's sheet
-function _monsterAction(who, idx, type) {
-  const sb = String(who).startsWith('c:') ? _companionById(String(who).slice(2))?.statBlock : getInitiative().combatants[who]?.statBlock;
-  return sb?.[_ACTION_LISTS[type]]?.[idx];
+// who: a row number in the fight, 'c:<id>' for a companion's sheet or 'n:<id>' for an NPC's page
+function _rollerBlock(who) {
+  const id = String(who).slice(2);
+  return String(who).startsWith('c:') ? _companionById(id)?.statBlock : String(who).startsWith('n:') ? db.npcs[id]?.statBlock : getInitiative().combatants[who]?.statBlock;
 }
+function _monsterAction(who, idx, type) { return _rollerBlock(who)?.[_ACTION_LISTS[type]]?.[idx]; }
 function _actionKey(who, idx, type) {
-  const cb = String(who).startsWith('c:') ? null : getInitiative()?.combatants?.[who];
+  const cb = /^[cn]:/.test(String(who)) ? null : getInitiative()?.combatants?.[who];
   const name = type === 'attack' ? '|' + (db.characters[cb?.charId]?.attacks?.[idx]?.name || '') : '';   // attacks can be swapped mid-fight
   return `${cb ? cb.id : who}|${type}|${idx}${name}`;
 }
@@ -3908,7 +3915,7 @@ function _rollRow(btn) {
   const key = _actionKey(who, idx, type);
   if (type === 'attack') return { row, key, ..._attackRoll(db.characters[getInitiative().combatants[who]?.charId], idx) };
   const action = _monsterAction(who, idx, type), info = parseMonsterAction(action?.desc);
-  return { row, key, info, name: cleanAbilityName(action?.name || ''), saveOf: g => actionDamageSave(action?.desc, g) };
+  return { row, key, info, critOn: _rollerBlock(who)?.critOn || 20, name: cleanAbilityName(action?.name || ''), saveOf: g => actionDamageSave(action?.desc, g) };
 }
 // A character's attack, in the same shape as a creature's action
 function _attackRoll(ch, idx) {
@@ -3922,22 +3929,22 @@ function _showActionRoll(row, key) {
   el.classList.remove('dice-flash'); void el.offsetWidth; el.classList.add('dice-flash');
 }
 function rollActionAttack(btn) {
-  const { row, key, info } = _rollRow(btn), d20 = Math.floor(Math.random() * 20) + 1;
-  _actionRolls[key] = { d20, bonus: info.hit || 0 };
+  const { row, key, info, critOn = 20 } = _rollRow(btn), d20 = Math.floor(Math.random() * 20) + 1;
+  _actionRolls[key] = { d20, bonus: info.hit || 0, crit: d20 >= critOn };
   _showActionRoll(row, key);
 }
 function rollActionDamage(btn, group) {
   const { row, key, info, name, saveOf } = _rollRow(btn), g = info.damage[group];
   if (!g) { showToast('No damage dice set.'); return; }
-  const prev = _actionRolls[key], last = prev && !prev.undoId ? prev : {}, crit = last.d20 === 20 && !g.afterSave;   // an applied hit is over, critical included
+  const prev = _actionRolls[key], last = prev && !prev.undoId ? prev : {}, crit = !!last.crit && !g.afterSave;   // an applied hit is over, critical included
   const save = saveOf(g);
-  _actionRolls[key] = { d20: last.d20, bonus: last.bonus, name, damage: { ...rollMonsterDamage(g, crit), crit, save, half: !!save?.half } };
+  _actionRolls[key] = { d20: last.d20, bonus: last.bonus, crit: last.crit, name, damage: { ...rollMonsterDamage(g, crit), crit, save, half: !!save?.half } };
   _showActionRoll(row, key);
 }
 function _actionResultHtml(key) {
   const r = _actionRolls[key]; if (!r) return '';
   const out = [], sign = n => n ? ` ${n > 0 ? '+' : '−'} ${Math.abs(n)}` : '';
-  if (r.d20) out.push(`<span class="attack-result${r.d20 === 20 ? ' is-crit' : r.d20 === 1 ? ' is-miss' : ''}">To hit <strong>${r.d20 + r.bonus}</strong> <small>${r.d20 === 20 ? 'Critical hit!' : r.d20 === 1 ? 'Natural 1, misses' : `d20: ${r.d20}${sign(r.bonus)}`}</small></span>`);
+  if (r.d20) out.push(`<span class="attack-result${r.crit ? ' is-crit' : r.d20 === 1 ? ' is-miss' : ''}">To hit <strong>${r.d20 + r.bonus}</strong> <small>${r.crit ? 'Critical hit!' : r.d20 === 1 ? 'Natural 1, misses' : `d20: ${r.d20}${sign(r.bonus)}`}</small></span>`);
   if (r.damage) out.push(`<span class="damage-result">Damage <strong>${r.damage.total}</strong>${r.damage.half ? ` (half: ${r.damage.parts.reduce((a, p) => a + Math.floor(p.total / 2), 0)})` : ''} <small>${r.damage.crit ? 'Critical, dice doubled. ' : ''}${r.damage.parts.map(p => esc(`${p.total} ${p.type}`.trim()) + (p.rolls.length ? ` (${p.rolls.join('+')}${sign(p.bonus)})` : '')).join(', ')}</small></span>`);
   if (r.damage) out.push(_rollNextHtml(key));
   return out.join('');
@@ -9565,6 +9572,7 @@ function duplicateCharacter(charId) {
   const orig = db.characters[charId]; if (!orig) return;
   const copy = JSON.parse(JSON.stringify(orig));
   copy.id = uid(); copy.name = (orig.name || 'Unnamed') + ' (Copy)'; copy.createdAt = Date.now();
+  delete copy.companionIds;   // companions stay with the original
   db.characters[copy.id] = copy;
   const c = db.campaigns.find(c => c.id === currentCampaignId);
   c.characters.push(copy.id);
@@ -9574,7 +9582,7 @@ function duplicateCharacter(charId) {
 
 function deleteCharacterFromPanel(charId) {
   showConfirm('Delete this character?', () => {
-    _endCompanionsOf(charId);
+    _untickCompanionsOf(charId);
     const ch = db.characters[charId];
     if (ch && _isStorageUrl(ch.portrait)) _deletePortraitFromStorage(charId);
     delete db.characters[charId];
@@ -10265,7 +10273,7 @@ async function _setupWizardFinish() {
   if (wizardData.raceData?.speed) ch.combat.speed = wizardData.raceData.speed;
 
   // Apply class resources, spell slots, share token via the in-memory db
-  db = db || { characters: {}, campaigns: [], npcs: {}, companions: {} };
+  db = db || _blankDb();
   db.characters[ch.id] = ch;
   try { syncClassResources(ch); } catch (e) { console.warn('[Setup] syncClassResources failed:', e); }
   try { if (wizardData.subclass) syncSubclassFeatures(ch.id); } catch (e) { console.warn('[Setup] syncSubclassFeatures failed:', e); }
@@ -10452,6 +10460,7 @@ function exportData() {
 function _normalizeImportedDb(data) {
   if (!data.npcs) data.npcs = {};
   if (!data.companions) data.companions = {};
+  if (!data.statBlocks) data.statBlocks = {};
   return data;
 }
 function importData(event) {
@@ -10465,7 +10474,7 @@ function importData(event) {
         db=_normalizeImportedDb(imported);
         Object.values(db.characters).forEach(ch=>migrateCharacter(ch));
         // Reset snapshot so Firestore sees everything as new/changed
-        _takeSnapshot({ campaigns: [], characters: {}, npcs: {}, companions: {} });
+        _takeSnapshot(_blankDb());
         saveData(db); showCampaigns(); showAlert('Import successful!', true);
       });
     } catch { showAlert('Invalid file.'); }
@@ -10759,7 +10768,7 @@ async function _setupBootstrap() {
   }
 
   // Initialize an in-memory db so the wizard can operate
-  db = db || { characters: {}, campaigns: [], npcs: {}, companions: {} };
+  db = db || _blankDb();
 
   // Show a friendly intro then open the wizard
   appEl.innerHTML = `
