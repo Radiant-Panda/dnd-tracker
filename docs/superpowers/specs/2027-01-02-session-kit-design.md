@@ -1,6 +1,6 @@
 # Session Kit: handouts, secret notes, roll requests, and a history that writes itself
 
-Status: waiting for Kiana's approval. Mockup: `session-kit-mockup/session-v2.html` (version 1, with a to-do list, was dropped).
+Status: approved by Kiana 2027-01-02, who added that players can choose not to keep handouts and can organize them. Mockup: `session-kit-mockup/session-v2.html` (version 1, with a to-do list, was dropped).
 
 ## Why
 
@@ -54,9 +54,11 @@ list can be pasted in. A few starter tables, written for this app, can be edited
 
 ## What a player sees
 
-- A new handout or note opens over their sheet. **Keep it** closes it. With several waiting, they open one after another,
+- A new handout or note opens over their sheet. **Keep it** or **Don't keep it** closes it. With several waiting, they open one after another,
   oldest first. It never covers a field they are typing in: then a bar at the top says something has arrived.
-- A **Handouts** tab appears once they have been sent something. Notes say "Only you can see this".
+- A **Handouts** tab appears once they have been sent something. Notes say "Only you can see this". There they can
+  sort things into folders they name, and get rid of things. What they got rid of sits under "Not kept" and can be brought back.
+  The GM's history says "not kept" beside it.
 - Notes have **Write back**. Only the GM sees the reply.
 - A roll request shows one button that rolls with the bonus from their own sheet, or a box for what their real d20 shows
   (two boxes with advantage or disadvantage). The bonus is added for them.
@@ -64,8 +66,7 @@ list can be pasted in. A few starter tables, written for this app, can be edited
 
 ## How it is stored (my calls)
 
-- `users/{gm}/characters/{char}/mail/{id}`: what one player was sent (`kind` note, handout or roll; text, picture, time,
-  seen). One copy per player, so nobody's record names the others. The DC is never in it.
+- `users/{gm}/characters/{char}/mail/{id}`: what one player was sent (`kind` note, handout or roll; text, time). One copy per player, so nobody's record names the others. The DC is never in it.
 - `users/{gm}/characters/{char}/replies/{id}`: a player's answer: `to`, and either text up to 500 characters, or a die result
   with its bonus. The GM's app checks it against the open request and copies it into the history.
 - `users/{gm}/campaigns/{id}/log/{id}`, `handouts/{id}` and `tables/{id}`: GM only. Kept out of the campaign record, which has a
@@ -74,11 +75,16 @@ list can be pasted in. A few starter tables, written for this app, can be edited
 - New files: `session-rules.js` (pure: checks, summary text, name matching, roll maths), `session-store.js` (database),
   `session-view.js` (screens). `app.js` only gets small hooks.
 
+- `handoutShelf` on the character, `{mailId: {folder, away}}`, holds what the player has opened, sorted and not kept. Players can
+  already save their own character, so this needs no new rule, follows them to another device, and the GM can see it.
+- Pictures have their own records beside `mail` and `handouts`, loaded only when opened, so a long history stays quick on a phone.
+
 **Rules:** a player may read `mail` and may create, but not change or delete, `replies` under a character that is shared with them.
-Replies have a fixed list of fields and sizes. Marking something as seen is kept in the player's browser.
+Replies have a fixed list of fields and sizes.
 
 **Privacy depends on the lock.** Knowing a character's id is what opens its records, and those ids stay readable in the campaign
-record until the privacy lock is on. **Nothing here is released before the lock is live.** What remains after that: someone who
+record until the privacy lock is on. **Nothing here is released before the lock is live.** A campaign
+locks once its GM opens the new version, which they must do to send anything. What remains after that: someone who
 is given another player's own link can read that player's notes, just as they can already open their sheet.
 
 **Keeping data safe:** deleting a campaign or character deletes its mail, replies, history, handouts and tables. Export and import
