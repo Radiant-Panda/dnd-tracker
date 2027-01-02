@@ -8,7 +8,7 @@ const check = (name, cond, detail) => { n++; if (!cond) bad++; console.log((cond
 const PNG = 'data:image/png;base64,AAAA';
 const KINDS = {
   maps: { name: 'Inn', w: 20, h: 12, ground: 'stone', picture: 'p1', nudgeX: 0.25, nudgeZ: 0,
-    floor: Array(12).fill('o'.repeat(20)).join('/'), things: Array(12).fill('w' + '.'.repeat(18) + 'l').join('/'), tops: '', sides: Array(12).fill('....d' + '.'.repeat(16)).join('/') },
+    floor: Array(12).fill('o'.repeat(20)).join('/'), things: Array(12).fill('w' + '.'.repeat(18) + 'l').join('/'), tops: '', sides: Array(12).fill('....d' + '.'.repeat(16)).join('/'), turns: Array(12).fill('.e' + '.'.repeat(18)).join('/') },
   pictures: { name: 'Inn floor', data: PNG, w: 4, h: 4, cutOut: false },
   pieces: { id: 'cb1', x: 3, z: 4, size: 2, map: 'm1' },
   art: { name: 'Dire Wolf', data: PNG, w: 4, h: 4, cutOut: true },
