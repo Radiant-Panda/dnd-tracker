@@ -132,7 +132,7 @@ const tableView = (() => {
   let framesDrawn = 0, queued = false, shown = false;
   const jobs = new Set();
   let camp = null, stops = [], data = {}, mapId = 'first', board = cleanMap(null), boardSig = '', builtSig = '';
-  let scenery = null, builtGroup = null, baseCanvas = null, blocked = new Set(), stroke = null, stale = false, owed = false, floorWas = '', beside = false, buildUndo = [], aimMark; const pics = {};
+  let scenery = null, builtGroup = null, baseCanvas = null, blocked = new Set(), stroke = null, stale = false, owed = false, floorWas = '', beside = false, buildUndo = [], aimMark, boxMark, lining = null; const pics = {};
   const figs = new Map();                                   // piece id → figure
   let undos = [], dashed = {}, outside = '', drag = null, lit = new Map(), tiles, way, tag;
   const view = { yaw: .35, pitch: .86, dist: 20, x: 0, z: 0, flat: false };
@@ -207,6 +207,7 @@ const tableView = (() => {
     way = many(new T.CircleGeometry(.14, 16), new T.MeshBasicMaterial({ color: 0xffe9a8 }), 400, .045);
     scenery = makeScenery(T);
     aimMark = new T.Mesh(new T.BoxGeometry(1, .03, 1), new T.MeshBasicMaterial({ color: 0xffd977, transparent: true, opacity: .5, depthTest: false })); aimMark.renderOrder = 9; aimMark.visible = false; scene.add(aimMark);
+    boxMark = new T.Mesh(new T.BoxGeometry(1, .03, 1), new T.MeshBasicMaterial({ color: 0xffd977, transparent: true, opacity: .42, depthTest: false })); boxMark.renderOrder = 9; boxMark.visible = false; scene.add(boxMark);
     new ResizeObserver(resize).observe(host); resize();
     canvas.addEventListener('webglcontextrestored', () => draw());
   }
@@ -257,7 +258,7 @@ const tableView = (() => {
   }
   let drawnSize = '';
   function setBoard() {
-    choose(); const next = board, { name, floor, things, tops, sides, turns, ...base } = next, sig = mapId + JSON.stringify(base), built = [floor, things, tops, sides, turns].join('|');
+    choose(); const next = board, { name, floor, rugs, things, tops, sides, turns, ...base } = next, sig = mapId + JSON.stringify(base), built = [floor, rugs, things, tops, sides, turns].join('|');
     if (sig === boardSig) { if (built !== builtSig || (owed && !stroke)) { builtSig = built; drawBuilt(); } return; }
     builtSig = built;
     const sized = !boardSig || drawnSize !== next.w + 'x' + next.h; drawnSize = next.w + 'x' + next.h;
@@ -272,7 +273,7 @@ const tableView = (() => {
     const c = baseCanvas = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = w * px; c.height = h * px;
     if (board.ground === 'picture') {
       g.fillStyle = '#1b231f'; g.fillRect(0, 0, c.width, c.height);
-      if (photo.img) { g.imageSmoothingQuality = 'high'; const tall = photo.img.h / photo.img.w, wide = tall > 10 ? c.height / tall : c.width; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, wide, wide * tall); }
+      if (photo.img) { g.imageSmoothingQuality = 'high'; const tall = photo.img.h / photo.img.w, wide = board.across ? board.across * px : tall > 10 ? c.height / tall : c.width; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, wide, wide * tall); }
     } else paintGround(g, c.width, c.height, px, board);
     const top = document.createElement('canvas'); top.width = c.width; top.height = c.height; top.getContext('2d', { willReadFrequently: true });   // kept in ordinary memory: it is sent to the graphics card after every stroke
     groundTex = new T.CanvasTexture(top); groundTex.colorSpace = T.SRGBColorSpace; groundTex.anisotropy = 8; drawBuilt();
@@ -291,7 +292,7 @@ const tableView = (() => {
   // The floor and everything standing on it. The plain ground underneath is kept, so a brush stroke doesn't paint it again.
   function drawBuilt() {
     // Painting the ground again is the slow part. In the middle of a stroke of walls only their shadow is missing, and that can wait.
-    owed = !!stroke && board.floor === floorWas; if (!owed) { floorWas = board.floor; drawGround(); }
+    const floors = board.floor + '|' + board.rugs; owed = !!stroke && floors === floorWas; if (!owed) { floorWas = floors; drawGround(); }
     if (builtGroup) { scene.remove(builtGroup); scenery.drop(builtGroup); }
     builtGroup = scenery.meshes(board); scene.add(builtGroup); blocked = mapBlocked(board);
     figs.forEach(f => { if (!f.walking) put(f); });
@@ -299,6 +300,7 @@ const tableView = (() => {
   function drawGround() {
     const { w, h } = board, c = groundTex.image, px = c.width / w, g = c.getContext('2d');
     g.drawImage(baseCanvas, 0, 0); paintFloor(g, board, px);
+    if (liningUp()) { groundTex.needsUpdate = true; return; }   // only the picture's own squares show
     g.strokeStyle = 'rgba(12,20,12,.34)'; g.lineWidth = Math.max(1, px / 42); g.beginPath();
     for (let x = 0; x <= w; x++) { g.moveTo(x * px, 0); g.lineTo(x * px, h * px); }
     for (let z = 0; z <= h; z++) { g.moveTo(0, z * px); g.lineTo(w * px, z * px); }
@@ -418,6 +420,7 @@ const tableView = (() => {
   }
   function sync() {
     choose();
+    if (lining && !liningUp()) stopLining();
     if (status !== 'ready' || !shown || !artReady()) return;
     const css = getComputedStyle(document.documentElement);
     scene.background = new T.Color(css.getPropertyValue('--bg').trim() || '#0e1a16').multiplyScalar(.8);
@@ -539,7 +542,8 @@ const tableView = (() => {
     if (status !== 'ready') return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     down = { x: e.clientX, y: e.clientY, button: e.button, moved: pts.size > 1 };
-    if (pts.size > 1) { dropStroke(); return endDrag(); }
+    if (pts.size > 1) { dropStroke(); if (lining?.drawing) endBox(false); return endDrag(); }
+    if (liningUp()) { if (!e.button) drawBox(e, true); return; }
     if (building()) { if (!e.button && !e.shiftKey) paint(e, true); return; }
     const f = !e.button && at(e).fig; if (f) { down.fig = f.id; if (_pieceId(selected() || {}) !== f.id) select(f.cbId); }
   }
@@ -558,6 +562,7 @@ const tableView = (() => {
   function hover(e) {
     if (status !== 'ready' || !shown || e.pointerType === 'touch') return;
     if (e.target !== canvas) { if (tag.style.display === 'block') point(null); if (aimMark.visible) { aimMark.visible = false; draw(); } return; }
+    if (liningUp()) return point(null);
     const h = at(e), cb = selected(); if (building()) { point(null); return aimAt(h); }
     if (h.door) { const d = doorState(board, h.door); if (d) return point(null, e, d.open ? 'Close' : d.locked ? 'Locked. Open it anyway' : 'Open'); }
     if (h.fig) return point(null, e, people().find(c => _pieceId(c) === h.fig.id)?.name);
@@ -573,6 +578,7 @@ const tableView = (() => {
       if (pinch) view.dist *= pinch / d; pinch = d; down.moved = true; keepInside(); return draw();
     }
     if (stroke) return paint(e);
+    if (lining?.drawing) return drawBox(e);
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) down.moved = true;
     if (!down.moved) return;
     if ((down.fig || down.tray) && !drag && !down.lost) { drag = { id: down.fig || down.tray, tray: !!down.tray }; down.dragging = true; }
@@ -590,7 +596,8 @@ const tableView = (() => {
     const d = down; if (pts.size || !d) return;
     down = null;
     if (stroke) return e.type === 'pointercancel' ? dropStroke() : finishStroke();
-    if (building()) return;
+    if (lining?.drawing) return endBox(e.type !== 'pointercancel');
+    if (building() || liningUp()) return;
     if (drag) {
       const { id, to } = drag; if (e.type === 'pointercancel' || !to) return endDrag();
       settle(id, to); drag = null; point(null); return renderApp();
@@ -603,10 +610,30 @@ const tableView = (() => {
     if (to && !(p && p.x === to.x && p.z === to.z)) { settle(_pieceId(cb), to); point(null); renderApp(); }
   }
 
+  // ── Lining a map picture up with the grid: a box is drawn over some of its squares ──
+  // lining: { id, box: { x0, z0, x1, z1 } in squares of the board, drawing }. The tool closes with the Maps drawer.
+  const liningUp = () => !!lining && shown && _tblSide === 'maps' && lining.id === mapId && board.ground === 'picture';
+  function stopLining() { if (!lining) return; lining = null; if (boxMark) boxMark.visible = false; if (groundTex) { drawGround(); draw(); } }
+  function drawBox(e, first) {
+    const p = at(e).on; if (!p) return;
+    const x = Math.max(0, Math.min(board.w, p.x)), z = Math.max(0, Math.min(board.h, p.z));
+    if (first) { if (p.x < 0 || p.z < 0 || p.x > board.w || p.z > board.h) return; lining.was = lining.box; lining.drawing = true; lining.box = { x0: x, z0: z }; }
+    Object.assign(lining.box, { x1: x, z1: z }); showBox();
+  }
+  function showBox() {
+    const b = lining?.box, w = b && Math.abs(b.x1 - b.x0), h = b && Math.abs(b.z1 - b.z0); boxMark.visible = !!b && w > .01 && h > .01;
+    if (boxMark.visible) { boxMark.scale.set(w, 1, h); boxMark.position.set((b.x0 + b.x1 - board.w) / 2, .05, (b.z0 + b.z1 - board.h) / 2); } draw();
+  }
+  // A tap or a drag that was broken off is no box: the one before it comes back
+  function endBox(keep) {
+    const b = lining.box; lining.drawing = false; if (!keep || Math.abs(b.x1 - b.x0) < .3 || Math.abs(b.z1 - b.z0) < .3) lining.box = lining.was || null;
+    showBox(); renderApp();
+  }
+
   // ── Building: a drag is one stroke, saved and undone as a whole ──
   const building = () => shown && _tblSide === 'build', 
     shut = s => s.replace(/o/g, 'd').replace(/u/g, 'l').replace(/9/g, '8'),     // a door opened or closed in play doesn't count as building
-    layers = m => [m.w, m.h, m.ground, m.floor, shut(m.things), shut(m.tops), shut(m.sides), m.turns].join('|');
+    layers = m => [m.w, m.h, m.ground, m.across || '', m.floor, m.rugs || '', shut(m.things), shut(m.tops), shut(m.sides), m.turns].join('|');
   const stands = () => new Set(Object.values(places()).filter(o => figs.has(o.id)).flatMap(o => pieceSquares(o).map(s => key(...s))));
   function paint(e, first) {
     const p = (first || e.target === canvas) && spot(at(e)); if (!p) return;     // not underneath the drawer
@@ -638,13 +665,13 @@ const tableView = (() => {
     aimMark.visible = !!here; if (!here) return draw();
     if (BUILD_LINES[b.what] || b.what === 'rub' && edge.far < .22 && builtAt(board, edge.layer, edge.x, edge.z)) {
       const up = edge.layer === 'sides'; aimMark.scale.set(up ? .16 : 1, 1, up ? 1 : .16); aimMark.position.set(edge.x - board.w / 2 + (up ? 0 : .5), .06, edge.z - board.h / 2 + (up ? .5 : 0));
-    } else { const n = b.wide && BUILD_FLOORS[b.what] ? 3 : 1; aimMark.scale.set(n, 1, n); aimMark.position.set(wx(Math.floor(on.x)), .06, wz(Math.floor(on.z))); }
+    } else { const n = b.wide && (BUILD_FLOORS[b.what] || BUILD_RUGS[b.what]) ? 3 : 1; aimMark.scale.set(n, 1, n); aimMark.position.set(wx(Math.floor(on.x)), .06, wz(Math.floor(on.z))); }
     draw();
   }
   const buildUndoable = () => { const u = buildUndo.at(-1); return !!u && u.id === mapId && u.after === layers(board); };
   function undoBuild() {
     const u = buildUndo.pop(), { nudgeX, nudgeZ } = board;
-    api.putMap(u.id, { ...u.was, name: board.name, ...(u.was.ground === board.ground ? { nudgeX, nudgeZ } : {}) }, false); renderApp();
+    api.putMap(u.id, { ...u.was, name: board.name, ...(u.was.ground === board.ground && u.was.across === board.across ? { nudgeX, nudgeZ } : {}) }, false); renderApp();
   }
   // Pictures for the builder's buttons, each taken once, when its page is first opened
   function photos(names) {
@@ -706,7 +733,7 @@ const tableView = (() => {
       if (!named) { named = true; loadArtIndex().then(() => { faces(); sync(); }); }
       sync();
     },
-    close() { if (!shown) return; shown = false; host.remove(); pts.clear(); down = drag = stroke = null; if (aimMark) aimMark.visible = false; figs.forEach(f => { f.set = false; }); point(null); jobs.clear(); queued = false; unwatch(); },
+    close() { if (!shown) return; stopLining(); shown = false; host.remove(); pts.clear(); down = drag = stroke = null; if (aimMark) aimMark.visible = false; figs.forEach(f => { f.set = false; }); point(null); jobs.clear(); queued = false; unwatch(); },
     retry() { start(); },
     // Maps. The first one exists only on the screen until something is done with it.
     map: () => ({ id: mapId, ...board, shown: photo.img ? { w: photo.img.w, h: photo.img.h } : null }),
@@ -721,6 +748,13 @@ const tableView = (() => {
       // Making a second map: the first stops being only on the screen, or it would vanish from the list
       if (!Object.keys(data.maps || {}).length && id !== mapId) { data.maps = { [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
       data.maps = { ...data.maps, [id]: clean }; tableStore.save(gm, camp, 'maps', id, clean).catch(oops); sync();
+    },
+    // Lining up: null when closed, else the box that has been drawn so far
+    lining: () => liningUp() ? { box: lining.box && !lining.drawing ? { ...lining.box } : null } : null,
+    lineUp(on) {
+      if (!on) return stopLining();
+      if (!loaded() || board.ground !== 'picture' || !photo.img || status !== 'ready') return notYet();
+      lining = { id: mapId, box: null }; view.flat = true; point(null); drawGround(); draw();
     },
     tryMap(change) { if (!loaded()) return; const was = data.maps; data.maps = { ...was, [mapId]: cleanMap({ ...board, ...change }) }; sync(); },
     useMap(id) { if (!loaded()) return notYet(); const now = { map: id, free: !!data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); undos = []; sync(); },

@@ -6,6 +6,8 @@
 const SCENERY_TOP = {
   wall: 1.2, brickWall: 1.2, timberWall: 1.2, plankWall: 1.18, caveWall: 1.15, hedge: 1.1, pillar: 1.55, shelf: 1.38, wardrobe: 1.34, rock: .52, hearth: .8, table: .53, longTable: .53, desk: .56, counter: .74, chair: .4, stool: .38, bench: .36,
   bed: .39, chest: .5, barrel: .61, crate: .5, sacks: .3, throne: .5, altar: .61, coffin: .36, anvil: .62, stairs: .4, stump: .34, log: .34, cart: .4, gold: .2,
+  planter: .34, flowerBed: .14, pottedPlant: .4, fountain: .28, gardenBench: .37, pew: .38, font: .72, bell: 1.3, sarcophagus: .6, doubleBed: .4, armchair: .4, sofa: .4, dresser: .68, mirror: 1.2, bath: .4, stove: .74, piano: .98, wineRack: 1.14,
+  stall: .62, hay: .36, trough: .3, boat: .16, crane: .3, fishBarrels: .46, cage: 1.02, trapdoor: .05, rubble: .2, portal: .09, alchemy: .56, dummy: .3,
 };
 
 // The same square always gets the same "random" numbers, so nothing jumps about when a neighbour changes
@@ -13,9 +15,53 @@ function _scChance(x, z, n) { const v = Math.sin(x * 127.1 + z * 311.7 + n * 74.
 
 // ── The floor ──
 const SCENERY_SOFT = { grass: ['#56733f', '#6a8748'], path: ['#8a7650', '#a08a60'], water: ['#2b646b', '#4b9090'], sand: ['#c2ab78', '#d4c092'], snow: ['#dbe5ea', '#f6fafb'], mud: ['#5d4a36', '#75604a'], lava: ['#a8321a', '#ffb13d'] };
+// A rug is every square of one kind that touches: its border runs round the outside, and a round rug or a bearskin fills the shape
+const SCENERY_RUGS = { rugRed: ['#7c2f33', '#93403f', '#d3a552', '#3d3b55'], rugBlue: ['#2c4666', '#3d5f86', '#e0d6ba', '#8f5f38'], rugGreen: ['#35563f', '#4a7352', '#d6bf78', '#7a3a33'], rugRound: ['#6b3f6e', '#88558a', '#e3c680', '#33405f'], runner: ['#8a3a30', '#a4523f', '#e6cf98', '#2f4a50'] };
+function paintRugs(g, map, P) {
+  const seen = new Set(), box = (x, z, w, h, c) => { g.fillStyle = c; g.fillRect(x * P, z * P, w * P, h * P); };
+  const oval = (x, z, w, h, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(x * P, z * P, w * P, h * P, 0, 0, 7); g.fill(); };
+  const star = (x, z, r, n, c, inner = .45) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i < n * 2; i++) { const a = i * Math.PI / n - Math.PI / 2, q = i % 2 ? r * inner : r; g.lineTo((x + Math.cos(a) * q) * P, (z + Math.sin(a) * q) * P); } g.fill(); };
+  for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
+    const kind = rugAt(map, x, z); if (!kind || seen.has(x + ',' + z)) continue;
+    const cells = [[x, z]], mine = new Set([x + ',' + z]);
+    for (const [a, b] of cells) for (const [c, d] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]]) if (rugAt(map, c, d) === kind && !mine.has(c + ',' + d)) { mine.add(c + ',' + d); cells.push([c, d]); }
+    mine.forEach(k => seen.add(k));
+    const x0 = Math.min(...cells.map(c => c[0])), z0 = Math.min(...cells.map(c => c[1])), w = Math.max(...cells.map(c => c[0])) + 1 - x0, h = Math.max(...cells.map(c => c[1])) + 1 - z0, mx = x0 + w / 2, mz = z0 + h / 2, level = w >= h;
+    g.save();
+    if (kind === 'rugRound' || kind === 'bearskin') { g.beginPath(); cells.forEach(([a, b]) => g.rect(a * P, b * P, P, P)); g.clip(); }
+    if (kind === 'rugRound') {
+      const [field, light, edge, dark] = SCENERY_RUGS.rugRound, a = w / 2 - .03, b = h / 2 - .03, r = Math.min(a, b), petals = (n, at, size, c) => { for (let i = 0; i < n; i++) { const t = i * Math.PI * 2 / n; oval(mx + Math.cos(t) * a * at, mz + Math.sin(t) * b * at, r * size, r * size, c); } };
+      [[1, edge], [.95, dark], [.82, edge], [.79, field], [.5, light], [.3, edge], [.26, dark]].forEach(([k, c]) => oval(mx, mz, a * k, b * k, c)); petals(24, .885, .035, edge); petals(12, .645, .075, edge); petals(12, .645, .04, dark); star(mx, mz, r * .22, 8, edge);
+    } else if (kind === 'bearskin') {
+      // Drawn lying from left to right, the head to the right, and turned when the shape is taller than wide
+      g.translate(mx * P, mz * P); if (!level) g.rotate(Math.PI / 2); g.scale((level ? w : h) / 2 * P, (level ? h : w) / 2 * P);
+      const skin = (c, k) => { g.fillStyle = c; g.beginPath(); [[.5, -.2], [.56, -.55], [.74, -.86], [.6, -.97], [.38, -.84], [.24, -.5], [-.2, -.55], [-.42, -.6], [-.66, -.95], [-.84, -.88], [-.76, -.62], [-.66, -.34], [-.7, -.1], [-.84, 0]].concat([[-.7, .1], [-.66, .34], [-.76, .62], [-.84, .88], [-.66, .95], [-.42, .6], [-.2, .55], [.24, .5], [.38, .84], [.6, .97], [.74, .86], [.56, .55], [.5, .2]]).forEach(([a, b], i, all) => { const n = all[(i + 1) % all.length], at = [(a + n[0]) / 2 * k, (b + n[1]) / 2 * k]; i ? g.quadraticCurveTo(a * k, b * k, ...at) : g.moveTo(...at); }); g.closePath(); g.fill(); };
+      skin('#3a281c', 1); skin('#553a28', .93); skin('#68492f', .74); g.strokeStyle = 'rgba(30,18,10,.5)'; g.lineWidth = .02; g.beginPath(); g.moveTo(-.7, 0); g.lineTo(.45, 0); g.stroke();
+      const spot = (a, b, r, s, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(a, b, r, s, 0, 0, 7); g.fill(); };
+      for (const s of [-1, 1]) { spot(.6, s * .24, .07, .1, '#3a281c'); spot(.6, s * .24, .035, .055, '#8a6244'); } spot(.7, 0, .2, .26, '#4c3323'); spot(.83, 0, .12, .15, '#7d5a3e'); spot(.92, 0, .035, .06, '#17100c'); for (const s of [-1, 1]) spot(.74, s * .12, .02, .035, '#120c08');
+    } else {
+      const [field, light, edge, dark] = SCENERY_RUGS[kind], slim = kind === 'runner' ? .16 : .03;
+      for (const [a, b] of cells) {
+        const on = (c, d) => mine.has((a + c) + ',' + (b + d)), L = on(-1, 0), R = on(1, 0), U = on(0, -1), D = on(0, 1), end = .05, side = (open, across) => open ? 0 : across === level ? slim : end;
+        const l = side(L, false), r = side(R, false), u = side(U, true), d = side(D, true), W = 1 - l - r, H = 1 - u - d, m = a + .5, n = b + .5;
+        // Fringes at the two short ends
+        g.fillStyle = '#e6dcc4'; for (let i = 0; i < 12; i++) { const t = (i + .5) / 12; if (level) { if (t < u || t > 1 - d) continue; if (!L) box(a, b + t - .018, l, .036, '#e6dcc4'); if (!R) box(a + 1 - r, b + t - .018, r, .036, '#e6dcc4'); } else { if (t < l || t > 1 - r) continue; if (!U) box(a + t - .018, b, .036, u, '#e6dcc4'); if (!D) box(a + t - .018, b + 1 - d, .036, d, '#e6dcc4'); } }
+        box(a + l, b + u, W, H, field);
+        if (kind === 'rugRed') { star(m, n, .31, 4, light, .7); star(m, n, .17, 4, dark, .7); oval(m, n, .07, .07, edge); for (const [c, e] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (on(c ? 1 : -1, 0) && on(0, e ? 1 : -1)) oval(a + c, b + e, .05, .05, edge); }
+        else if (kind === 'rugBlue') { star(m, n, .33, 8, light, .6); star(m, n, .22, 8, edge, .5); oval(m, n, .07, .07, dark); }
+        else if (kind === 'rugGreen') { for (let i = 0; i < 4; i++) { const t = i * Math.PI / 2 + Math.PI / 4; g.fillStyle = light; g.beginPath(); g.ellipse((m + Math.cos(t) * .2) * P, (n + Math.sin(t) * .2) * P, .17 * P, .075 * P, t, 0, 7); g.fill(); } for (let i = 0; i < 5; i++) { const t = i * 1.257; oval(m + Math.cos(t) * .065, n + Math.sin(t) * .065, .05, .05, edge); } oval(m, n, .04, .04, dark); }
+        else { star(m, n, .25, 4, edge, .75); star(m, n, .19, 4, dark, .75); star(m, n, .1, 4, edge, .75); for (const s of [-1, 1]) level ? oval(m + s * .41, n, .04, .04, edge) : oval(m, n + s * .41, .04, .04, edge); }
+        for (const [o, t, c] of [[0, .045, edge], [.045, .07, dark], [.115, .02, edge]]) { if (!L) box(a + l + o, b + (U ? 0 : u + o), t, 1 - (U ? 0 : u + o) - (D ? 0 : d + o), c); if (!R) box(a + 1 - r - o - t, b + (U ? 0 : u + o), t, 1 - (U ? 0 : u + o) - (D ? 0 : d + o), c); if (!U) box(a + (L ? 0 : l + o), b + u + o, 1 - (L ? 0 : l + o) - (R ? 0 : r + o), t, c); if (!D) box(a + (L ? 0 : l + o), b + 1 - d - o - t, 1 - (L ? 0 : l + o) - (R ? 0 : r + o), t, c); }
+      }
+    }
+    g.restore();
+  }
+}
+// How far things that shine light the ground, and in which colour
+const SCENERY_GLOW = { fire: 3, hearth: 3, torch: 2.1, cauldron: 1.6, candles: 1.5, prayerCandles: 1.7, lampPost: 2.5, stove: 1.6, portal: 2.4, magicCircle: 1.7 }, SCENERY_VIOLET = /^(portal|magicCircle)$/;
 function paintFloor(g, map, P) {
   const r = _scChance;
-  const WALLS = /Wall$|^wall$|^hedge$/, LOW = /^(tree|oak|deadTree|rock|pillar|barrel|crate|sacks|chest|table|longTable|desk|counter|bed|shelf|wardrobe|hearth|throne|altar|statue|coffin|weapons|anvil|well|bush|stump|log|tent|cart|cauldron|crystals)$/;
+  const WALLS = /Wall$|^wall$|^hedge$/, LOW = /^(tree|oak|deadTree|rock|pillar|barrel|crate|sacks|chest|table|longTable|desk|counter|bed|shelf|wardrobe|hearth|throne|altar|statue|coffin|weapons|anvil|well|bush|stump|log|tent|cart|cauldron|crystals|fountain|planter|pottedPlant|gardenBench|pew|font|bell|sarcophagus|doubleBed|armchair|sofa|dresser|mirror|bath|stove|piano|wineRack|stall|hay|trough|boat|crane|fishBarrels|cage|rubble|alchemy|dummy|roses)$/;
   for (const pass of [0, 1]) for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
     const f = floorAt(map, x, z), soft = SCENERY_SOFT[f]; if (!f) continue;
     if (soft && !pass) { g.fillStyle = soft[0]; g.beginPath(); g.arc((x + .5) * P, (z + .5) * P, P * .74, 0, 7); g.fill(); }
@@ -35,27 +81,29 @@ function paintFloor(g, map, P) {
       edge(0, '#d3a552'); edge(.1, '#3d3b55');
     } else if (pass) for (let i = 0; i < 4; i++) { const v = r(x, z, i) * 26 | 0; g.fillStyle = `rgb(${118 + v},${80 + v},${48 + v})`; g.fillRect(x * P, (z + i / 4) * P, P, P / 4 - P / 42); }
   }
+  if (map.rugs) paintRugs(g, map, P);
   // Things sit in a soft shadow of their own, which keeps them from looking pasted on
   g.fillStyle = 'rgba(8,10,8,.13)';
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) { const t = thingAt(map, x, z); if (WALLS.test(t)) for (const o of [.06, .13, .22]) g.fillRect((x - o) * P, (z - o) * P, (1 + o * 2) * P, (1 + o * 2) * P); else if (LOW.test(t)) for (const o of [.34, .44, .52]) { g.beginPath(); g.arc((x + .5) * P, (z + .5) * P, o * P, 0, 7); g.fill(); } }
   for (const layer of ['tops', 'sides']) if (map[layer]) for (let z = 0; z <= map.h; z++) for (let x = 0; x <= map.w; x++) if (builtAt(map, layer, x, z)) for (const o of [.13, .2, .28]) layer === 'tops' ? g.fillRect(x * P, (z - o) * P, P, o * 2 * P) : g.fillRect((x - o) * P, z * P, o * 2 * P, P);
   // Fires and torches warm the ground around them. Painted, so it costs nothing while the camera moves.
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
-    const t = thingAt(map, x, z), far = { fire: 3, hearth: 3, torch: 2.1, cauldron: 1.6, candles: 1.5 }[t] || (floorAt(map, x, z) === 'lava' ? 1.3 : 0); if (!far) continue;
+    const t = thingAt(map, x, z), far = SCENERY_GLOW[t] || (floorAt(map, x, z) === 'lava' ? 1.3 : 0); if (!far) continue;
     const a = (x + .5) * P, b = (z + .5) * P, glow = g.createRadialGradient(a, b, 0, a, b, far * P);
-    glow.addColorStop(0, 'rgba(255,170,80,.55)'); glow.addColorStop(.45, 'rgba(255,140,60,.2)'); glow.addColorStop(1, 'rgba(255,120,40,0)'); g.fillStyle = glow; g.fillRect(a - far * P, b - far * P, far * 2 * P, far * 2 * P);
+    const hue = SCENERY_VIOLET.test(t) ? ['170,120,255', '140,90,240', '120,70,220'] : ['255,170,80', '255,140,60', '255,120,40'];
+    glow.addColorStop(0, `rgba(${hue[0]},.55)`); glow.addColorStop(.45, `rgba(${hue[1]},.2)`); glow.addColorStop(1, `rgba(${hue[2]},0)`); g.fillStyle = glow; g.fillRect(a - far * P, b - far * P, far * 2 * P, far * 2 * P);
   }
 }
 
 // ── Walls and things in 3D. The shapes themselves are in table-shapes.js. ──
 function makeScenery(T) {
   const shapes = makeShapes(T), LINES = { w: 'wall', B: 'brickWall', P: 'timberWall', W: 'plankWall', H: 'hedge', F: 'fence', I: 'bars' };
-  const LOOSE = /^(tree|oak|deadTree|rock|bush|flowers|mushrooms|crystals|bones|gold|sacks|crate|barrel|stump|table|cauldron|fire|stool)$/, GROWN = /^(tree|oak|deadTree|bush|rock|mushrooms|crystals)$/;
+  const LOOSE = /^(tree|oak|deadTree|rock|bush|flowers|mushrooms|crystals|bones|gold|sacks|crate|barrel|stump|table|cauldron|fire|stool|roses|tulips|sunflowers|lavender|tallGrass|reeds|lilyPads|pottedPlant|fishBarrels|rubble)$/, GROWN = /^(tree|oak|deadTree|bush|rock|mushrooms|crystals|roses|tulips|sunflowers|lavender|tallGrass|reeds|lilyPads|rubble)$/;
 
   // What to draw: kind → places. Written out as data first, so it can be looked at without a screen.
   function plan(map) {
     const out = {}, add = (kind, x, z, turn, at, size = 1, tint = 1) => (out[kind] = out[kind] || []).push({ x, z, turn, at, size, tint });
-    const QUARTER = Math.PI / 2, line = (layer, x, z) => builtAt(map, layer, x, z), is = (x, z, name) => thingAt(map, x, z) === name;
+    const QUARTER = Math.PI / 2, line = (layer, x, z) => builtAt(map, layer, x, z), ENDS = { longTable: 'longTableEnd', pew: 'pewEnd', sofa: 'sofaEnd' };
     // Anything that goes in a wall: doors, windows, arches and gates
     const fit = (at, name, x, z, turn) => {
       const s = doorState(map, at), c = Math.cos(turn), n = Math.sin(turn);
@@ -68,12 +116,12 @@ function makeScenery(T) {
       const t = thingAt(map, x, z), r = n => _scChance(x, z, n), a = x + .5, b = z + .5, at = { layer: 'things', x, z }; if (!t) continue;
       if (FITTED.test(t)) { const lr = wallish(x - 1, z) + wallish(x + 1, z), tb = wallish(x, z - 1) + wallish(x, z + 1); fit(at, t, a, b, tb > lr ? QUARTER : 0); continue; }
       if (/Wall$|^wall$|^hedge$/.test(t)) { add(t, a, b, Math.floor(r(1) * 4) * QUARTER, at, 1, .93 + r(2) * .12); continue; }
-      let q = facing(map, x, z); const own = !!builtAt(map, 'turns', x, z);
-      if (t === 'longTable' || t === 'counter') {
-        // Neighbours join into one long piece
-        const l = is(x - 1, z, t), e = is(x + 1, z, t), u = is(x, z - 1, t), d = is(x, z + 1, t), tb = (u || d) && !(l || e); if (tb !== !!(q % 2) && (l || e || u || d)) q = tb ? 1 : 0;
-        add(t, a, b, q * QUARTER, at);
-        if (t === 'longTable') { const [back, front] = q % 2 ? (q === 1 ? [d, u] : [u, d]) : q ? [e, l] : [l, e]; if (!back) add('longTableEnd', a, b, q * QUARTER, at); if (!front) add('longTableEnd', a, b, q * QUARTER + Math.PI, at); }
+      const q = facing(map, x, z), own = !!builtAt(map, 'turns', x, z);
+      if (ENDS[t]) {
+        // Neighbours join into one long piece, closed at both ends. A table's end fits either side; the others have a left and a right.
+        const row = joinOf(map, x, z); add(t, a, b, q * QUARTER, at);
+        if (!row?.left) add(ENDS[t], a, b, q * QUARTER, at);
+        if (!row?.right) t === 'longTable' ? add(ENDS[t], a, b, q * QUARTER + Math.PI, at) : add(ENDS[t] + 'Right', a, b, q * QUARTER, at);
         continue;
       }
       add(t, a, b, LOOSE.test(t) && !own ? r(1) * 6.28 : q * QUARTER, at, GROWN.test(t) ? .84 + r(2) * .32 : 1, GROWN.test(t) ? .86 + r(3) * .26 : .95 + r(3) * .1);
@@ -114,9 +162,15 @@ function makeScenery(T) {
       const all = meshes(map), tex = new T.CanvasTexture(ground), mat = new T.MeshStandardMaterial({ map: tex, roughness: .95 }), plane = new T.PlaneGeometry(map.w, map.h).rotateX(-Math.PI / 2); tex.colorSpace = T.SRGBColorSpace;
       all.add(new T.Mesh(plane, mat)); lab.add(all); cam.position.set(4, map.w * 1.35, map.w * .95); cam.lookAt(0, 0, .6); ren.render(lab, cam); keep(name); lab.remove(all); drop(all); tex.dispose(); mat.dispose(); plane.dispose();
     }
-    const blank = { w: 1, h: 1, floor: '', things: '', tops: '', sides: '', turns: '' };
+    const blank = { w: 1, h: 1, floor: '', rugs: '', things: '', tops: '', sides: '', turns: '' };
     for (const name of names) {
       if (BUILD_FLOORS[name]) { paintFloor(g, { ...blank, w: 5, h: 5, floor: Array(5).fill(BUILD_FLOORS[name].repeat(5)).join('/') }, 64); out[name] = c.toDataURL('image/jpeg', .87); continue; }
+      if (BUILD_RUGS[name]) {   // the whole rug, in the middle of a wooden floor
+        const [x, z, w_, h_] = { runner: [1, 2, 4, 1], rugRound: [2, 1, 3, 3] }[name] || [1, 1, 4, 3], row = ('.'.repeat(x) + BUILD_RUGS[name].repeat(w_)).padEnd(7, '.');
+        g.fillStyle = '#5a3d26'; g.fillRect(0, 0, w, h); g.save(); if (w_ === 3) g.translate(-w / 12, 0);
+        paintFloor(g, { ...blank, w: 7, h: 5, floor: Array(5).fill('o'.repeat(7)).join('/'), rugs: Array.from({ length: 5 }, (_, i) => i >= z && i < z + h_ ? row : '.......').join('/') }, w / 6); g.restore();
+        out[name] = c.toDataURL('image/jpeg', .87); continue;
+      }
       const l = BUILD_LINES[name], all = meshes(l ? { ...blank, w: 2, tops: '../' + (_TB_WALLS.includes(l) ? l + l : '.' + l) } : { ...blank, things: BUILD_THINGS[name] }), b = new T.Box3();
       all.children.forEach(m => { m.computeBoundingBox(); b.union(m.boundingBox); });
       const mid = b.getCenter(new T.Vector3()), r = Math.max(.75, b.getSize(new T.Vector3()).length()); lab.add(all); cam.position.set(mid.x + r * .9, mid.y + r * .8, mid.z + r * 1.4); cam.lookAt(mid); ren.render(lab, cam); keep(name); lab.remove(all); drop(all);

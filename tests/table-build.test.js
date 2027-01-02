@@ -106,6 +106,41 @@ test('doors: pressing opens and closes, and a locked one stays lockable', () => 
   assert.strictEqual(B.doorState(m, { layer: 'things', x: 0, z: 0 }), null); assert.strictEqual(B.pressDoor(m, { layer: 'things', x: 0, z: 0 }), m);
 });
 
+// ── rugs, rows and the newer things ──
+test('a rug lies on the floor without replacing it, and is rubbed out before the floor', () => {
+  let m = stroke(stroke(map(), 'wood', [mid(0, 0), mid(4, 0)]), 'rugBlue', [mid(1, 0), mid(3, 0)]);
+  assert.deepStrictEqual([B.rugAt(m, 2, 0), B.floorAt(m, 2, 0), B.rugAt(T.cleanMap(m), 2, 0)], ['rugBlue', 'wood', 'rugBlue']);
+  m = stroke(m, 'table', [mid(2, 0)]); assert.strictEqual(B.rugAt(m, 2, 0), 'rugBlue');
+  m = stroke(m, 'rub', [mid(2, 0)]); assert.deepStrictEqual([B.thingAt(m, 2, 0), B.rugAt(m, 2, 0)], ['', 'rugBlue']);
+  m = stroke(m, 'rub', [mid(1, 0), mid(4, 0)]); assert.deepStrictEqual([m.rugs, B.floorAt(m, 2, 0)], ['', 'wood']);
+  assert.strictEqual(stroke(map(), 'rugRound', [mid(2, 2)], { wide: true }).rugs.match(/o/g).length, 9);
+});
+test('maps saved with the old rug floor still show it', () => assert.strictEqual(B.floorAt(map({ floor: 'rr' }), 1, 0), 'rug'));
+test('every rug has its own letter that can be stored', () => { const l = Object.values(B.BUILD_RUGS); assert.strictEqual(new Set(l).size, l.length); l.forEach(c => assert.ok(T.TABLE_LAYERS.rugs.includes(c))); });
+test('pews side by side make one row that looks at the altar', () => {
+  const m = stroke(stroke(map(), 'altar', [mid(2, 0)]), 'pew', [mid(1, 3), mid(3, 3)]);
+  assert.deepStrictEqual([1, 2, 3].map(x => B.facing(m, x, 3)), [2, 2, 2]);
+  assert.deepStrictEqual([1, 2, 3].map(x => { const j = B.joinOf(m, x, 3); return [j.left, j.right]; }), [[true, false], [true, true], [false, true]], 'seen from behind');
+  const down = stroke(stroke(map(), 'altar', [mid(5, 2)]), 'pew', [mid(1, 1), mid(1, 3)]); assert.deepStrictEqual([1, 2, 3].map(z => B.facing(down, 1, z)), [1, 1, 1]);
+  assert.strictEqual(B.facing(stroke(map(), 'pew', [mid(2, 2)]), 2, 2), 0);
+});
+test('pressing a row turns all of it round; dragging on from it makes it longer, the same way round', () => {
+  let m = stroke(map(), 'sofa', [mid(1, 2), mid(3, 2)]); assert.strictEqual(B.facing(m, 2, 2), 0);
+  m = stroke(m, 'sofa', [mid(2, 2)]); assert.deepStrictEqual([1, 2, 3].map(x => B.facing(m, x, 2)), [2, 2, 2]);
+  m = stroke(m, 'sofa', [mid(3, 2), mid(5, 2)]); assert.deepStrictEqual([1, 2, 3, 4, 5].map(x => B.facing(m, x, 2)), [2, 2, 2, 2, 2]);
+  m = stroke(m, 'sofa', [mid(2, 2)]); assert.deepStrictEqual([1, 5].map(x => B.facing(m, x, 2)), [0, 0]);
+});
+test('a row turned one way takes the other way when it grows round a corner', () => {
+  let m = stroke(map(), 'pew', [mid(2, 1)]); m = stroke(m, 'pew', [mid(2, 1)]); assert.strictEqual(B.facing(m, 2, 1), 1);
+  m = stroke(m, 'pew', [mid(3, 1)]); assert.strictEqual(B.facing(m, 2, 1) % 2, 0); assert.strictEqual(B.facing(m, 2, 1), B.facing(m, 3, 1));
+});
+test('fountains, stalls and cages stop people; pews, beds, portals and boats do not', () => {
+  const stops = what => B.mapBlocked(stroke(map(), what, [mid(2, 2)])).has('2,2');
+  for (const t of ['fountain', 'bell', 'mirror', 'stove', 'wineRack', 'stall', 'cage', 'crane', 'dummy']) assert.ok(stops(t), t);
+  for (const t of ['pew', 'doubleBed', 'portal', 'boat', 'magicCircle', 'trapdoor', 'roses', 'web', 'lampPost']) assert.ok(!stops(t), t);
+  assert.strictEqual(B.clearUnder(stroke(map(), 'fountain', [mid(2, 2)]), new Set(['2,2'])).things, '');
+});
+
 // ── what stops people ──
 test('walls, closed doors and trees stop people; open doors, tables and fires do not', () => {
   const stops = what => B.mapBlocked(stroke(map(), what, [mid(2, 2)])).has('2,2');

@@ -103,6 +103,22 @@ function pictureBoard(across, width, height) {
   return { w, h: _trWhole(w * ratio, 4, 40, 16) };
 }
 
+// across: how many squares wide the whole picture is, in parts of a square too. The board is the nearest whole number.
+function pictureFit(across, nudgeX, nudgeZ, width, height) {
+  const ratio = width > 0 && height > 0 ? height / width : 1, a = Math.min(_trNumber(across, 4, 40, 22), Math.max(4, 40 / ratio));
+  return { across: a, nudgeX, nudgeZ, w: _trWhole(a + nudgeX, 4, 40, 22), h: _trWhole(a * ratio + nudgeZ, 4, 40, 16) };
+}
+// A box was drawn over count squares (across) of the picture. Gives the size and nudges that make the grid fall on them,
+// or null when that can't be right. Both sides of the box are used, so a shaky hand matters less.
+function lineUp(map, pic, box, count) {
+  const wide = Math.abs(box.x1 - box.x0), deep = Math.abs(box.z1 - box.z0), ratio = pic.h / pic.w; if (!(count >= 1) || !(wide > .2) || !(deep > .2)) return null;
+  const rows = Math.max(1, Math.round(deep / (wide / count))), size = (wide + deep) / (count + rows), across = (map.across || map.w) / size;
+  if (!(across >= 4 && across <= 40.49 && across * ratio <= 40.49)) return null;
+  const nudge = (a, b, was, n) => { const first = ((a + b) / 2 - was) / size - n / 2; return Math.round(first) - first; };   // how far the first line is from a whole square
+  const nudgeX = nudge(box.x0, box.x1, map.nudgeX, count), nudgeZ = nudge(box.z0, box.z1, map.nudgeZ, rows);
+  return { across, nudgeX, nudgeZ, w: _trWhole(across + nudgeX, 4, 40, 22), h: _trWhole(across * ratio + nudgeZ, 4, 40, 16) };
+}
+
 // A shown picture: whole, as big as fits, at most 2.5 times its real size
 function fitPicture(picW, picH, boxW, boxH) {
   const k = Math.max(0, Math.min(boxW / picW, boxH / picH, 2.5));
@@ -129,8 +145,8 @@ function _trId(value) { return typeof value === 'string' && /^[A-Za-z0-9_-]{1,80
 // What is built on a map, one letter a square, rows joined by '/', '' when there is nothing. Because the rows are
 // kept apart, a board can get bigger or smaller and everything stays where it was. The letters are in table-build-rules.js.
 const TABLE_LAYERS = {
-  floor: 'gpwstocmrnul', things: 'wdoultrpbcksehafBPWCHQ789TijnyNxzAEKRLSDMVmOYgqXvGJUZ123456',
-  tops: 'wdoulBPWHFIQ789', sides: 'wdoulBPWHFIQ789', turns: 'nesw',
+  floor: 'gpwstocmrnul', things: 'wdoultrpbcksehafBPWCHQ789TijnyNxzAEKRLSDMVmOYgqXvGJUZ123456' + 'αβγδεζηθικλμνξπρστφχψωΓΔΘΛΞΠΣΦΨΩбгджзцшщюя',
+  tops: 'wdoulBPWHFIQ789', sides: 'wdoulBPWHFIQ789', turns: 'nesw', rugs: 'rbgonk',
 };
 function layerSize(map, layer) { return [map.w + (layer === 'sides' ? 1 : 0), map.h + (layer === 'tops' ? 1 : 0)]; }
 function _trLayer(text, layer, board) {
@@ -142,12 +158,13 @@ function _trLayer(text, layer, board) {
 
 // Nudges line a picture up with the grid, in fractions of a square
 function cleanMap(raw) {
-  const r = raw && typeof raw === 'object' ? raw : {}, size = { w: _trWhole(r.w, 4, 40, 22), h: _trWhole(r.h, 4, 40, 16) };
+  const r = raw && typeof raw === 'object' ? raw : {}, size = { w: _trWhole(r.w, 4, 40, 22), h: _trWhole(r.h, 4, 40, 16) }, across = r.ground === 'picture' ? _trNumber(r.across, 4, 40.5, 0) : 0;
   return {
     name: (typeof r.name === 'string' && r.name.trim().slice(0, 80)) || 'New map',
     ...size,
     ground: TABLE_GROUNDS.includes(r.ground) ? r.ground : 'grass',
     picture: _trId(r.picture),
+    ...(across ? { across } : {}),
     nudgeX: _trNumber(r.nudgeX, -0.5, 0.5, 0),
     nudgeZ: _trNumber(r.nudgeZ, -0.5, 0.5, 0),
     ...Object.fromEntries(Object.keys(TABLE_LAYERS).map(k => [k, _trLayer(r[k], k, size)])),
@@ -202,5 +219,5 @@ function cleanStage(raw) {
 function cleanWords(raw) { return { speaker: _trId(raw && raw.speaker), words: _trText(raw && raw.words, 240) }; }
 
 if (typeof module !== 'undefined') {
-  module.exports = { TABLE_GROUNDS, TABLE_LAYERS, layerSize, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
+  module.exports = { TABLE_GROUNDS, TABLE_LAYERS, layerSize, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, pictureFit, lineUp, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
 }
