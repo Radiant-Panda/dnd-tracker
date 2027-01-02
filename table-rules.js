@@ -86,6 +86,14 @@ function placeNear(piece, x, z, board, others, blocked) {
   return best;
 }
 
+// How many squares a picture covers when it is `across` squares wide. Tall pictures get fewer, so all of it fits.
+function pictureBoard(across, width, height) {
+  const ratio = width > 0 && height > 0 ? height / width : 1;
+  let w = _trWhole(across, 4, 40, 22);
+  if (w * ratio > 40) w = Math.max(4, Math.floor(40 / ratio));
+  return { w, h: _trWhole(w * ratio, 4, 40, 16) };
+}
+
 // ── Cleaning stored records ──
 function _trNumber(value, min, max, fallback) {
   const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
@@ -141,5 +149,5 @@ function cleanScene(raw) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, cleanMap, cleanPiece, cleanPicture, cleanScene };
+  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, cleanMap, cleanPiece, cleanPicture, cleanScene };
 }

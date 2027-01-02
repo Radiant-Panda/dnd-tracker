@@ -1,0 +1,65 @@
+// ── Tabletop Maps ────────────────────────────────────────────────────────────
+// The Maps drawer: making, renaming, copying and deleting maps, lining a picture up with the grid, and giving a
+// kind of monster its own picture. Which map is on the table is one record (state/now), so it can only be one.
+
+const TABLE_GROUND_NAMES = { forest: 'Forest', grass: 'Grass', stone: 'Stone', sand: 'Sand', snow: 'Snow' };
+
+function _tableMapsHtml() {
+  const now = tableView.map(), maps = tableView.maps();
+  const number = (id, label, value, field) => `<label>${label}<input type="number" id="${id}" min="4" max="40" value="${value}" onchange="editTableMap({${field}:+this.value})"></label>`;
+  const nudge = (id, label, value, field) => `<label class="tbl-nudge">${label}<input type="range" id="${id}" min="-0.5" max="0.5" step="0.01" value="${value}" oninput="tableView.tryMap({${field}:+this.value})" onchange="editTableMap({${field}:+this.value})"></label>`;
+  return `<section class="tbl-maps"><h2>Maps</h2>
+    ${maps.map(m => { const id = esc(m.id), on = m.id === now.id; return `<div class="tbl-map${on ? ' on' : ''}">
+      <input type="text" data-k="map-${id}" maxlength="80" value="${esc(m.name)}" aria-label="Name of this map" onchange="renameTableMap('${id}',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+      <div class="tbl-map-tools">${on ? '<span>On the table</span>' : `<button class="btn btn-sm" onclick="useTableMap('${id}')">Put on the table</button>`}
+        <button class="btn btn-sm" onclick="copyTableMap('${id}')">Copy</button><button class="btn btn-sm btn-danger" onclick="deleteTableMap('${id}')">Delete</button></div>
+      ${on ? `<div class="tbl-map-size">${number('tbl-w', 'Squares across', now.w, 'w')}${now.ground === 'picture' ? nudge('tbl-nudge-x', 'Slide sideways', now.nudgeX, 'nudgeX') + nudge('tbl-nudge-z', 'Slide up or down', now.nudgeZ, 'nudgeZ') : number('tbl-h', 'Squares deep', now.h, 'h')}</div>
+        ${now.ground === 'picture' ? '<p>Change the squares until they are as big as the ones in your picture, then slide the picture into line.</p>' : ''}` : ''}
+    </div>`; }).join('')}
+    <h3 class="cs-section-label">New map</h3>
+    <div class="cbt-tools">${Object.entries(TABLE_GROUND_NAMES).map(([k, n]) => `<button class="btn btn-sm" onclick="newTableMap('${k}')">${n}</button>`).join('')}
+      <label class="btn btn-sm btn-primary">My own picture<input type="file" id="tbl-map-file" accept="image/*" onchange="newPictureMap(this.files[0]);this.value=''"></label></div></section>`;
+}
+
+const _tblFail = e => { console.warn('[Table]', e); showToast(esc(e.message || 'That did not work.')); };
+function _newMapName(base) { const names = tableView.maps().map(m => m.name); let n = 1, name = base; while (names.includes(name)) name = `${base} ${++n}`; return name; }
+
+function useTableMap(id) { tableView.useMap(id); renderApp(); }
+function renameTableMap(id, name) { const m = tableView.maps().find(x => x.id === id); if (m) tableView.putMap(id, { ...m, name }); renderApp(); }
+function newTableMap(ground) {
+  const id = uid(); tableView.putMap(id, { ...cleanMap({ ground }), name: _newMapName(TABLE_GROUND_NAMES[ground]) });
+  useTableMap(id);
+}
+function copyTableMap(id) {
+  const m = tableView.maps().find(x => x.id === id); if (!m) return;
+  tableView.putMap(uid(), { ...m, name: _newMapName(m.name + ' copy') }); renderApp();
+}
+// The picture goes too, unless a copy of the map or a prepared scene still uses it
+function deleteTableMap(id) {
+  const m = tableView.maps().find(x => x.id === id); if (!m) return;
+  showConfirm(`Delete the map "${esc(m.name)}"? Your characters and the fight stay as they are.`, () => { tableView.dropMap(id).catch(_tblFail); renderApp(); });
+}
+function editTableMap(change) {
+  const now = tableView.map(), next = { ...now, ...change };
+  if (now.ground === 'picture' && 'w' in change && now.shown) Object.assign(next, pictureBoard(change.w, now.shown.w, now.shown.h));
+  tableView.putMap(now.id, next); renderApp();
+}
+async function newPictureMap(file) {
+  if (!file) return;
+  const gm = _FS_USER, camp = currentCampaignId;
+  try {
+    showToast('Getting your picture ready', 2500);
+    const pic = await shrinkPicture(file), id = uid(), picture = uid(), name = _newMapName(file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 70) || 'My map');
+    await Promise.race([tableStore.save(gm, camp, 'pictures', picture, { ...pic, name }), new Promise(r => setTimeout(r, 4000))]);   // offline, the save waits by itself
+    if (camp !== currentCampaignId) return;
+    tableView.putMap(id, { name, ground: 'picture', picture, ...pictureBoard(22, pic.w, pic.h), nudgeX: 0, nudgeZ: 0 });
+    useTableMap(id);
+  } catch (e) { _tblFail(e); }
+}
+
+// ── A picture for every monster of one kind ──
+function pickMonsterPicture(cbId) {
+  const box = document.createElement('input'); box.type = 'file'; box.accept = 'image/*';
+  box.onchange = () => { const cb = getInitiative().combatants.find(c => c.id === cbId); if (box.files[0] && cb) tableView.keepArt(cb, box.files[0]).catch(_tblFail); };
+  box.click();
+}

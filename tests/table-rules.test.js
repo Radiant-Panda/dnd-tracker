@@ -108,6 +108,13 @@ test('a piece without a safe id is refused', () => {
   for (const raw of [null, {}, { id: '' }, { id: "a');alert(1)" }, { id: {} }]) assert.strictEqual(T.cleanPiece(raw, board), null);
 });
 
+test('a picture keeps its shape on the board, within the limits', () => {
+  assert.deepStrictEqual(T.pictureBoard(20, 4000, 3000), { w: 20, h: 15 });
+  assert.deepStrictEqual(T.pictureBoard(40, 1000, 2000), { w: 20, h: 40 });
+  assert.deepStrictEqual(T.pictureBoard(1, 1000, 1000), { w: 4, h: 4 });
+  assert.deepStrictEqual(T.pictureBoard(30, 5000, 100), { w: 30, h: 4 });
+  assert.deepStrictEqual(T.pictureBoard(NaN, 0, 0), { w: 22, h: 22 });
+});
 const PNG = 'data:image/png;base64,AAAA';
 test('a picture record holds an embedded picture and nothing else', () => {
   assert.deepStrictEqual(T.cleanPicture({ name: 'Inn', data: PNG, w: 40, h: 30.4, cutOut: 1, evil: 'x' }), { name: 'Inn', data: PNG, w: 40, h: 30, cutOut: true });

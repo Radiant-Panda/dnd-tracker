@@ -5,6 +5,7 @@
 
 const ART_BASE = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-img/main/';
 const ART_WAIT = 8000; // ms before a picture that doesn't arrive is given up on
+const ART_NOT_A_PICTURE = "That file isn't a picture Tiny Tome can read.";
 const ART_SEEN = 512;  // size of the copy used to look for empty edges
 
 let _artIndex = null, _artIndexLoading = null, _artNames = null, _artDone = false;
@@ -69,8 +70,8 @@ function _artImage(src, problem) {
 
 // A piece's picture: empty edges trimmed, long side at most max, never enlarged.
 // cutOut means the trimmed picture has see-through parts, so it can stand up by its own outline.
-async function loadArt(src, { max = 512 } = {}) {
-  const img = await _artImage(src, 'That picture could not be loaded.');
+async function loadArt(src, { max = 512, trim = true, problem = 'That picture could not be loaded.' } = {}) {
+  const img = await _artImage(src, problem);
   const iw = img.naturalWidth, ih = img.naturalHeight, k = Math.min(1, ART_SEEN / Math.max(iw, ih));
   const pw = Math.max(1, Math.round(iw * k)), ph = Math.max(1, Math.round(ih * k));
   const probe = _artCanvas(pw, ph).g;
@@ -82,6 +83,7 @@ async function loadArt(src, { max = 512 } = {}) {
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   if (x1 < 0) throw new Error('That picture is empty.');
+  if (!trim) { x0 = y0 = 0; x1 = pw - 1; y1 = ph - 1; }
   let holes = 0;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (px[(y * pw + x) * 4 + 3] < 128) holes++;
   const cutOut = holes / ((x1 - x0 + 1) * (y1 - y0 + 1)) > 0.015;
@@ -106,7 +108,7 @@ function _artData(blob) {
 // Turns a picture file into text that fits in a database record: at most `bytes` characters.
 // Quality drops first, then size. See-through parts stay, except in a browser that can't write WebP.
 async function shrinkPicture(file, { max = 2048, bytes = 900000 } = {}) {
-  const img = await _artImage(file, "That file isn't a picture Tiny Tome can read.");
+  const img = await _artImage(file, ART_NOT_A_PICTURE);
   const long = Math.max(img.naturalWidth, img.naturalHeight);
   for (let side = Math.min(max, long); side >= 1; side = Math.floor(side * 0.8)) {
     const w = Math.max(1, Math.round(img.naturalWidth * side / long)), h = Math.max(1, Math.round(img.naturalHeight * side / long));

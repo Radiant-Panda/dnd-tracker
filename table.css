@@ -42,6 +42,14 @@
 
 .tbl-card-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 270px; } .tbl-card select { min-height: 34px; width: auto; padding: 0.2rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: #fff; font: 500 0.95rem var(--reading); }
 
+/* Maps */
+.tbl-maps { padding: 1.3rem 1.4rem; } .tbl-maps h2 { margin: 0 0 0.9rem; font: 700 1.6rem/1.05 var(--display); color: #fff; } .tbl-maps p { margin: 0.6rem 0 0; font-size: 0.95rem; color: color-mix(in srgb, var(--text-dim) 45%, #fff); }
+.tbl-map { padding: 0.7rem 0.8rem 0.8rem; margin-bottom: 0.6rem; border-radius: 14px; background: color-mix(in srgb, var(--surface) 70%, transparent); } .tbl-map.on { box-shadow: 0 0 0 2px var(--gold); }
+.tbl-map > input { width: 100%; padding: 0.3rem 0.4rem; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font: 700 1.1rem var(--reading); color: #fff; } .tbl-map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.7rem; } .tbl-map-tools > span { margin-right: auto; font-weight: 700; color: var(--gold-lt); }
+.tbl-map-size { display: flex; flex-wrap: wrap; gap: 0.7rem 1rem; margin-top: 0.8rem; } .tbl-map-size label { flex: 1 1 130px; font-size: 0.95rem; color: color-mix(in srgb, var(--text-dim) 35%, #fff); } .tbl-map-size input { display: block; width: 100%; margin-top: 4px; } .tbl-map-size .tbl-nudge { flex-basis: 100%; } .tbl-map-size input[type="range"] { accent-color: var(--gold); height: 28px; }
+.tbl-maps .cbt-tools { margin-top: 0.6rem; } .tbl-maps label.btn { cursor: pointer; } .tbl-maps input[type="file"] { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; }
+.tbl-card-pic { position: relative; flex: none; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: none; cursor: pointer; color: #fff; } .tbl-card-pic small { position: absolute; inset: auto 0 0; padding: 2px 0; font: 500 0.85rem var(--reading); background: color-mix(in srgb, var(--bg) 82%, transparent); }
+
 /* Not on the map yet, and the label beside the pointer */
 .tbl-tray { position: absolute; z-index: 2; left: 16px; bottom: 16px; width: 176px; padding: 10px 12px 12px; border-radius: 18px; background: var(--pane); } .tbl-tray p { margin: 0 0 8px; font-size: 0.95rem; color: color-mix(in srgb, var(--text-dim) 45%, #fff); }
 .tbl-tray > div { display: flex; flex-wrap: wrap; gap: 8px; max-height: 178px; overflow: auto; scrollbar-width: thin; margin-bottom: 10px; } .tbl-tray [data-tray] { padding: 0; border: 0; background: none; cursor: grab; touch-action: none; user-select: none; } .tbl-tray .tbl-pic { width: 44px; height: 52px; border-radius: 22px 22px 6px 6px; pointer-events: none; } .tbl-tray [data-tray]:hover .tbl-pic { box-shadow: 0 0 0 2px #fff; }

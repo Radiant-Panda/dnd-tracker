@@ -36,12 +36,13 @@ function _rowMonster(cb) {
 }
 
 // ── The page around the canvas ──
-let _tblSide = '';   // what the drawer shows: '', 'panel' or 'fight'
+let _tblSide = '';   // what the drawer shows: '', 'panel', 'fight' or 'maps'
 function toggleTableSide(side) { _tblSide = _tblSide === side ? '' : side; renderApp(); }
 
 const _TBL_ICONS = {
   free: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
   undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
   above: '<path d="M12 3v11M8 10l4 4 4-4M4 17l8 4 8-4"/>',
   fight: '<path d="M5 4l11 11M19 4L8 15M4 14l6 6M20 14l-6 6"/>',
 };
@@ -61,7 +62,7 @@ function _tableCardHtml(cb, i) {
   const marks = i < 0 ? '' : _conditionRowHtml(i, cb.conditions, { ..._condOpts(cb), noAdd: true }), m = tableView.movement(cb), id = esc(jsStr(_pieceId(cb)));
   const sizes = ['1 square', '2 by 2', '3 by 3', '4 by 4'];
   return `<section class="tbl-card" aria-label="${esc(cb.name)}">
-    <span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}</span>
+    ${i >= 0 && cb.type === 'monster' && !_combatPictureOwner(cb)?.portrait ? `<button class="tbl-card-pic" data-k="tbl-pic" onclick="pickMonsterPicture('${esc(jsStr(cb.id))}')" title="Choose a picture for every ${esc(cb.name.replace(/ \d+$/, ''))}"><span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}</span><small>Change</small></button>` : `<span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}</span>`}
     <div class="tbl-card-main"><h2>${esc(cb.name)}</h2><p>Armor ${esc(cb.ac)}, ${!m.placed ? `speed ${m.speed} ft. Press a square to put them down.` : m.used || m.dash ? `${m.left} of ${m.speed} ft left` : `speed ${m.speed} ft`}</p>${marks.trim() ? `<div class="condition-row">${marks}</div>` : ''}</div>
     ${i < 0 ? `<span class="cbt-hp"><span class="cbt-hp-nums"><b>${esc(cb.hp)}</b> / ${esc(cb.maxHP)}</span></span>` : _combatHpHtml(cb, i)}
     <div class="tbl-card-tools">
@@ -87,7 +88,7 @@ function _tableTrayHtml(init) {
     <button class="btn btn-sm" data-k="tray-all" onclick="tableView.placeAll()">Place everyone</button></div>`;
 }
 function renderTable(init) {
-  const list = init.combatants || [], sel = list.length ? _combatSelIndex(init) : -1, card = list[sel] || tableView.outsider(), side = list.length ? _tblSide : '';
+  const list = init.combatants || [], sel = list.length ? _combatSelIndex(init) : -1, card = list[sel] || tableView.outsider(), side = list.length || _tblSide === 'maps' ? _tblSide : '';
   const notes = list.map((cb, i) => _concCheckHtml(cb, i)).join('');
   return `<section class="tbl${side ? ' has-side' : ''}" aria-label="Map">
     <div id="table-slot"></div>
@@ -97,6 +98,7 @@ function renderTable(init) {
     ${_tableSwitchHtml()}
     <nav class="tbl-rail" aria-label="Map tools">
       ${list.length ? _railButton('free', 'Free', 'tableView.toggleFree()', { on: tableView.free() }) : ''}
+      ${_railButton('maps', 'Maps', "toggleTableSide('maps')", { on: side === 'maps' })}
       ${_railButton('undo', 'Undo', 'tableView.undo()', { off: !tableView.canUndo() })}
       ${_railButton('above', 'Above', 'tableView.above()', { on: tableView.camera().flat })}
       ${list.length ? _railButton('fight', 'Fight', "toggleTableSide('fight')", { on: side === 'fight', badge: _reqCampaign === currentCampaignId ? _reqList.length : 0 }) : ''}
@@ -104,7 +106,7 @@ function renderTable(init) {
     ${notes ? `<div class="tbl-notes">${notes}</div>` : ''}
     ${_tableTrayHtml(init)}
     ${card ? _tableCardHtml(card, list.indexOf(card)) : ''}
-    ${side ? `<aside class="tbl-drawer cbt-low" data-keep="${side}">${side === 'panel' ? _combatPanelHtml(init) : _tableFightHtml(init)}</aside>` : ''}
+    ${side ? `<aside class="tbl-drawer cbt-low" data-keep="${side}">${side === 'panel' ? _combatPanelHtml(init) : side === 'maps' ? _tableMapsHtml() : _tableFightHtml(init)}</aside>` : ''}
   </section>`;
 }
 
@@ -231,22 +233,40 @@ const tableView = (() => {
     line(path, '#8a7650', 1.7); line(path, '#9d885e', 1.1); line(stream, '#6d6a4c', 2.2); line(stream, '#2f6a70', 1.7); line(x => stream(x) - .15, '#4b909055', .7);
     for (let i = 0; i < many * 14; i++) { g.fillStyle = R() < .5 ? '#c8d08a22' : '#16240f33'; g.fillRect(R() * w, R() * h, 2, 5); }
   }
-  function setBoard() {
+  // The GM's own map picture: one is kept in memory, fetched when its map comes onto the table
+  let photo = { id: '', img: null };
+  function needPhoto(id) {
+    if (photo.id === id) return; photo = { id, img: null }; if (!id) return;
+    const mine = photo;
+    tableStore.get(_FS_USER, currentCampaignId, 'pictures', id).then(p => p && loadArt(p.data, { max: 2048, trim: false })).then(got => {
+      if (photo !== mine) return; if (!got) throw new Error('missing');
+      photo.img = got; if (status === 'ready' && shown) { drawBoard(); draw(); }
+    }).catch(e => { console.warn('[Table] Map picture:', e); if (photo === mine) showToast('The picture of this map could not be opened.'); });
+  }
+  // Which map is on the table. Only looks at the data, so the page around the map is right even before 3D has started.
+  function choose() {
     const maps = data.maps || {}, want = data.state?.now?.map;
     mapId = maps[want] ? want : Object.keys(maps).sort()[0] || 'first';
-    const next = maps[mapId] || { ...cleanMap(null), name: 'First map', ground: 'forest' }, sig = mapId + JSON.stringify(next);
+    board = maps[mapId] || { ...cleanMap(null), name: 'First map', ground: 'forest' };
+  }
+  let drawnSize = '';
+  function setBoard() {
+    choose(); const next = board, sig = mapId + JSON.stringify(next);
     if (sig === boardSig) return;
-    const sized = !boardSig || next.w !== board.w || next.h !== board.h;
-    board = next; boardSig = sig;
+    const sized = !boardSig || drawnSize !== next.w + 'x' + next.h; drawnSize = next.w + 'x' + next.h;
+    boardSig = sig; needPhoto(next.ground === 'picture' ? next.picture : '');
     if (sized) { view.dist = Math.max(board.w, board.h * 1.4) * .9; view.x = view.z = 0; keepInside(); }
     drawBoard();
   }
   function drawBoard() {
-    const { w, h } = board, px = Math.min(64, Math.floor(2048 / Math.max(w, h)));
+    const { w, h } = board, px = Math.min(board.ground === 'picture' ? 128 : 64, Math.floor(2048 / Math.max(w, h)));
     if (boardGroup) { scene.remove(boardGroup); dispose(boardGroup); }
     boardGroup = new T.Group(); scene.add(boardGroup);
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w * px; c.height = h * px;
-    paintGround(g, c.width, c.height, px);
+    if (board.ground === 'picture') {
+      g.fillStyle = '#1b231f'; g.fillRect(0, 0, c.width, c.height);
+      if (photo.img) { g.imageSmoothingQuality = 'high'; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, c.width, c.width * photo.img.h / photo.img.w); }
+    } else paintGround(g, c.width, c.height, px);
     g.strokeStyle = 'rgba(12,20,12,.34)'; g.lineWidth = Math.max(1, px / 42); g.beginPath();
     for (let x = 0; x <= w; x++) { g.moveTo(x * px, 0); g.lineTo(x * px, h * px); }
     for (let z = 0; z <= h; z++) { g.moveTo(0, z * px); g.lineTo(w * px, z * px); }
@@ -364,6 +384,7 @@ const tableView = (() => {
     return out;
   }
   function sync() {
+    choose();
     if (status !== 'ready' || !shown || !artReady()) return;
     const css = getComputedStyle(document.documentElement);
     scene.background = new T.Color(css.getPropertyValue('--bg').trim() || '#0e1a16').multiplyScalar(.8);
@@ -551,7 +572,8 @@ const tableView = (() => {
     stops = ['state', 'maps', 'pieces'].map(what => tableStore.watch(gm, campId, what, d => {
       if (camp !== mine) return;
       data[what] = d; if (!['state', 'maps', 'pieces'].every(k => data[k])) return;
-      const n = JSON.stringify([waiting().map(c => c.id), data.state]); if (n !== waitingWas) { waitingWas = n; renderApp(); } else sync();
+      choose();
+      const n = JSON.stringify([waiting().map(c => c.id), data.state, data.maps]); if (n !== waitingWas) { waitingWas = n; renderApp(); } else sync();
     }));
   }
   function unwatch() { stops.forEach(f => f()); stops = []; camp = null; data = {}; waitingWas = ''; }
@@ -576,13 +598,36 @@ const tableView = (() => {
       slot.append(host); shown = true;
       box.querySelectorAll('[data-keep]').forEach(el => { const was = _tblScroll[el.dataset.keep]; if (was) [el.scrollLeft, el.scrollTop] = was; });
       const turn = `${init()?.round}:${init()?.currentIndex}`; if (turn !== lastTurn) { lastTurn = turn; undos = undos.filter(u => u.turn === turnKey()); if (rows().length) outside = ''; box.querySelector('.tbl-who.now')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
-      if (camp && camp !== currentCampaignId) { figs.forEach(dropFig); art.clear(); boardSig = ''; }
+      if (camp && camp !== currentCampaignId) { figs.forEach(dropFig); art.clear(); boardSig = ''; photo = { id: '', img: null }; undos = []; }
       watch(currentCampaignId); start();
       if (!named) { named = true; loadArtIndex().then(() => { faces(); sync(); }); }
       sync();
     },
     close() { if (!shown) return; shown = false; host.remove(); pts.clear(); down = drag = null; figs.forEach(f => { f.set = false; }); point(null); jobs.clear(); queued = false; unwatch(); },
     retry() { start(); },
+    // Maps. The first one exists only on the screen until something is done with it.
+    map: () => ({ id: mapId, ...board, shown: photo.img ? { w: photo.img.w, h: photo.img.h } : null }),
+    maps: () => { const all = Object.entries(data.maps || {}).map(([id, m]) => ({ id, ...m })); return all.length ? all.sort((a, b) => a.id < b.id ? -1 : 1) : [{ id: mapId, ...board }]; },
+    putMap(id, map) {
+      const gm = _FS_USER, clean = cleanMap(map);
+      // Making a second map: the first stops being only on the screen, or it would vanish from the list
+      if (!Object.keys(data.maps || {}).length && id !== mapId) { data.maps = { [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
+      data.maps = { ...data.maps, [id]: clean }; tableStore.save(gm, camp, 'maps', id, clean).catch(oops); sync();
+    },
+    tryMap(change) { const was = data.maps; data.maps = { ...was, [mapId]: cleanMap({ ...board, ...change }) }; sync(); },
+    useMap(id) { const now = { map: id, free: !!data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); undos = []; sync(); },
+    async dropMap(id) {
+      const gm = _FS_USER, campId = camp, maps = { ...data.maps }, gone = maps[id]; delete maps[id]; data.maps = maps;
+      const pieces = Object.entries(data.pieces || {}).filter(([, p]) => p.map === id).map(([k]) => k); data.pieces = Object.fromEntries(Object.entries(data.pieces || {}).filter(([k]) => !pieces.includes(k)));
+      sync();
+      const scenes = gone?.picture ? Object.values(await tableStore.list(gm, campId, 'scenes')) : [], free = gone?.picture && ![...Object.values(maps), ...scenes].some(x => x.picture === gone.picture);
+      await Promise.all([tableStore.remove(gm, campId, 'maps', id), ...pieces.map(k => tableStore.remove(gm, campId, 'pieces', k)), ...(free ? [tableStore.remove(gm, campId, 'pictures', gone.picture)] : [])]);
+    },
+    async keepArt(cb, file) {
+      const name = _rowMonster(cb), gm = _FS_USER, campId = camp, got = await loadArt(file, { problem: ART_NOT_A_PICTURE });
+      await tableStore.save(gm, campId, 'art', artId(name), { name: name.split('|')[0], data: got.canvas.toDataURL('image/webp', .9), w: got.w, h: got.h, cutOut: got.cutOut });
+      art.clear(); faces(); sync();
+    },
     refresh: sync, select, face, movement, waiting, placeAll, tidy, free: isFree,
     outsider: () => (rows().length && !outside ? null : selected()),
     canUndo: undoable,
@@ -602,6 +647,7 @@ const tableView = (() => {
     pieces: () => [...figs.values()].map(f => ({ id: f.id, x: f.x, z: f.z, size: f.size, hp: f.hp, down: !!f.down, art: !!f.art, cutOut: !!f.art?.cutOut })),
     squareToScreen(x, z) { const v = new T.Vector3(wx(x), 0, wz(z)).project(cam), b = canvas.getBoundingClientRect(); return { x: b.left + (v.x + 1) / 2 * b.width, y: b.top + (1 - v.y) / 2 * b.height }; },
     picture() { aim(); ren.render(scene, cam); return canvas.toDataURL(); },
-    forget() { art.clear(); },
+    ground: () => groundTex.image.toDataURL('image/jpeg', .5),
+    forget() { art.clear(); photo = { id: '', img: null }; boardSig = ''; },
   };
 })();
