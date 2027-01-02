@@ -1,7 +1,7 @@
 # The 3D tabletop: design
 
 Status: waiting for Kiana's approval. Nothing is built yet.
-Mockup to picture it by: `tabletop-mockups/tabletop-v1.html` (throwaway; none of its code has to survive).
+Second version, after Kiana's feedback the same day. Mockup to picture it by: `tabletop-mockups/tabletop-v2.html` (throwaway; none of its code has to survive).
 
 "Kiana" marks what they said or picked. "My call" marks a choice made for them, which they can overrule.
 
@@ -17,22 +17,41 @@ opens another tabletop site.
 
 ## Goals
 
-- A Map view of the current fight, with Kiana's own map pictures as the board.
-- Real art on the pieces. Kiana finds the mockup's shapes "a bit rudimentary" and wants real art in there eventually.
-- Players move their own pieces, live.
-- Mist over unexplored ground, and monsters that stay secret until the GM shows them.
+- **Players can never get a monster's full stats** (Kiana). Fixed first, because it is a problem on the live site today.
+- A Map view of the current fight.
+- **Show pictures to set a scene** (Kiana): a full-screen picture with a title on every player's laptop.
+- **Build maps in the app** (Kiana), as well as using their own map pictures.
+- **Real art on the pieces** (Kiana): from the 5etools database for monsters that have it, or uploaded.
+- Players move their own pieces, live, and see only what their characters can see.
 - Spell areas that pick the targets for the damage step that already exists.
+- **An advanced tool that can replace Roll20** (Kiana). See the comparison below.
+
+### Against Roll20
+
+| Roll20 has | Here |
+|---|---|
+| Maps, tokens, layers | 3D maps, real art, GM-only pieces (steps 1, 3) |
+| Drawing tools | A builder with real walls, doors and furniture, and random dungeons (step 2) |
+| Dynamic lighting (paid) | Sight, walls, doors, darkness, firelight (step 4) |
+| Turn tracker, sheets, rules lookup | Already in Tiny Tome, and the map is joined to them |
+| Measuring, spell shapes, pings | Step 5, and the shape fills in the damage targets |
+| Handouts, music, dice, rollable tables | Scenes in step 1, the rest in step 6 |
+| Text, voice and video chat | Not planned. Assumes the group already talks some other way |
+| Shop, public game finder | Not planned |
+
+**What Roll20 does not do: ready-made moments (my proposal).** The GM prepares a *moment*: a scene picture, a map, the monsters
+already placed, and later music. One press puts it all on the table: the picture first, then the map when the GM is ready.
 
 ## Not in this project
 
-- A shared 3D world map, voice or video, walls that block sight by themselves, or an editor for building scenery.
+- A shared 3D world map, and voice, video or text chat.
 - Carrying over code from `~/.claude/vtt`. It is mostly unfinished.
 
 ## It has failed if
 
 - It makes anyone's computer lag. An earlier design locked up Kiana's whole PC in Firefox.
 - It breaks or slows the existing combat list, which must still work with no map at all.
-- A secret monster can be found by a player who pokes around in their browser.
+- A secret monster, a monster's stats or the GM's notes can be found by a player who pokes around in their browser.
 - It forces on-screen dice on a table that rolls real ones.
 
 ## Approaches
@@ -53,26 +72,44 @@ The Combat tab gets a **List / Map** switch. List is today's screen, unchanged. 
     |                                           | panel: HP,       |
     |                                           | attacks, targets |
     +-------------------------------------------+------------------+
-    |  Move   Spell area   Mist   Undo   From above   Maps          |
+    |  Move  Spell area  Build map  Mist and sight  Show a picture |
     +--------------------------------------------------------------+
 
-Players get the same screen without Mist, Maps, other people's numbers or the GM's buttons. Their panel shows their own
+Players get the same screen without the building, sight and picture tools, monsters' numbers or the GM's buttons. Their panel shows their own
 character's attacks and the existing "Send to GM" step. "See what players see" works on the map too.
 
 ### Maps (GM)
 
 - **Maps** opens a list of saved maps for this campaign, so they can be prepared before the session.
-- A new map starts from Kiana's own picture or plain ground (grass, stone, sand, snow). The mockup's forest clearing is
-  included as a ready-made one (my call).
+- A new map starts from Kiana's own picture, plain ground, a ready-made map (forest, tavern) or a random dungeon.
 - With a picture, the GM sets how many squares wide it is and nudges the grid until it lines up.
 - Up to 40 by 40 squares, 5 ft each (my call).
 - One map at a time is on the table. Players see "The GM hasn't put out a map yet" until then.
+
+### Building maps (GM)
+
+- Pick something and drag to paint it: ground (grass, path, water, sand, stone, wood), walls, doors, trees, rocks, furniture, fires.
+- Walls come as thick blocks, as in the mockup, and as thin lines along the squares. Thin ones can be drawn over the GM's own
+  map picture, so that picture gets working walls and doors too (my call).
+- Random dungeon: rooms joined by corridors and doors, every room reachable. It can be edited afterwards.
+- Building has its own Undo. Players do not see a map until it is put on the table.
+
+### Scene pictures (GM)
+
+- **Show a picture** fills every player's screen with a picture and an optional title, until the GM stops showing it or puts a map out.
+- Pictures are uploaded and kept in a list for the campaign, so they can be prepared beforehand.
+- Players who join late see whatever is showing now. A player can shrink the picture to get back to their sheet (my call).
 
 ### Pieces
 
 - Everyone in the fight gets a standing card on a base, as in the mockup. Anyone not placed yet waits in a tray beside the map.
 - **Art, in this order:** the picture the character, companion or NPC already has; a picture the GM uploaded for that kind
-  of monster (kept for next time, so every Dire Wolf gets it); the app's existing creature drawing.
+  of monster (kept for next time, so every Dire Wolf gets it); the 5etools picture; the app's existing creature drawing.
+- **5etools art:** the database names a token picture for all 4,454 of its monsters and a full illustration for 2,687. The files are not in
+  Kiana's local copy, so the GM's browser fetches one from the 5etools picture collection the first time it is needed, shrinks it, and
+  keeps it with the campaign. After that the game no longer depends on that site. Illustration first, then token. Not everything in
+  Tiny Tome's list of 1,067 monsters is certain to match; step 1 counts the misses.
+- The art belongs to its publishers. It is fetched per monster for Kiana's own table and never bundled into the public site.
 - The ring shows HP for the party. For monsters, players see only Healthy, Bloodied or Defeated, as in the list today.
 - Size comes from the stat block: Large covers 2 by 2 squares, Huge 3 by 3, Gargantuan 4 by 4. The GM can change it.
 - 3D figures can replace cards in step 5 without changing anything else.
@@ -85,30 +122,44 @@ character's attacks and the existing "Send to GM" step. "See what players see" w
 - Undo takes back your own last move until the turn ends.
 - The app does not handle difficult ground, climbing or opportunity attacks. The GM decides those (my call).
 
-### Mist and secrets
+### Mist, sight and secrets
 
-- The GM paints mist on and off with a brush. Mist never clears by itself (my call; it could follow the party later).
-- Any creature can be marked **Hidden**. Players then see no piece, no row in the turn order and no log line about it.
+The GM picks one of two ways for each map:
+
+- **By sight** (the default for built maps): players see what their characters can see. Walls and closed doors block the view. Places
+  seen earlier stay on the map, dimmed, without any creatures. The party shares what it sees (my call).
+- **By hand:** the GM paints mist on and off. It never clears by itself.
+
+Also:
+
+- **Day or night.** At night a character sees as far as its darkvision, which Tiny Tome already works out, plus anything lit by a fire or torch.
+- Opening a door changes the view straight away. Players can open unlocked doors next to them; the GM can lock one (my call).
+- Any creature can be marked **Hidden**. Players then see no piece, no row in the turn order and no log line about it. A creature
+  nobody can see is hidden automatically.
 - On a hidden creature's turn, players see "Waiting for the GM" (my call).
-- A creature standing wholly in mist is hidden automatically. It shows once any of its squares is clear.
 
-### Spell areas
+### Spell areas and pointing
 
+- Measure a distance, or ping a spot so everyone looks there.
 - Circle, cone, cube and line, in any size. The panel lists who is inside.
 - **Use these targets** ticks them in the existing "Who did it hit?" step, or in a player's "Send to GM" form. The numbers,
   saves and Undo stay exactly where they are now.
 
 ## How it works underneath
 
-### A problem that exists today
+### A problem that exists today: fixed first
 
-Players' browsers already download the whole campaign record: every monster's stat block, exact HP and the GM's private
-notes. The screen hides them, the data does not. So secrets need more than a hidden piece on the map:
+Players' browsers already download the whole campaign record: every monster's stat block, exact HP, the GM's private notes, and
+the GM's journal. The screen hides them, the data does not. Kiana has said players must not see full stats, so:
 
-- Hidden creatures' rows, log lines and undo entries are **left out of the campaign record** and kept in a GM-only one. The
-  GM's app joins them together when it loads, so the GM's list looks normal.
-- Creatures that players can see keep today's behaviour. Their stat blocks and notes are still in the download. Moving those
-  out as well is a separate job, worth offering to Kiana.
+- The GM's app writes a separate **players' copy** holding only what players may see: campaign name, the party, and the turn order with
+  names, conditions, and Healthy / Bloodied / Defeated. No stat blocks, monster HP, AC or notes.
+- The player view and the character setup link read only that copy. Then the database rules stop anyone but the GM reading the
+  campaign record. The setup link must still be able to add a new character.
+- Order of release: first the app that writes and reads the copy, then, once old pages have expired (at least an hour), the
+  rules that lock the original. Doing it the other way round would break players' pages mid-game.
+- Hidden creatures are simply not in the copy. The GM's own record stays whole, so the GM's list does not change.
+- Damage that players send is already worked out on the GM's side, so resistances keep working.
 
 ### Where things are kept
 
@@ -117,15 +168,18 @@ the GM's fight, because the campaign record is always saved whole.
 
 | Record | Holds | Players |
 |---|---|---|
-| `table/board` | map on the table, size, ground, cleared squares, whose turn (piece id), free movement | read |
-| `table/picture` | the map picture **with misted areas painted over** | read |
+| `shared/campaign` | the players' copy described above | read |
+| `table/board` | size, whose turn (piece id), free movement, the scene picture showing, and the ground, walls and things **players have seen** | read |
+| `table/picture` | the map picture **with unseen areas painted over** | read |
 | `tokens/{pieceId}` | square, size, name, small picture, mood, who may move it, distance used | read; move own |
 | `seats/{uid}` | this player's character and share token | write own, read own |
-| `tableGm/{...}` | saved maps, original pictures, hidden pieces and rows, monster art | none |
+| `tableGm/{...}` | saved maps and moments, original pictures, unseen pieces, monster art | none |
 
 - Piece ids are the existing combat row ids (`cb.id`). HP never lives on the map: the GM's app copies the ring or mood from the fight.
-- The player's map picture is rebuilt about a second after the GM stops painting mist. Otherwise the picture would give the map away.
-- Scenery in mist is left out of `table/board` for the same reason.
+- **The GM's browser works out what the party can see** and sends players only that. Players' browsers are never told about an unseen
+  wall, room or creature. The cost: a newly opened room appears about a second later, and sight needs the GM's Tiny Tome open.
+- The players' map picture is rebuilt the same way, about a second after the view changes.
+- A player opening a door sends a request that the GM's app applies, like combat requests.
 - Pictures are shrunk to fit a database record (under 900 KB; long side 2048 px, less if needed). Piece art is about 256 px.
 
 ### Rules for players
@@ -146,34 +200,37 @@ the GM's fight, because the campaign record is always saved whole.
 
 ### Files
 
-- `table-rules.js`: sizes, reach, distance, mist, who is in an area, cleaning incoming data. Pure, with node tests.
+- `table-rules.js`: sizes, reach, distance, sight, random dungeons, who is in an area, what players may be told, cleaning incoming data. Pure, with node tests.
 - `table-view.js`: the 3D scene. `table-store.js`: reading and writing, with a stand-in for tests and practice mode.
-- `app.js` gets only small hooks: the switch, piece syncing, and keeping hidden rows apart.
+- `app.js` gets only small hooks: the switch, piece syncing, and writing the players' copy.
 
 ### Also covered
 
-- Export and import include saved maps and monster art. A backup without them would mislead.
+- Export and import include saved maps, scene pictures and monster art. A backup without them would mislead.
 - Deleting a campaign deletes these records as well.
 - Removing a creature from the fight removes its piece. Ending combat clears the monsters and keeps the map and the party.
 
 ## Build order
 
-Each step is tried by Kiana before the next one starts, and can go live by itself.
+This is several projects. Each step gets its own plan, is tried by Kiana before the next one starts, and can go live by itself.
 
-1. **The map and pieces, GM only.** Switch, maps, own pictures, real art, moving, sizes. Fully usable in practice mode.
-2. **Players live.** Seats, rules, moving your own piece. Practice mode has no database, so this needs a short try with a
-   second browser or a friend.
-3. **Mist and hidden creatures.** Until this is live, the GM should not put secret monsters on a map.
-4. **Spell areas** feeding the damage step.
-5. **Extras**, each its own yes or no: optional 3D dice, 3D figures, more ready-made scenes.
+0. **Keep monsters' stats away from players.** Small, no new screens, fixes the live site.
+1. **The map, pieces and scene pictures, for the GM.** Switch, own map pictures, 5etools and uploaded art, moving, sizes, scene
+   pictures. Usable in practice mode. Scene pictures reach players' screens from this step.
+2. **The map builder.** Ground, walls, doors, furniture, ready-made maps, random dungeons.
+3. **Players live.** Moving your own piece. Practice mode has no database, so this needs a short try with a second browser or a friend.
+4. **Sight, mist, night and hidden creatures.** Until this is live, the GM should not put secret monsters on a map.
+5. **Spell areas, measuring and pings**, feeding the damage step.
+6. **Session extras**, each its own yes or no: moments, handouts players keep, music, rollable tables, optional 3D dice, 3D figures.
 
-Rules go live before the app in steps 2 and 3. Every release still needs Kiana's yes.
+Rules go live before the app in steps 1, 3 and 4. Step 0 is the other way round, as explained above. Every release needs Kiana's yes.
 
 ## Checks
 
 - Node tests for `table-rules.js`; database rule tests for every "a player can't" above; browser tests for the switch, moving,
   canvas reuse and no drawing while idle; the existing inventory test, so no feature is lost.
-- Hidden creatures: a test reads everything a player can read and looks for the creature's name.
+- Secrets: a test reads everything a player can read and looks for hidden creatures' names, stat blocks, exact HP, notes and journal text.
+- Random dungeons: every room is reachable, over many seeds.
 - Firefox, with a large picture and 25 pieces, before each release.
 
 ## To settle first in step 1
