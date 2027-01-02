@@ -2,7 +2,7 @@
 // Maps, pieces and pictures are small records beside the campaign, never inside it: the campaign is always
 // saved whole, so a moved piece must not be able to overwrite the fight.
 //
-//   users/{gm}/campaigns/{id}/table/{scene|stage}     what is showing now; players may open these
+//   users/{gm}/campaigns/{id}/table/{scene|stage|words}     what is showing now; players may open these
 //   users/{gm}/campaigns/{id}/tableGm/{what}~{id}     { what, id, data }; GM only
 //
 // In practice mode, and when nobody is signed in, the same records are kept in this browser (IndexedDB).
@@ -10,7 +10,7 @@
 
 // state holds one record, now: which map is on the table
 const TABLE_KINDS = ['state', 'maps', 'pictures', 'pieces', 'art', 'scenes'];
-const TABLE_LIVE = ['scene', 'stage'];
+const TABLE_LIVE = ['scene', 'stage', 'words'];
 const TABLE_DB = practiceKey('tiny_tome_table');
 
 // Pieces are checked against the biggest board here; the map view puts them on their own
@@ -41,7 +41,7 @@ const _tableCloud = {
   watch(gm, camp, what, onRows) {
     const failed = err => { console.warn(`[Table] Listener error (${what}):`, err); onRows([]); };
     if (what !== 'live') return this._shelf(gm, camp).where('what', '==', what).onSnapshot(s => onRows(s.docs.map(d => d.data())), failed);
-    // Players may open these two records but not list them, so each has its own listener
+    // Players may open these records but not list them, so each has its own listener
     const now = {}, stops = TABLE_LIVE.map(id => this._doc(gm, camp, 'live', id).onSnapshot(d => {
       now[id] = d.exists ? { id, data: d.data() } : null;
       if (TABLE_LIVE.every(k => k in now)) onRows(Object.values(now).filter(Boolean));

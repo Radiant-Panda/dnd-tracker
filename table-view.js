@@ -36,13 +36,15 @@ function _rowMonster(cb) {
 }
 
 // ── The page around the canvas ──
-let _tblSide = '';   // what the drawer shows: '', 'panel', 'fight' or 'maps'
+let _tblSide = '';   // what the drawer shows: '', 'panel', 'fight', 'maps' or 'scenes'
 function toggleTableSide(side) { _tblSide = _tblSide === side ? '' : side; renderApp(); }
 
 const _TBL_ICONS = {
   free: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
   undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
   maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
+  scenes: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M16 9.500h.01"/>',
+  speak: '<path d="M4 5h16v11h-8l-5 4v-4H4zM8 9h8M8 12h5"/>',
   above: '<path d="M12 3v11M8 10l4 4 4-4M4 17l8 4 8-4"/>',
   fight: '<path d="M5 4l11 11M19 4L8 15M4 14l6 6M20 14l-6 6"/>',
 };
@@ -88,7 +90,7 @@ function _tableTrayHtml(init) {
     <button class="btn btn-sm" data-k="tray-all" onclick="tableView.placeAll()">Place everyone</button></div>`;
 }
 function renderTable(init) {
-  const list = init.combatants || [], sel = list.length ? _combatSelIndex(init) : -1, card = list[sel] || tableView.outsider(), side = list.length || _tblSide === 'maps' ? _tblSide : '';
+  const list = init.combatants || [], sel = list.length ? _combatSelIndex(init) : -1, card = list[sel] || tableView.outsider(), side = list.length || ['maps', 'scenes'].includes(_tblSide) ? _tblSide : '';
   const notes = list.map((cb, i) => _concCheckHtml(cb, i)).join('');
   return `<section class="tbl${side ? ' has-side' : ''}" aria-label="Map">
     <div id="table-slot"></div>
@@ -99,6 +101,8 @@ function renderTable(init) {
     <nav class="tbl-rail" aria-label="Map tools">
       ${list.length ? _railButton('free', 'Free', 'tableView.toggleFree()', { on: tableView.free() }) : ''}
       ${_railButton('maps', 'Maps', "toggleTableSide('maps')", { on: side === 'maps' })}
+      ${_railButton('scenes', 'Pictures', "toggleTableSide('scenes')", { on: side === 'scenes' })}
+      ${_railButton('speak', 'Speak', 'stageView.cast()', { on: stageView.casting() })}
       ${_railButton('undo', 'Undo', 'tableView.undo()', { off: !tableView.canUndo() })}
       ${_railButton('above', 'Above', 'tableView.above()', { on: tableView.camera().flat })}
       ${list.length ? _railButton('fight', 'Fight', "toggleTableSide('fight')", { on: side === 'fight', badge: _reqCampaign === currentCampaignId ? _reqList.length : 0 }) : ''}
@@ -106,7 +110,7 @@ function renderTable(init) {
     ${notes ? `<div class="tbl-notes">${notes}</div>` : ''}
     ${_tableTrayHtml(init)}
     ${card ? _tableCardHtml(card, list.indexOf(card)) : ''}
-    ${side ? `<aside class="tbl-drawer cbt-low" data-keep="${side}">${side === 'panel' ? _combatPanelHtml(init) : side === 'maps' ? _tableMapsHtml() : _tableFightHtml(init)}</aside>` : ''}
+    ${side ? `<aside class="tbl-drawer cbt-low" data-keep="${side}">${side === 'panel' ? _combatPanelHtml(init) : side === 'maps' ? _tableMapsHtml() : side === 'scenes' ? _tableScenesHtml() : _tableFightHtml(init)}</aside>` : ''}
   </section>`;
 }
 
@@ -117,6 +121,7 @@ function _tidyPieces(list) { tableView.tidy(list.map(_pieceId)).catch(e => conso
 function mountTable() {
   const slot = document.getElementById('table-slot');
   if (slot) tableView.open(slot); else tableView.close();
+  stageView.mount();
 }
 // Where the turn row and the drawer were scrolled to, so a redraw doesn't jump
 const _tblScroll = {};
@@ -323,6 +328,12 @@ const tableView = (() => {
     })().catch(e => console.warn('[Table] No picture:', e));
     return entry;
   }
+  // The same picture, bigger, for someone on stage
+  async function standing(cb) {
+    await loadArtIndex();
+    const portrait = _combatPictureOwner(cb)?.portrait, monster = _rowMonster(cb);
+    return (portrait && await loadArt(portrait, { max: 900 }).catch(() => null)) || (monster && await monsterArt(monster, _FS_USER, currentCampaignId).catch(() => null)) || loadArt(drawingUrl(drawingOf(cb)));
+  }
   // The picture in the turn row and on the card: what stands on the map, or what the list shows
   function face(cb) {
     const own = _combatPictureOwner(cb)?.portrait, url = !own && artReady() && artOf(cb).face;
@@ -330,6 +341,7 @@ const tableView = (() => {
   }
   function faces() {
     for (const cb of rows()) document.querySelectorAll(`[data-pic="${CSS.escape(_pieceId(cb))}"]`).forEach(el => { const bar = el.querySelector(':scope > i'); el.innerHTML = face(cb); if (bar) el.append(bar); });
+    stageView.draw();
   }
 
   // ── Figures ──
@@ -628,7 +640,7 @@ const tableView = (() => {
       await tableStore.save(gm, campId, 'art', artId(name), { name: name.split('|')[0], data: got.canvas.toDataURL('image/webp', .9), w: got.w, h: got.h, cutOut: got.cutOut });
       art.clear(); faces(); sync();
     },
-    refresh: sync, select, face, movement, waiting, placeAll, tidy, free: isFree,
+    refresh: sync, standing, select, face, movement, waiting, placeAll, tidy, free: isFree,
     outsider: () => (rows().length && !outside ? null : selected()),
     canUndo: undoable,
     undo() { if (!undoable()) return; const u = undos.pop(); store(u.id, u.was); renderApp(); },

@@ -24,7 +24,7 @@ function _tableMapsHtml() {
 const _tblFail = e => { console.warn('[Table]', e); showToast(esc(e.message || 'That did not work.')); };
 function _newMapName(base) { const names = tableView.maps().map(m => m.name); let n = 1, name = base; while (names.includes(name)) name = `${base} ${++n}`; return name; }
 
-function useTableMap(id) { tableView.useMap(id); renderApp(); }
+function useTableMap(id) { stageView.stop(); tableView.useMap(id); renderApp(); }
 function renameTableMap(id, name) { const m = tableView.maps().find(x => x.id === id); if (m) tableView.putMap(id, { ...m, name }); renderApp(); }
 function newTableMap(ground) {
   const id = uid(); tableView.putMap(id, { ...cleanMap({ ground }), name: _newMapName(TABLE_GROUND_NAMES[ground]) });

@@ -94,6 +94,20 @@ function pictureBoard(across, width, height) {
   return { w, h: _trWhole(w * ratio, 4, 40, 16) };
 }
 
+// A shown picture: whole, as big as fits, at most 2.5 times its real size
+function fitPicture(picW, picH, boxW, boxH) {
+  const k = Math.max(0, Math.min(boxW / picW, boxH / picH, 2.5));
+  return { w: Math.round(picW * k), h: Math.round(picH * k) };
+}
+// Pressing someone: on stage and speaking, then off. With four there, the quiet one who came first makes room.
+function stagePress({ people, speaker }, person) {
+  const list = people.slice(), i = list.findIndex(p => p.id === person.id);
+  if (i >= 0 && person.id !== speaker) return { people: list, speaker: person.id };
+  if (i >= 0) { list.splice(i, 1); return { people: list, speaker: list.length ? list[list.length - 1].id : '' }; }
+  if (list.length >= 4) list.splice(list.findIndex(p => p.id !== speaker), 1);
+  return { people: [...list, person], speaker: person.id };
+}
+
 // ── Cleaning stored records ──
 function _trNumber(value, min, max, fallback) {
   const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
@@ -148,6 +162,22 @@ function cleanScene(raw) {
   return picture ? { title: _trText(raw.title, 120), picture, thumb: _trPicture(raw.thumb), fill: !!raw.fill } : null;
 }
 
+// What everyone sees right now. A player's page shows nothing that hasn't been through these.
+function cleanShown(raw) {
+  const p = raw && raw.on === true ? cleanPicture(raw) : null;
+  return p && { on: true, id: _trId(raw.id), title: _trText(raw.title, 120), fill: !!raw.fill, data: p.data, w: p.w, h: p.h };
+}
+function cleanStage(raw) {
+  const list = raw && Array.isArray(raw.people) ? raw.people : [], seen = new Set(), people = [];
+  for (const p of list) {
+    const id = _trId(p && p.id), pic = _trPicture(p && p.pic);
+    if (!id || !pic || seen.has(id) || people.length === 4) continue;
+    seen.add(id); people.push({ id, name: _trText(p.name, 40), pic, card: !!p.card });
+  }
+  return { people };
+}
+function cleanWords(raw) { return { speaker: _trId(raw && raw.speaker), words: _trText(raw && raw.words, 240) }; }
+
 if (typeof module !== 'undefined') {
-  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, cleanMap, cleanPiece, cleanPicture, cleanScene };
+  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
 }

@@ -108,6 +108,33 @@ test('a piece without a safe id is refused', () => {
   for (const raw of [null, {}, { id: '' }, { id: "a');alert(1)" }, { id: {} }]) assert.strictEqual(T.cleanPiece(raw, board), null);
 });
 
+test('a shown picture is as big as it can be, whole, and at most 2.5 times its size', () => {
+  assert.deepStrictEqual(T.fitPicture(1700, 1117, 1372, 600), { w: 913, h: 600 });
+  assert.deepStrictEqual(T.fitPicture(850, 2513, 1372, 680), { w: 230, h: 680 });
+  assert.deepStrictEqual(T.fitPicture(100, 100, 1000, 1000), { w: 250, h: 250 });
+});
+test('what is showing is cleaned before anyone sees it', () => {
+  const pic = 'data:image/png;base64,AAAA';
+  assert.strictEqual(T.cleanShown({ on: true, title: 'x', data: 'https://evil.example/a.png', w: 5, h: 5 }), null);
+  assert.strictEqual(T.cleanShown({ on: false, data: pic, w: 5, h: 5 }), null);
+  assert.deepStrictEqual(T.cleanShown({ on: true, id: 's1', title: ' The gate ', data: pic, w: 5, h: 7, fill: 1, extra: 2 }), { on: true, id: 's1', title: 'The gate', fill: true, data: pic, w: 5, h: 7 });
+  const many = [1, 2, 3, 4, 5].map(n => ({ id: 'p' + n, name: 'N' + n, pic, card: 0 }));
+  assert.strictEqual(T.cleanStage({ people: many }).people.length, 4);
+  assert.deepStrictEqual(T.cleanStage({ people: [{ id: '"><b', name: 'x', pic }, { id: 'a', name: 5, pic: 'javascript:1' }, { id: 'b', name: 'B', pic, card: true }] }).people, [{ id: 'b', name: 'B', pic, card: true }]);
+  assert.deepStrictEqual(T.cleanStage(null), { people: [] });
+  assert.deepStrictEqual(T.cleanWords({ speaker: 'a', words: 'x'.repeat(900) }), { speaker: 'a', words: 'x'.repeat(240) });
+  assert.deepStrictEqual(T.cleanWords(null), { speaker: '', words: '' });
+});
+test('bringing people on and sending them off', () => {
+  const on = (s, id) => T.stagePress(s, { id, name: id, pic: 'p', card: false });
+  let s = { people: [], speaker: '' };
+  s = on(s, 'a'); s = on(s, 'b'); assert.deepStrictEqual([s.people.map(p => p.id).join(), s.speaker], ['a,b', 'b']);
+  s = on(s, 'a'); assert.deepStrictEqual([s.people.map(p => p.id).join(), s.speaker], ['a,b', 'a']);
+  s = on(s, 'c'); s = on(s, 'd'); s = on(s, 'a'); s = on(s, 'e');
+  assert.deepStrictEqual([s.people.map(p => p.id).join(), s.speaker], ['a,c,d,e', 'e']); // b stood there longest without speaking now
+  s = on(s, 'e'); assert.deepStrictEqual([s.people.map(p => p.id).join(), s.speaker], ['a,c,d', 'd']);
+  s = on(on(on(s, 'd'), 'c'), 'a'); assert.deepStrictEqual(s, { people: [], speaker: '' });
+});
 test('a picture keeps its shape on the board, within the limits', () => {
   assert.deepStrictEqual(T.pictureBoard(20, 4000, 3000), { w: 20, h: 15 });
   assert.deepStrictEqual(T.pictureBoard(40, 1000, 2000), { w: 20, h: 40 });

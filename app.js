@@ -101,6 +101,7 @@ function signOut() {
   _pvListeners.forEach(fn => fn());
   _pvListeners = [];
   _stopRequestListener();
+  stageView.leave();
   // Clear local state
   _FS_USER = 'local';
   db = _blankDb();
@@ -669,6 +670,7 @@ async function _initPlayerView() {
 
     // Set up real-time listeners
     _pvListenCopy(base);
+    _pvListeners.push(stageView.listen(_pvGmUid, _PV_CAMPAIGN));   // scene pictures and who is speaking
 
     _pvListeners.push(
       _fireDb.doc(`${base}/characters/${_PV_PLAYER}`).onSnapshot(snap => {
