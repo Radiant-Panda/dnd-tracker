@@ -1,0 +1,127 @@
+// ── Tabletop Rules ───────────────────────────────────────────────────────────
+// Pure logic (no DOM) for the 3D map: how big a piece is, how far it can walk, where it fits,
+// and cleaning map records before anything uses them. Squares are 5 ft; x runs across, z down.
+
+const TABLE_GROUNDS = ['grass', 'stone', 'sand', 'snow', 'forest', 'picture'];
+const TABLE_SIZES = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
+// Straight steps first, so a path only turns when it has to
+const _TR_STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+function pieceSize(sizeText) {
+  const word = String(sizeText || '').toLowerCase().match(/tiny|small|medium|large|huge|gargantuan/);
+  return word ? TABLE_SIZES[word[0]] : 1;
+}
+
+// Reads "30 ft., fly 60 ft.", "walk 40, swim 30", { walk: 50 }, { walk: { number: 25 } } or 35.
+// A creature that lists only other ways to move ("swim 40 ft.") walks 0; nothing listed means 30.
+function walkSpeed(speed) {
+  if (typeof speed === 'number') return speed >= 0 ? speed : 30;
+  if (speed && typeof speed === 'object') {
+    if (speed.walk == null) return Object.keys(speed).length ? 0 : 30;
+    return walkSpeed(typeof speed.walk === 'object' ? speed.walk.number : speed.walk);
+  }
+  const text = String(speed || '');
+  const walk = text.match(/(?:^|,)\s*(?:walk(?:ing)?:?\s*)?(\d+)/i);
+  if (walk) return +walk[1];
+  return /\d/.test(text) ? 0 : 30;
+}
+
+function squareKey(x, z) { return x + ',' + z; }
+
+function pieceSquares({ x, z, size }) {
+  const out = [];
+  for (let dz = 0; dz < size; dz++) for (let dx = 0; dx < size; dx++) out.push([x + dx, z + dz]);
+  return out;
+}
+
+// Squares a piece can't stand on: walls, and everyone else who is still up
+function _trTaken(piece, others, blocked) {
+  const taken = new Set(blocked);
+  for (const o of others) if (o.id !== piece.id && !o.down) for (const [x, z] of pieceSquares(o)) taken.add(squareKey(x, z));
+  return taken;
+}
+function _trFree(size, x, z, board, taken) {
+  if (x < 0 || z < 0 || x + size > board.w || z + size > board.h) return false;
+  return pieceSquares({ x, z, size }).every(([a, b]) => !taken.has(squareKey(a, b)));
+}
+
+function fitsAt(piece, x, z, board, others, blocked) {
+  return _trFree(piece.size, x, z, board, _trTaken(piece, others, blocked));
+}
+
+// Every square the piece can walk to, with the feet it costs and the square it came from.
+// Each step is 5 ft, diagonals too. Diagonals can't cut the corner of a wall, but can slip between creatures.
+function reachable(piece, feet, board, others, blocked) {
+  const taken = _trTaken(piece, others, blocked), size = piece.size;
+  const found = new Map([[squareKey(piece.x, piece.z), { feet: 0, from: null }]]);
+  const queue = [[piece.x, piece.z]];
+  for (let i = 0; i < queue.length; i++) {
+    const [x, z] = queue[i], from = squareKey(x, z), cost = found.get(from).feet + 5;
+    if (cost > feet) break; // breadth-first: everything after this costs at least as much
+    for (const [dx, dz] of _TR_STEPS) {
+      const nx = x + dx, nz = z + dz, key = squareKey(nx, nz);
+      if (found.has(key) || !_trFree(size, nx, nz, board, taken)) continue;
+      if (dx && dz && !(_trFree(size, nx, z, board, blocked) && _trFree(size, x, nz, board, blocked))) continue;
+      found.set(key, { feet: cost, from });
+      queue.push([nx, nz]);
+    }
+  }
+  return found;
+}
+
+function pathTo(map, key) {
+  const path = [];
+  for (let k = map.has(key) ? key : null; k; k = map.get(k).from) path.unshift(k.split(',').map(Number));
+  return path;
+}
+
+// The free spot nearest to x, z, or null when the piece fits nowhere
+function placeNear(piece, x, z, board, others, blocked) {
+  const taken = _trTaken(piece, others, blocked);
+  let best = null, bestFar = Infinity;
+  for (let b = 0; b < board.h; b++) for (let a = 0; a < board.w; a++) {
+    const far = (a - x) ** 2 + (b - z) ** 2;
+    if (far < bestFar && _trFree(piece.size, a, b, board, taken)) { best = [a, b]; bestFar = far; }
+  }
+  return best;
+}
+
+// ── Cleaning stored records ──
+function _trNumber(value, min, max, fallback) {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  return Number.isNaN(n) ? fallback : Math.min(max, Math.max(min, n));
+}
+function _trWhole(value, min, max, fallback) { return Math.round(_trNumber(value, min, max, fallback)); }
+// Ids end up in onclick handlers and record names, so only plain characters pass
+function _trId(value) { return typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value) ? value : ''; }
+
+// Nudges line a picture up with the grid, in fractions of a square
+function cleanMap(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return {
+    name: (typeof r.name === 'string' && r.name.trim().slice(0, 80)) || 'New map',
+    w: _trWhole(r.w, 4, 40, 22),
+    h: _trWhole(r.h, 4, 40, 16),
+    ground: TABLE_GROUNDS.includes(r.ground) ? r.ground : 'grass',
+    picture: _trId(r.picture),
+    nudgeX: _trNumber(r.nudgeX, -0.5, 0.5, 0),
+    nudgeZ: _trNumber(r.nudgeZ, -0.5, 0.5, 0),
+  };
+}
+
+// Position, size and movement used only: HP and names are never stored on the map. Null when the id is unsafe.
+function cleanPiece(raw, board) {
+  const id = _trId(raw && raw.id);
+  if (!id) return null;
+  const size = _trWhole(raw.size, 1, 4, 1);
+  const piece = { id, x: _trWhole(raw.x, 0, board.w - size, 0), z: _trWhole(raw.z, 0, board.h - size, 0), size };
+  if (typeof raw.turn === 'string' && /^\d{1,6}:[A-Za-z0-9_-]{1,80}$/.test(raw.turn) && raw.used > 0) {
+    piece.used = _trWhole(raw.used, 0, 10000, 0);
+    piece.turn = raw.turn;
+  }
+  return piece;
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, cleanMap, cleanPiece };
+}
