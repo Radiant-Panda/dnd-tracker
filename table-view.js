@@ -655,6 +655,7 @@ const tableView = (() => {
     above() { view.flat = !view.flat; renderApp(); },
     camera: () => ({ ...view }),
     get framesDrawn() { return framesDrawn; },
+    memory: () => ren ? { ...ren.info.memory } : null,   // how many shapes and pictures the graphics card holds; tests check it stays steady
     // For tests and for finding faults: what is on the board, a square's place on the screen, and a snapshot
     pieces: () => [...figs.values()].map(f => ({ id: f.id, x: f.x, z: f.z, size: f.size, hp: f.hp, down: !!f.down, art: !!f.art, cutOut: !!f.art?.cutOut })),
     squareToScreen(x, z) { const v = new T.Vector3(wx(x), 0, wz(z)).project(cam), b = canvas.getBoundingClientRect(); return { x: b.left + (v.x + 1) / 2 * b.width, y: b.top + (1 - v.y) / 2 * b.height }; },
