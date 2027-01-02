@@ -1173,12 +1173,13 @@ function renderApp() {
   else if (currentView === 'campaign')   _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); });
   else if (currentView === 'character')  _spKeepPlace(() => { app.innerHTML = IS_PLAYER_VIEW ? _pvCharacterViewHtml() : renderCharacterSheet(); });
   else if (currentView === 'npc')        app.innerHTML = renderNpcSheet();
-  document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top') ? 'combat' : currentView;
+  document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top, .tbl') ? 'combat' : currentView;
   if (currentView === 'character') {
     window.scrollTo(0, scrollY);
     if (appEl) appEl.scrollTop = appScrollTop;
     if (!allSpellsDb && !spellFetching) fetchAllSpells(); // the Spells page redraws when they arrive
   }
+  mountTable();
   renderCharSelector();
   _refreshOwnCompanionModal();
 }
@@ -3953,7 +3954,8 @@ function addMonsterToCombat(m) {
   const name = _uniqueCombatantName(init, m.name);
   const combatant = {
     id: uid(), name, initiative, ac, hp, maxHP: hp,
-    type: 'monster', conditions: [], statBlock, notes: '', tempHP: 0
+    type: 'monster', conditions: [], statBlock, notes: '', tempHP: 0,
+    monster: m.source ? `${m.name}|${m.source}` : ''   // which picture stands on the map, even after a rename
   };
   if (m.legendary_count) {
     combatant.legendaryMax = m.legendary_count;

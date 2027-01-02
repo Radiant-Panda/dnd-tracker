@@ -8,7 +8,8 @@
 // In practice mode, and when nobody is signed in, the same records are kept in this browser (IndexedDB).
 // Everything read is cleaned first, and records that can't be used are left out.
 
-const TABLE_KINDS = ['maps', 'pictures', 'pieces', 'art', 'scenes'];
+// state holds one record, now: which map is on the table
+const TABLE_KINDS = ['state', 'maps', 'pictures', 'pieces', 'art', 'scenes'];
 const TABLE_LIVE = ['scene', 'stage'];
 const TABLE_DB = practiceKey('tiny_tome_table');
 
@@ -17,6 +18,7 @@ function _tableClean(what, raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (what === 'maps') return cleanMap(raw);
   if (what === 'pieces') { const p = cleanPiece(raw, { w: 40, h: 40 }); return p && { ...p, map: _trId(raw.map) }; }
+  if (what === 'state') return { map: _trId(raw.map), free: !!raw.free };
   if (what === 'scenes') return cleanScene(raw);
   if (what === 'live') return raw; // cleaned where it is shown (table-stage.js)
   return cleanPicture(raw);
@@ -96,7 +98,7 @@ const _tableLocal = {
   async removeAll(gm, camp) { await this._run('readwrite', s => s.delete(this._range(camp))); this._changed(camp); },
 };
 
-// what: maps | pictures | pieces | art | scenes | live. Watching pictures or art downloads all of them: use get for one.
+// what: state | maps | pictures | pieces | art | scenes | live. Watching pictures or art downloads all of them: use get for one.
 var tableStore = {
   _place(gm) { return _fireDb && gm && gm !== 'local' ? _tableCloud : _tableLocal; },
   // onData gets { id: record } now and after every change, here or elsewhere. Returns a function that stops it.

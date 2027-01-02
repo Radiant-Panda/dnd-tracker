@@ -7,19 +7,35 @@ const ART_BASE = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-img
 const ART_WAIT = 8000; // ms before a picture that doesn't arrive is given up on
 const ART_SEEN = 512;  // size of the copy used to look for empty edges
 
-let _artIndex = null, _artIndexLoading = null;
+let _artIndex = null, _artIndexLoading = null, _artNames = null, _artDone = false;
 
 // Call once before artUrl. A failed load can be tried again.
 function loadArtIndex() {
   return _artIndexLoading = _artIndexLoading || fetch('./data/monster-art.json?v=1')
     .then(r => r.json())
     .then(list => { _artIndex = new Map(Object.entries(list)); })
-    .catch(() => { _artIndexLoading = null; });
+    .catch(() => { _artIndexLoading = null; })
+    .then(() => { _artDone = true; });
 }
+
+// Known, or given up on: either way pictures can be chosen
+function artReady() { return _artDone; }
 
 function artUrl(name, book) {
   const file = _artIndex && _artIndex.get(name + '|' + book);
   return file ? ART_BASE + file.split('/').map(encodeURIComponent).join('/') + '.webp' : null;
+}
+
+// "Dire Wolf" → "Dire Wolf|XMM", the newest book's first. A name no book has comes back as "Name|", so a picture
+// of the GM's own can still be kept for it. Needs loadArtIndex() first, like artUrl.
+const ART_BOOKS = ['XMM', 'XPHB', 'MPMM', 'MM'];
+function artFind(name) {
+  const plain = String(name || '').trim().replace(/\|/g, ''); if (!plain) return '';
+  if (!_artNames && _artIndex) {
+    _artNames = new Map(); const rank = b => (ART_BOOKS.indexOf(b) + 1) || 9;
+    for (const k of _artIndex.keys()) { const [n, b] = k.split('|'), was = _artNames.get(n.toLowerCase()); if (!was || rank(b) < rank(was.split('|')[1])) _artNames.set(n.toLowerCase(), k); }
+  }
+  return _artNames?.get(plain.toLowerCase()) || plain + '|';
 }
 
 function _artCanvas(w, h) {
