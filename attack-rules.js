@@ -104,7 +104,7 @@ function parseMonsterAction(desc) {
   let end = from;
   for (const m of text.slice(from).matchAll(_MA_DAMAGE)) {
     const at = from + m.index, between = text.slice(end, at);
-    if (m[3] && !(attack && !damage.length && /^Hit:\s*$/i.test(between))) continue;   // a bare number only counts as what the attack does
+    if (m[3] && !(attack && (damage.length ? /^\s*plus\s*$/i : /^Hit:\s*$/i).test(between))) continue;   // a bare number only counts as what the attack does
     const part = m[1] ? { dice: m[1].replace(/\s/g, ''), type: (m[2] || '').toLowerCase() } : { flat: +m[3], type: m[4].toLowerCase() };
     if (damage.length && /^,?\s*(plus|and)\s*$/i.test(between)) damage[damage.length - 1].parts.push(part);
     else if (damage.length > 1 && /^[^.]*,\s*plus\s*$/i.test(between)) damage.forEach(g => { if (!g.afterSave) g.parts.push({ ...part }); });

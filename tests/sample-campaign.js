@@ -26,7 +26,7 @@ async function installSample(page) {
     };
     window.sample = {
       build() {
-        db = { campaigns: [], characters: {}, npcs: {}, companions: {} };
+        db = { campaigns: [], characters: {}, npcs: {}, companions: {}, statBlocks: {} };
         const fern = mk('pc1', 'Fern', 'Elf', [['Druid', 5, 'Circle of the Moon'], ['Wizard', 3]], '2024', {
           background: 'Hermit', portrait: pic, shareToken: 'tok1', inspiration: true, exhaustionLevel: 1,
           currency: { cp: 14, sp: 32, ep: 1, gp: 87, pp: 2 }, notes: 'Met a hag', personality: 'Quiet',
@@ -65,6 +65,15 @@ async function installSample(page) {
               mon('cb3', 'Dragon', 'Adult Green Dragon', 12, { legendaryMax: 3, legendaryUsed: 1, hp: 90, maxHP: 200 }),
               { id: 'cb4', companionId: 'comp1', name: 'Pip', initiative: 11, ac: 13, hp: 20, maxHP: 22, type: 'npc', conditions: [], notes: '', tempHP: 0, statBlock: block('Wolf').statBlock },
               mon('cb5', 'Dead Rat', 'Rat', 2, { hp: 0, maxHP: 1 }) ] } });
+        // Each kind: a mage everyone travels with, a class companion using Kit's numbers, and someone with the GM's own stat block
+        const own = formFromMonster(monsters.find(m => m.name === 'Green Hag')); own.name = 'My Hag'; own.entries.push({ section: 'reactions', kind: 'text', name: 'Dodge', uses: 1, desc: 'Steps aside.' });
+        db.statBlocks = { sb1: { id: 'sb1', name: 'My Hag', form: own, createdAt: 1, updatedAt: 1 } };
+        db.npcs.npc4 = npc('npc4', 'Ilse', { kind: { type: 'person', key: 'mage', level: 9, base: null, choices: { save: 'int', cantrips: [{ n: 'Fire Bolt', l: 0 }], spells: [{ n: 'Shield', l: 1 }] } } });
+        db.npcs.npc5 = npc('npc5', 'Bramble', { kind: { type: 'class', key: Object.keys(COMPANION_TEMPLATES).find(k => COMPANION_TEMPLATES[k].name === 'Bestial Spirit'), from: 'hand', hand: { level: 7, mod: 3 }, spellLevel: 3 } });
+        db.npcs.npc6 = npc('npc6', 'Grizel', { kind: { type: 'custom', key: 'sb1' } });
+        ['npc4', 'npc5'].forEach((n, i) => { const c = 'comp' + (i + 4), who = i ? [] : all.map(x => x.id); db.companions[c] = Object.assign(buildCompanionRecord(db.npcs[n], who, 'c1', c, 'tok' + c), { createdAt: 1, wholeParty: !i }); db.npcs[n].companionId = c; who.forEach(x => { db.characters[x].companionIds = [...(db.characters[x].companionIds || []), c]; }); });
+        db.campaigns[0].npcs.push('npc4', 'npc5', 'npc6');
+        ['npc4', 'npc5', 'npc6'].forEach(n => _applyNumbers(db.npcs[n], _kindNumbers(db.npcs[n]), true));
         db.campaigns.push({ id: 'c2', name: 'Empty', description: '', characters: [], npcs: [], journal: [], campaignTab: 'initiative', initiative: null });
         currentCampaignId = 'c1';
         addOwnCompanion('pc1', 'Owl|XMM'); Object.assign(fern.ownCompanions[0], { id: 'own1', name: 'Moss' });
@@ -98,11 +107,19 @@ async function installSample(page) {
     S.push(['combat', 'closed rows', () => { _combatLogOpen = _combatStatOpen = false; _combatSel = null; tab('initiative')(); }]);
     S.push(['combat player', 'fight', () => { player('pc1'); _pvReqs = [{ id: 'r2', combatId: 'fight1', note: 'Dagger', kind: 'damage', targets: [{ cbId: 'cb1' }] }]; showCampaign('c1', 'initiative'); }]);
     ['npc1', 'npc2', 'npc3'].forEach(id => S.push(['npc', id, () => { gm(); showNpc(id); }]));
+    // The NPC page as each kind of companion, the picker and the editor
+    const npcPage = (id, then = () => {}) => () => { gm(); _confirmEndCompanion = null; _kindUi = { npc: null }; showNpc(id); ['edit', 'block', 'story', 'fight', 'choices'].forEach(f => kindFold(f, true)); then(); renderApp(); };
+    S.push(['npc', 'mage', npcPage('npc4')], ['npc', 'class companion', npcPage('npc5')], ['npc', 'own stat block', npcPage('npc6')],
+      ['npc', 'picker', npcPage('npc4', () => openKindPicker('npc4'))], ['npc', 'start from something', npcPage('npc4', () => startCopying('npc4'))],
+      ['npc', 'editor', npcPage('npc6', () => editNpcStats('npc6'))], ['npc', 'editor error', npcPage('npc6', () => { editNpcStats('npc6'); _edit().form.name = ''; saveStatBlock('npc6'); })],
+      ['npc', 'switching off', npcPage('npc4', () => setNpcCompanion('npc4', false))]);
     const fight = tab('initiative'), pc1 = sheet('pc1'), pc2 = sheet('pc2'), pc3 = sheet('pc3');
     S.push(
       win('new campaign', tab('characters'), () => openNewCampaignModal()), win('edit campaign', tab('characters'), () => openEditCampaignModal('c1')),
       win('new npc', tab('npcs'), () => openNewNpcModal()), win('share', tab('characters'), () => openShareModal('pc1')),
       win('npc stat block', () => { gm(); showNpc('npc3'); }, () => openNpcStatBlockPicker('npc3')),
+      win('kind choice', npcPage('npc4'), () => openKindChoice('npc4', 'spells')), win('kind ability', npcPage('npc4'), () => openKindChoice('npc4', 'asi4')),
+      win('companion spell', npcPage('npc4'), () => openCompanionSpell('comp4', 'Shield', 1)),
       win('magic item randomizer', tab('characters'), () => openMagicItemRandomizer()),
       win('add combatant', fight, () => openAddCombatantModal()), win('quick add', fight, () => quickAddCombatant('pc2', 'player')),
       win('monster search', fight, () => openMonsterSearchModal()), win('area damage', fight, () => openAoeDamageModal()),
