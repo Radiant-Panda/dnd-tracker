@@ -72,8 +72,8 @@ const { check, end } = checker();
     check('leaving and coming back keeps the same canvas', away.none && away.back, away);
 
     // ── players, and browsers without 3D ──
-    const player = await pg.evaluate(() => { IS_PLAYER_VIEW = true; _pvCharId = 'pc1'; renderApp(); const r = { tab: /Tabletop/.test($('.tabs').textContent), slot: !!$('#table-slot'), rows: $$('.card').length }; IS_PLAYER_VIEW = false; _combatPreview = true; renderApp(); r.preview = !$('#table-slot') && $$('.initiative-row').length > 0; _combatPreview = false; renderApp(); return r; });
-    check('players have no Tabletop yet, and land on a page that has something on it', !player.tab && !player.slot && player.rows > 0 && player.preview, player);
+    const player = await pg.evaluate(() => { IS_PLAYER_VIEW = true; _pvCharId = 'pc1'; renderApp(); const r = { tab: /Map/.test($('.tabs').textContent) && !/Tabletop/.test($('.tabs').textContent), slot: !!$('#table-slot'), says: /No map right now/.test($('#app').textContent) }; IS_PLAYER_VIEW = false; _combatPreview = true; renderApp(); r.preview = !$('#table-slot') && $$('.initiative-row').length > 0; _combatPreview = false; renderApp(); return r; });
+    check('players have a Map tab, which is empty until a map is shown', player.tab && !player.slot && player.says && player.preview, player);
     check('no page errors', !errs.length, errs);
     await pg.close();
 

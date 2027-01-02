@@ -248,7 +248,11 @@ This is several projects. Each step gets its own plan, is tried by Kiana before 
 1. **The map, pieces and scene pictures, for the GM.** Switch, own map pictures, 5etools and uploaded art, moving, sizes, scene
    pictures, characters speaking. Usable in practice mode. Pictures and speakers reach players' screens from this step.
 2. **The map builder.** Ground, walls, doors, furniture, ready-made maps, random dungeons. Built 2027-01-02 (branch `table-build`).
-3. **Players live.** Moving your own piece. Practice mode has no database, so this needs a short try with a second browser or a friend.
+3. **Players live.** Moving your own piece. Practice mode has no database, so this needs a short try with a second browser or a friend. Built 2027-01-02 (branch `table-players`), with these changes to the plan above (my calls):
+   - A player's move is a request the GM's app checks and carries out, like damage, instead of players writing `tokens`. So there are no `tokens` or `seats` records, and distance and walls really are checked. The cost: the GM's Tiny Tome must be open.
+   - The GM picks which map players see ("Show players"). They keep it while the GM prepares another.
+   - Free movement for players still stops at walls and closed doors. In a fight, doors can be opened only on your turn.
+   - A companion outside the turn order moves on its owner's turn. One set to "view only" can't be moved by players.
 4. **Sight, fog, day and night, and hidden creatures.** Until this is live, the GM should not put secret monsters on a map.
 5. **Spell areas, measuring and pings**, feeding the damage step.
 6. **The full lighting system.** Coloured and carried lights, bright and dim, light from spells.

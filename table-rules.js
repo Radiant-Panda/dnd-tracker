@@ -219,5 +219,5 @@ function cleanStage(raw) {
 function cleanWords(raw) { return { speaker: _trId(raw && raw.speaker), words: _trText(raw && raw.words, 240) }; }
 
 if (typeof module !== 'undefined') {
-  module.exports = { TABLE_GROUNDS, TABLE_LAYERS, layerSize, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, pictureFit, lineUp, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
+  module.exports = { TABLE_GROUNDS, TABLE_LAYERS, layerSize, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, pictureFit, lineUp, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords, _trId, _trText, _trNumber, _trWhole };
 }
