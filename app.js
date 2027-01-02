@@ -98,8 +98,6 @@ function signOut() {
   // Tear down Firestore listeners
   _snapshotUnsubs.forEach(fn => fn());
   _snapshotUnsubs = [];
-  Object.values(_playerCharListeners).forEach(fn => fn());
-  _playerCharListeners = {};
   _pvListeners.forEach(fn => fn());
   _pvListeners = [];
   _stopRequestListener();
@@ -156,6 +154,7 @@ async function _initDataForUser(hasLocalData) {
       _fireDb.collection(`${base}/npcs`).get(),
       _fireDb.collection(`${base}/companions`).get(),
       _fireDb.collection(`${base}/statBlocks`).get(),
+      _dataLoaded(),
     ]);
 
     const oldCards = [];   // cards that still carry their owners' ids: written again below without them
@@ -332,10 +331,11 @@ function _queuePortraitMigration(charId) {
 // Cards come from the database without their owners (see the NPCs part of _writeChangesToFirestore): put them back
 function _fillCompanionOwners() {
   Object.values(db.companions || {}).forEach(c => {
-    const npc = db.npcs?.[c.npcId];
+    const npc = db.npcs?.[c.npcId], clean = _dbSnap.companions[c.id] === JSON.stringify(c);   // filling in the owners is not an edit to save
     if (npc?.companionId === c.id && Array.isArray(npc.ownerCharIds)) c.ownerCharIds = npc.ownerCharIds.slice();
     else if (!Array.isArray(c.ownerCharIds)) c.ownerCharIds = c.ownerCharId ? [c.ownerCharId] : Object.values(db.characters || {}).filter(ch => (ch.companionIds || []).includes(c.id)).map(ch => ch.id);
     c.ownerCharId = c.ownerCharIds[0] || null; delete c.ownerCount;
+    if (clean) _dbSnap.companions[c.id] = JSON.stringify(c);
   });
 }
 
@@ -359,7 +359,6 @@ function _takeSnapshot(data) {
   Object.entries(data.npcs || {}).forEach(([id, npc]) => { _dbSnap.npcs[id] = JSON.stringify(npc); });
   Object.entries(data.companions || {}).forEach(([id, c]) => { _dbSnap.companions[id] = JSON.stringify(c); });
   Object.entries(data.statBlocks || {}).forEach(([id, b]) => { _dbSnap.statBlocks[id] = JSON.stringify(b); });
-  window._dbSnap = _dbSnap; // keep window reference in sync for player listeners
 }
 
 // Debounced Firestore write — called by saveData()
@@ -400,6 +399,14 @@ async function _writePlayersCopies() {
   _shareSent = sent;
   try { await batch.commit(); } catch (e) { if (_shareSent === sent) _shareSent = was; console.warn("[Firestore] The players' copy could not be saved:", e.message); }
 }
+
+// Leaving the page doesn't wait for the timer
+function _saveNow() {
+  if (!_firestoreReady || !_shareReady || IS_PLAYER_VIEW || IS_SETUP_VIEW) return;
+  clearTimeout(_fsWriteTimer); _writeChangesToFirestore(db); if (_shareTimer) { clearTimeout(_shareTimer); _writePlayersCopies(); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') _saveNow(); });
+window.addEventListener('pagehide', _saveNow);
 
 async function _writeChangesToFirestore(data) {
   if (!_firestoreReady) return;
@@ -480,12 +487,15 @@ async function _writeChangesToFirestore(data) {
   });
 
   if (changeCount === 0) return;
+  // Only what was sent counts as saved: more may be typed while it is on its way
+  const sent = { campaigns: curCampaigns, characters: curChars, npcs: curNpcs, companions: curComps, statBlocks: curBlocks }, before = _dbSnap, user = _FS_USER;
+  const changed = Object.entries(sent).flatMap(([kind, now]) => [...new Set([...Object.keys(now), ...Object.keys(before[kind] || {})])].filter(id => now[id] !== (before[kind] || {})[id]).map(id => [kind, id, now[id], (before[kind] || {})[id]]));
   try {
     await batch.commit();
-    _takeSnapshot(data);
+    if (user !== _FS_USER) return;
+    // Unless the database has said something newer about it meanwhile
+    changed.forEach(([kind, id, json, old]) => { if (_dbSnap[kind][id] !== old) return; if (json === undefined) delete _dbSnap[kind][id]; else _dbSnap[kind][id] = json; });
     _shareReady = true; _shareSoon();
-    _syncPlayerLinkedChars();
-
   } catch (e) {
     console.warn('[Firestore] Write failed — data safe in localStorage:', e.message);
   }
@@ -494,156 +504,53 @@ async function _writeChangesToFirestore(data) {
 // ── Firestore → local real-time listeners ────────────────────────────────────
 let _snapshotUnsubs = [];
 
-// Per-character listeners for player-editable chars (keeps GM db in sync with player saves)
-let _playerCharListeners = {};
-
-function _syncPlayerLinkedChars() {
-  if (IS_PLAYER_VIEW || !_fireDb) return;
-  const user = firebase.auth().currentUser;
-  if (!user) return;
-  // Remove listeners for characters that were deleted or had their shareToken revoked
-  Object.keys(_playerCharListeners).forEach(id => {
-    const ch = db.characters[id];
-    if (!ch || !ch.shareToken) {
-      _playerCharListeners[id]();
-      delete _playerCharListeners[id];
-    }
-  });
-  const base = `users/${user.uid}`;
-  Object.entries(db.characters || {}).forEach(([id, ch]) => {
-    if (!ch.shareToken || _playerCharListeners[id]) return;
-    _playerCharListeners[id] = _fireDb
-      .doc(`${base}/characters/${id}`)
-      .onSnapshot(snap => {
-        if (!snap.exists || snap.metadata.hasPendingWrites) return;
-        const fresh = snap.data();
-        if (!fresh) return;
-        // Merge player-owned fields into GM's in-memory db
-        const merged = { ...db.characters[id] };
-        ['combat', 'spells'].forEach(f => {
-          if (fresh[f] !== undefined) merged[f] = fresh[f];
-        });
-        db.characters[id] = merged;
-        // Update snapshot so next GM save doesn't re-overwrite these fields
-        if (window._dbSnap) {
-          window._dbSnap.characters = window._dbSnap.characters || {};
-          window._dbSnap.characters[id] = JSON.stringify(merged);
-        }
-        _shareSoon();
-        renderApp();
-      });
-  });
-}
-
 function _setupFirestoreListeners() {
   if (!_firestoreReady) return;
   // Tear down any existing listeners
   _snapshotUnsubs.forEach(fn => fn());
   _snapshotUnsubs = [];
-  Object.values(_playerCharListeners).forEach(fn => fn());
-  _playerCharListeners = {};
   const base = `users/${_FS_USER}`;
 
-  // Campaigns listener
-  _snapshotUnsubs.push(
-    _fireDb.collection(`${base}/campaigns`).onSnapshot(snap => {
-      if (snap.metadata.hasPendingWrites) return; // ignore local echoes
-      _fromFirestore = true;
-      const remoteCampaigns = {};
-      snap.forEach(doc => { remoteCampaigns[doc.id] = doc.data(); });
-      // Merge: keep remote as source of truth for existing docs, preserve local-only additions
-      const remoteIds = new Set(Object.keys(remoteCampaigns));
-      const merged = [];
-      // Add all remote campaigns (update or new)
-      Object.values(remoteCampaigns).forEach(c => { merged.push(migrateCampaign(c)); });
-      db.campaigns = merged;
-      _takeSnapshot(db);
-      saveData(db); // localStorage only (re-write suppressed by _fromFirestore flag)
-      _fromFirestore = false;
-      _afterRemoteChange();
-      renderApp();
-    }, err => console.warn('[Firestore] Campaigns listener error:', err))
-  );
+  ['campaigns', 'characters', 'npcs', 'companions', 'statBlocks'].forEach(kind => {
+    _snapshotUnsubs.push(_fireDb.collection(`${base}/${kind}`).onSnapshot(snap => _onRemote(kind, snap), err => console.warn(`[Firestore] ${kind} listener error:`, err)));
+  });
+}
 
-  // Characters listener
-  _snapshotUnsubs.push(
-    _fireDb.collection(`${base}/characters`).onSnapshot(snap => {
-      if (snap.metadata.hasPendingWrites) return;
-      _fromFirestore = true;
-      snap.docChanges().forEach(change => {
-        if (change.type === 'removed') {
-          delete db.characters[change.doc.id];
-        } else {
-          const ch = change.doc.data();
-          migrateCharacter(ch);
-          db.characters[ch.id || change.doc.id] = ch;
-        }
-      });
-      _takeSnapshot(db);
-      saveData(db);
-      _fromFirestore = false;
-      _afterRemoteChange();
-      renderApp();
-    }, err => console.warn('[Firestore] Characters listener error:', err))
-  );
-
-  // NPCs listener
-  _snapshotUnsubs.push(
-    _fireDb.collection(`${base}/npcs`).onSnapshot(snap => {
-      if (snap.metadata.hasPendingWrites) return;
-      _fromFirestore = true;
-      snap.docChanges().forEach(change => {
-        if (change.type === 'removed') {
-          delete db.npcs[change.doc.id];
-        } else {
-          const npc = change.doc.data();
-          db.npcs[npc.id || change.doc.id] = npc;
-        }
-      });
-      _fillCompanionOwners();
-      _takeSnapshot(db);
-      saveData(db);
-      _fromFirestore = false;
-      renderApp();
-    }, err => console.warn('[Firestore] NPCs listener error:', err))
-  );
-
-  // Companions listener (players change HP, conditions, uses and art from their view)
-  _snapshotUnsubs.push(
-    _fireDb.collection(`${base}/companions`).onSnapshot(snap => {
-      if (snap.metadata.hasPendingWrites) return;
-      _fromFirestore = true;
-      db.companions = db.companions || {};
-      snap.docChanges().forEach(change => {
-        if (change.type === 'removed') {
-          delete db.companions[change.doc.id];
-        } else {
-          _onCompanionSnapshot(change.doc.data(), change.doc.id);
-        }
-      });
-      _fillCompanionOwners();
-      _takeSnapshot(db);
-      saveData(db);
-      _fromFirestore = false;
-      renderApp();
-    }, err => console.warn('[Firestore] Companions listener error:', err))
-  );
-
-  // The GM's own stat blocks (another of their devices may have changed one)
-  _snapshotUnsubs.push(
-    _fireDb.collection(`${base}/statBlocks`).onSnapshot(snap => {
-      if (snap.metadata.hasPendingWrites) return;
-      _fromFirestore = true;
-      db.statBlocks = db.statBlocks || {};
-      snap.docChanges().forEach(change => {
-        if (change.type === 'removed') delete db.statBlocks[change.doc.id]; else db.statBlocks[change.doc.id] = change.doc.data();
-      });
-      _takeSnapshot(db);
-      saveData(db);
-      _fromFirestore = false;
-      renderApp();
-    }, err => console.warn('[Firestore] Stat blocks listener error:', err))
-  );
+// Something changed in the database: another device, a player, or a setup link. Edits made here that are still waiting
+// to be saved are joined with it (mergeChanges) and stay marked as unsaved, so they are written next.
+// _dbSnap holds each record as the database last had it; only records that differ from it are written.
+function _onRemote(kind, snap) {
+  const changes = snap.docChanges().filter(c => !c.doc.metadata.hasPendingWrites);   // our own writes, echoed back
+  if (!changes.length) return;
+  const id = d => d.data().id || d.id;
+  _fromFirestore = true;
+  changes.forEach(c => (c.type === 'removed' ? _remoteGone(kind, c.doc.id) : _remoteRecord(kind, id(c.doc), c.doc.data())));
+  if (kind === 'npcs' || kind === 'companions') _fillCompanionOwners();
+  saveData(db); // this browser's copy only
+  _fromFirestore = false;
+  _afterRemoteChange();
+  _debouncedFirestoreWrite(db);   // writes nothing if nothing is waiting
+  renderApp();
+}
+function _localRecord(kind, id) { return kind === 'campaigns' ? db.campaigns.find(c => c.id === id) : (db[kind] = db[kind] || {})[id]; }
+function _remoteGone(kind, id) {
+  delete _dbSnap[kind][id];
+  if (kind === 'campaigns') db.campaigns = db.campaigns.filter(c => c.id !== id); else delete db[kind][id];
+}
+function _remoteRecord(kind, id, theirs) {
+  const mine = _localRecord(kind, id), was = _dbSnap[kind][id];
+  if (kind === 'campaigns') migrateCampaign(theirs);
+  if (kind === 'characters') migrateCharacter(theirs);
+  if (kind === 'companions') {
+    theirs = sanitizeCompanion({ ...theirs, id }, CONDITIONS); delete theirs.ownerCount;
+    if (mine) { theirs.ownerCharIds = was ? JSON.parse(was).ownerCharIds : mine.ownerCharIds; theirs.ownerCharId = theirs.ownerCharIds?.[0] || null; }   // not on the card in the database
+  }
+  const json = _dbSnap[kind][id] = JSON.stringify(theirs);
+  if (!mine && was !== undefined) return;   // deleted here; the delete is still waiting to be sent
+  const unsaved = mine && JSON.stringify(mine) !== was, next = unsaved ? mergeChanges(was && JSON.parse(was), mine, JSON.parse(json)) : theirs;
+  if (kind === 'companions') _onCompanionSnapshot(next, id);
+  else if (kind === 'campaigns') { const at = db.campaigns.findIndex(c => c.id === id); if (at < 0) db.campaigns.push(next); else db.campaigns[at] = next; }
+  else db[kind][id] = next;
 }
 
 // ── Async init — sets up Firebase and auth listener ─────────────────────────
@@ -1133,7 +1040,6 @@ function showCampaign(id, tab) {
   currentView = 'campaign'; currentCampaignId = id; currentCharId = null; currentNpcId = null;
   if (tab) { const c = db.campaigns.find(c => c.id === id); if (c) c.campaignTab = tab; }
   renderBreadcrumb(); renderApp();
-  _syncPlayerLinkedChars();
 }
 function showCharacter(id) {
   currentView = 'character'; currentCharId = id;
@@ -1632,7 +1538,7 @@ function makeCompanion(npcId, owners, more = {}) {
   const rec = Object.assign(buildCompanionRecord(npc, ids, _npcCampaign(npc)?.id || currentCampaignId, _newCompanionId(), uid() + uid()), more);
   db.companions[rec.id] = rec;
   ids.forEach(id => { const ch = db.characters[id]; ch.companionIds = [...(ch.companionIds || []), rec.id]; });
-  npc.companionId = rec.id;
+  npc.companionId = rec.id; npc.ownerCharIds = ids.slice();
   // Anyone already fighting as the NPC keeps their place, now as the companion
   db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.npcId === npcId) { rec.conditions = JSON.parse(JSON.stringify(cb.conditions || [])); delete cb.npcId; cb.companionId = rec.id; cb.type = 'companion'; } }));
   saveData(db); renderApp();
@@ -1650,6 +1556,7 @@ function _setOwners(comp, ids, wholeParty) {
     comp = rec;
   }
   comp.ownerCharIds = now; comp.ownerCharId = now[0] || null; comp.wholeParty = !!wholeParty;
+  if (db.npcs[comp.npcId]) db.npcs[comp.npcId].ownerCharIds = now.slice();   // kept there, see _writeChangesToFirestore
   new Set([...was, ...now]).forEach(id => {
     const ch = db.characters[id]; if (!ch) return;
     const rest = (ch.companionIds || []).filter(x => x !== oldId && x !== comp.id);

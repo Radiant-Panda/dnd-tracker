@@ -3,42 +3,13 @@
 //   cd tests && npm i --no-save puppeteer-core@23 && node player-copy.browser.test.js
 const { launch, openApp } = require('./browser');
 const { installSample } = require('./sample-campaign');
-const path = require('path');
-const APP = 'file:///' + path.join(__dirname, '..', 'index.html').replace(/\\/g, '/');
-
-// Stands in for the Firebase SDK. window.__docs is the database; window.__deny(path) says what the rules refuse.
-function fakeFirebase() {
-  const docs = window.__docs = window.__docs || {}, reads = window.__reads = [], subs = [], copy = x => JSON.parse(JSON.stringify(x));
-  const refuse = p => window.__locked && (/^users\/[^/]+\/campaigns\/[^/]+$/.test(p));
-  const snap = p => ({ id: p.split('/').pop(), exists: p in docs, data: () => docs[p] && copy(docs[p]), metadata: { hasPendingWrites: false } });
-  const tell = p => subs.filter(s => s.on && s.p === p).forEach(s => s.cb(snap(p)));
-  const put = (p, d) => { docs[p] = copy(d); tell(p); }, del = p => { delete docs[p]; tell(p); }, sleep = () => new Promise(r => setTimeout(r, 1));
-  const merge = (p, d) => { if (!(p in docs)) throw new Error('missing'); const o = copy(docs[p]); Object.entries(d).forEach(([k, v]) => { if (v && v.__del) delete o[k]; else o[k] = v && v.__union ? [...new Set([...(o[k] || []), v.__union])] : v; }); put(p, o); };
-  window.__put = put;
-  const doc = p => ({ path: p, collection: c => col(`${p}/${c}`),
-    get: async () => { await sleep(); reads.push(p); if (refuse(p)) throw Object.assign(new Error('denied'), { code: 'permission-denied' }); return snap(p); },
-    set: async d => put(p, d), update: async d => merge(p, d), delete: async () => del(p),
-    onSnapshot: (cb, err) => { const s = { p, cb, on: true }; reads.push(p); setTimeout(() => { if (!s.on) return; if (refuse(p)) { s.on = false; if (err) err(new Error('denied')); } else { subs.push(s); cb(snap(p)); } }, 1); return () => { s.on = false; }; } });
-  const col = c => { const all = () => { const list = Object.keys(docs).filter(p => p.startsWith(c + '/') && !p.slice(c.length + 1).includes('/')).map(snap); return { empty: !list.length, docs: list, forEach: f => list.forEach(f), docChanges: () => [], metadata: { hasPendingWrites: false } }; };
-    return { doc: id => doc(`${c}/${id}`), get: async () => all(), where: () => col(c + '/none'), onSnapshot: cb => { setTimeout(() => cb(all()), 1); return () => {}; } }; };
-  const db = { doc, collection: col, settings() {}, enablePersistence: async () => {}, batch: () => { const ops = []; return { set: (r, d) => ops.push(() => put(r.path, d)), update: (r, d) => ops.push(() => merge(r.path, d)), delete: r => ops.push(() => del(r.path)), commit: async () => { window.__commits = (window.__commits || 0) + 1; ops.forEach(f => f()); } }; } };
-  const auth = { currentUser: { uid: window.__uid, isAnonymous: window.__uid !== 'gm' }, signInAnonymously: async () => {}, onAuthStateChanged: cb => setTimeout(() => cb(auth.currentUser), 1), signOut: async () => {}, setPersistence: async () => {} };
-  const firestore = () => db; firestore.FieldValue = { arrayUnion: v => ({ __union: v }), serverTimestamp: () => 1, delete: () => ({ __del: 1 }) }; const authFn = () => auth; authFn.Auth = { Persistence: { LOCAL: 1 } }; authFn.GoogleAuthProvider = function () {};
-  window.firebase = { apps: [], initializeApp() { this.apps.push(1); return {}; }, app: () => ({}), firestore, auth: authFn, storage: () => ({ ref: () => ({}) }) };
-}
+const { pageOpener } = require('./fake-firebase');
 
 (async () => {
   const b = await launch(), out = [], errs = [];
   setTimeout(async () => { out.forEach(l => console.log(l)); console.log('FAIL took longer than 80 seconds'); await b.close(); process.exit(1); }, 80000).unref();
   const check = (name, ok, detail) => out.push((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '  → ' + String(JSON.stringify(detail)).slice(0, 400)));
-  const open = async (query, { docs = {}, locked = false, uid = 'player', local = null } = {}) => {
-    const ctx = await b.createBrowserContext(), pg = await ctx.newPage(); pg.on('pageerror', e => errs.push(e.message));
-    await pg.setRequestInterception(true);
-    pg.on('request', q => (/firebase/.test(q.url()) && /^https?:/.test(q.url()) ? q.respond({ status: 200, contentType: 'text/javascript', body: '' }) : q.continue()));
-    await pg.evaluateOnNewDocument(`window.__docs=${JSON.stringify(docs)};window.__locked=${locked};window.__uid=${JSON.stringify(uid)};${local ? `localStorage.setItem('dnd_tracker_v1',${JSON.stringify(local)});localStorage.setItem('dnd_tracker_v1_backup',${JSON.stringify(local)});` : ''}(${fakeFirebase})();`);
-    await pg.goto(APP + query, { waitUntil: 'load' }); await new Promise(r => setTimeout(r, 1500)); return pg;
-  };
-  const closePage = pg => pg.browserContext().close();
+  const open = pageOpener(b, errs), closePage = pg => pg.browserContext().close();
 
   // The sample campaign as it sits in the database, with words that must never reach a player
   const maker = await b.newPage(); await openApp(maker); await installSample(maker);
