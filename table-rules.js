@@ -2,7 +2,7 @@
 // Pure logic (no DOM) for the 3D map: how big a piece is, how far it can walk, where it fits,
 // and cleaning map records before anything uses them. Squares are 5 ft; x runs across, z down.
 
-const TABLE_GROUNDS = ['grass', 'stone', 'sand', 'snow', 'forest', 'picture'];
+const TABLE_GROUNDS = ['grass', 'stone', 'sand', 'snow', 'forest', 'rock', 'picture'];
 const TABLE_SIZES = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
 // Straight steps first, so a path only turns when it has to
 const _TR_STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -34,6 +34,13 @@ function pieceSquares({ x, z, size }) {
   return out;
 }
 
+// What stops people is one set of keys: 'x,z' for a whole square, 'x,z|t' for a thin wall along the top of a square
+// and 'x,z|s' for one along its left side (mapBlocked in table-build-rules.js). True when a thin wall runs through this block of squares.
+function _trSplit(blocked, x, z, w, h) {
+  for (let b = z; b < z + h; b++) for (let a = x; a < x + w; a++)
+    if (a > x && blocked.has(squareKey(a, b) + '|s') || b > z && blocked.has(squareKey(a, b) + '|t')) return true;
+  return false;
+}
 // Squares a piece can't stand on: walls, and everyone else who is still up
 function _trTaken(piece, others, blocked) {
   const taken = new Set(blocked);
@@ -42,7 +49,7 @@ function _trTaken(piece, others, blocked) {
 }
 function _trFree(size, x, z, board, taken) {
   if (x < 0 || z < 0 || x + size > board.w || z + size > board.h) return false;
-  return pieceSquares({ x, z, size }).every(([a, b]) => !taken.has(squareKey(a, b)));
+  return pieceSquares({ x, z, size }).every(([a, b]) => !taken.has(squareKey(a, b))) && !_trSplit(taken, x, z, size, size);
 }
 
 function fitsAt(piece, x, z, board, others, blocked) {
@@ -61,6 +68,7 @@ function reachable(piece, feet, board, others, blocked) {
     for (const [dx, dz] of _TR_STEPS) {
       const nx = x + dx, nz = z + dz, key = squareKey(nx, nz);
       if (found.has(key) || !_trFree(size, nx, nz, board, taken)) continue;
+      if (_trSplit(blocked, Math.min(x, nx), Math.min(z, nz), size + Math.abs(dx), size + Math.abs(dz))) continue;
       if (dx && dz && !(_trFree(size, nx, z, board, blocked) && _trFree(size, x, nz, board, blocked))) continue;
       found.set(key, { feet: cost, from });
       queue.push([nx, nz]);
@@ -95,6 +103,22 @@ function pictureBoard(across, width, height) {
   return { w, h: _trWhole(w * ratio, 4, 40, 16) };
 }
 
+// across: how many squares wide the whole picture is, in parts of a square too. The board is the nearest whole number.
+function pictureFit(across, nudgeX, nudgeZ, width, height) {
+  const ratio = width > 0 && height > 0 ? height / width : 1, a = Math.min(_trNumber(across, 4, 40, 22), Math.max(4, 40 / ratio));
+  return { across: a, nudgeX, nudgeZ, w: _trWhole(a + nudgeX, 4, 40, 22), h: _trWhole(a * ratio + nudgeZ, 4, 40, 16) };
+}
+// A box was drawn over count squares (across) of the picture. Gives the size and nudges that make the grid fall on them,
+// or null when that can't be right. Both sides of the box are used, so a shaky hand matters less.
+function lineUp(map, pic, box, count) {
+  const wide = Math.abs(box.x1 - box.x0), deep = Math.abs(box.z1 - box.z0), ratio = pic.h / pic.w; if (!(count >= 1) || !(wide > .2) || !(deep > .2)) return null;
+  const rows = Math.max(1, Math.round(deep / (wide / count))), size = (wide + deep) / (count + rows), across = (map.across || map.w) / size;
+  if (!(across >= 4 && across <= 40.49 && across * ratio <= 40.49)) return null;
+  const nudge = (a, b, was, n) => { const first = ((a + b) / 2 - was) / size - n / 2; return Math.round(first) - first; };   // how far the first line is from a whole square
+  const nudgeX = nudge(box.x0, box.x1, map.nudgeX, count), nudgeZ = nudge(box.z0, box.z1, map.nudgeZ, rows);
+  return { across, nudgeX, nudgeZ, w: _trWhole(across + nudgeX, 4, 40, 22), h: _trWhole(across * ratio + nudgeZ, 4, 40, 16) };
+}
+
 // A shown picture: whole, as big as fits, at most 2.5 times its real size
 function fitPicture(picW, picH, boxW, boxH) {
   const k = Math.max(0, Math.min(boxW / picW, boxH / picH, 2.5));
@@ -118,17 +142,32 @@ function _trWhole(value, min, max, fallback) { return Math.round(_trNumber(value
 // Ids end up in onclick handlers and record names, so only plain characters pass
 function _trId(value) { return typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value) ? value : ''; }
 
+// What is built on a map, one letter a square, rows joined by '/', '' when there is nothing. Because the rows are
+// kept apart, a board can get bigger or smaller and everything stays where it was. The letters are in table-build-rules.js.
+const TABLE_LAYERS = {
+  floor: 'gpwstocmrnul', things: 'wdoultrpbcksehafBPWCHQ789TijnyNxzAEKRLSDMVmOYgqXvGJUZ123456' + 'αβγδεζηθικλμνξπρστφχψωΓΔΘΛΞΠΣΦΨΩбгджзцшщюя',
+  tops: 'wdoulBPWHFIQ789', sides: 'wdoulBPWHFIQ789', turns: 'nesw', rugs: 'rbgonk',
+};
+function layerSize(map, layer) { return [map.w + (layer === 'sides' ? 1 : 0), map.h + (layer === 'tops' ? 1 : 0)]; }
+function _trLayer(text, layer, board) {
+  if (typeof text !== 'string' || !text) return '';
+  const [w, h] = layerSize(board, layer), from = text.slice(0, 4000).split('/'), rows = [];
+  for (let z = 0; z < h; z++) { let row = ''; for (let x = 0; x < w; x++) { const c = (from[z] || '')[x]; row += c && TABLE_LAYERS[layer].includes(c) ? c : '.'; } rows.push(row); }
+  const clean = rows.join('/'); return /[^./]/.test(clean) ? clean : '';
+}
+
 // Nudges line a picture up with the grid, in fractions of a square
 function cleanMap(raw) {
-  const r = raw && typeof raw === 'object' ? raw : {};
+  const r = raw && typeof raw === 'object' ? raw : {}, size = { w: _trWhole(r.w, 4, 40, 22), h: _trWhole(r.h, 4, 40, 16) }, across = r.ground === 'picture' ? _trNumber(r.across, 4, 40.5, 0) : 0;
   return {
     name: (typeof r.name === 'string' && r.name.trim().slice(0, 80)) || 'New map',
-    w: _trWhole(r.w, 4, 40, 22),
-    h: _trWhole(r.h, 4, 40, 16),
+    ...size,
     ground: TABLE_GROUNDS.includes(r.ground) ? r.ground : 'grass',
     picture: _trId(r.picture),
+    ...(across ? { across } : {}),
     nudgeX: _trNumber(r.nudgeX, -0.5, 0.5, 0),
     nudgeZ: _trNumber(r.nudgeZ, -0.5, 0.5, 0),
+    ...Object.fromEntries(Object.keys(TABLE_LAYERS).map(k => [k, _trLayer(r[k], k, size)])),
   };
 }
 
@@ -180,5 +219,5 @@ function cleanStage(raw) {
 function cleanWords(raw) { return { speaker: _trId(raw && raw.speaker), words: _trText(raw && raw.words, 240) }; }
 
 if (typeof module !== 'undefined') {
-  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
+  module.exports = { TABLE_GROUNDS, TABLE_LAYERS, layerSize, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, pictureFit, lineUp, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
 }

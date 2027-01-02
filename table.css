@@ -44,6 +44,11 @@
 .tbl-maps .cbt-tools { margin-top: 0.6rem; } .tbl-maps label.btn { cursor: pointer; } .tbl-maps input[type="file"] { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; }
 .tbl-card-pic { position: relative; flex: none; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: none; cursor: pointer; color: #fff; } .tbl-card-pic small { position: absolute; inset: auto 0 0; padding: 2px 0; font: 500 0.85rem var(--reading); background: color-mix(in srgb, var(--bg) 82%, transparent); }
 
+/* Building: the buttons are pictures of the real things */
+.bld-seg { margin: 0.7rem 0 0; } .bld-seg button { flex: 1; } .bld-pages { flex-wrap: wrap; } .bld-pages button { flex: 1 0 30%; } .bld-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; margin-top: 0.9rem; } .bld-tiles.two { grid-template-columns: 1fr 1fr; }
+.bld-tile { align-self: start; padding: 0; border: 0; background: none; font: 500 0.92rem/1.2 var(--reading); color: color-mix(in srgb, var(--text-dim) 45%, #fff); cursor: pointer; } .bld-tile i { display: grid; place-items: center; height: 82px; margin-bottom: 5px; border-radius: 12px; overflow: hidden; background: var(--surface); font: 500 1.9rem var(--reading); } .bld-tiles.two .bld-tile i { height: 112px; } .bld-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bld-tile:hover { color: #fff; } .bld-tile:hover i { box-shadow: 0 0 0 2px #fff8; } .bld-tile[aria-pressed="true"] { color: var(--gold-lt); font-weight: 700; } .bld-tile[aria-pressed="true"] i { box-shadow: 0 0 0 3px var(--gold); }
+
 /* Scene pictures, in the drawer */
 .tbl-scene { display: flex; gap: 0.8rem; } .tbl-scene > img { flex: none; width: 96px; height: 72px; object-fit: contain; border-radius: 8px; background: var(--bg); } .tbl-scene > div { flex: 1; min-width: 0; } .tbl-scenes > p { margin: -0.3rem 0 1rem; }
 .tbl-scene input { width: 100%; padding: 0.3rem 0.4rem; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font: 700 1.05rem var(--reading); color: #fff; }
@@ -64,7 +69,7 @@
   .tbl-top, .tbl.has-side .tbl-top { left: 8px; right: 8px; top: 8px; gap: 8px; } .tbl-round { display: none; } .tbl-turns { flex: 1; } .tbl-who { width: 50px; } .tbl-who .tbl-pic { height: 56px; } .tbl-who.now { width: 58px; } .tbl-who.now .tbl-pic { height: 66px; } .tbl-top > .btn { margin-top: 10px; }
   .tbl-rail { left: 8px; right: 8px; top: auto; bottom: 8px; transform: none; flex-direction: row; overflow-x: auto; scrollbar-width: none; } .tbl-rail button { flex: none; }
   .tbl-card, .tbl.has-side .tbl-card { left: 8px; right: 8px; bottom: 88px; transform: none; max-width: none; gap: 10px; flex-wrap: wrap; } .tbl-card .tbl-pic { width: 52px; height: 64px; } .tbl-card-main { flex: 1; min-width: 120px; }
-  .tbl-tray, .tbl.has-side .tbl-tray { left: 8px; bottom: auto; top: 190px; width: 68px; } .tbl-tray p { display: none; } .tbl.has-side .tbl-card { display: none; } .tbl-drawer { left: 8px; right: 8px; top: auto; bottom: 88px; width: auto; max-width: none; max-height: 60%; } .tbl-notes { top: 170px; left: 8px; width: calc(100vw - 16px); }
+  .tbl-tray, .tbl.has-side .tbl-tray { left: 8px; bottom: auto; top: 190px; width: 68px; } .tbl-tray p { display: none; } .tbl.has-side .tbl-card { display: none; } .tbl-drawer { left: 8px; right: 8px; top: auto; bottom: 88px; width: auto; max-width: none; max-height: 60%; } .tbl-drawer:has(.tbl-build) { max-height: 42%; } .tbl-notes { top: 170px; left: 8px; width: calc(100vw - 16px); }
 }
 
 /* ── What everyone sees: a scene picture, and who is speaking (table-stage.js). Over the page, under windows. ── */

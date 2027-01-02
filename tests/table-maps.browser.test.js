@@ -47,6 +47,35 @@ const { check, end } = checker();
     const again = await pg.evaluate(async () => ({ m: tableView.map(), k: (await kept()).maps[tableView.map().id] }));
     check('squares across and the nudges change the grid and are remembered', g0 !== g1 && again.m.w === 28 && again.m.h === 21 && again.k.nudgeX === .25 && again.k.nudgeZ === -.4, again);
 
+    // ── lining up: squares of 50, the first lines 20 and 35 in, on a picture of 1200 by 900: 24 squares across ──
+    const grid = await file('grid.png', 1200, 900, "g.fillStyle='#ccc';g.fillRect(0,0,w,h);g.fillStyle='#000';for(let x=20;x<w;x+=50)g.fillRect(x-1,0,2,h);for(let y=35;y<h;y+=50)g.fillRect(0,y-1,w,2)");
+    await (await pg.$('#tbl-map-file')).uploadFile(grid);
+    await pg.evaluate(async () => { await until(() => tableView.map().name.includes('grid') && tableView.map().shown, 20000); await still(); if (!$('.tbl-lineup')) openMaps(); });
+    const before = await pg.evaluate(() => { const m = tableView.map(); return { w: m.w, across: m.across, ground: tableView.ground() }; });
+    await pg.evaluate(async () => { $('.tbl-lineup').click(); await still(); tableView.look({ flat: true, dist: 24, x: 0, z: 0 }); await still(); });
+    const clean = await pg.evaluate(() => ({ ground: tableView.ground(), fit: [...document.querySelectorAll('.tbl-line button')].map(b => b.textContent).join(), flat: tableView.camera().flat }));
+    check('lining up looks from above, hides the grid and waits for a box', clean.ground !== before.ground && clean.fit === 'Cancel' && clean.flat, clean.fit);
+    // From picture pixels to the screen, before the grid fits
+    const px = (x, y) => pg.evaluate((x, y) => tableView.pointToScreen(x / 1200 * (tableView.map().across || tableView.map().w), y / 1200 * (tableView.map().across || tableView.map().w)), x, y);
+    const draw = async (a, b2) => { const p = await px(...a), q = await px(...b2); await pg.mouse.move(p.x, p.y); await pg.mouse.down(); await pg.mouse.move((p.x + q.x) / 2, q.y, { steps: 3 }); await pg.mouse.move(q.x, q.y, { steps: 3 }); await pg.mouse.up(); await pg.evaluate(() => still()); };
+    const tap = await px(400, 400); await pg.mouse.click(tap.x, tap.y); check('a tap is not a box', await pg.evaluate(() => !$('#tbl-line-n') && !!$('.tbl-line')));
+    await draw([320, 285], [620, 535]);
+    check('after a box it asks how many squares that is', await pg.evaluate(() => +$('#tbl-line-n')?.value >= 5), await pg.evaluate(() => $('#tbl-line-n')?.value));
+    const wrong = await pg.evaluate(() => { window.said = []; const was = showToast; showToast = h => said.push(h); $('#tbl-line-n').value = '40'; press($('.tbl-line'), 'Fit the grid'); showToast = was; return { said: said.join(), open: !!$('.tbl-line'), w: tableView.map().w }; });
+    check('a number that cannot be right is refused and the tool stays open', /40/.test(wrong.said) && wrong.open && wrong.w === before.w, wrong);
+    if (process.env.SHOTS) await pg.screenshot({ path: path.join(process.env.SHOTS, 'line-box.png') });
+    const fitted = await pg.evaluate(async () => { $('#tbl-line-n').value = '6'; press($('.tbl-line'), 'Fit the grid'); await still(); const m = tableView.map(), k = (await kept()).maps[m.id]; return { across: m.across, nx: m.nudgeX, nz: m.nudgeZ, w: m.w, kept: k.across === m.across && k.nudgeX === m.nudgeX, open: !!$('.tbl-line'), box: $('#tbl-w').value }; });
+    const off = [[20, fitted.nx], [35, fitted.nz]].map(([p, n]) => p / 1200 * fitted.across + n).map(v => Math.abs(v - Math.round(v)));
+    check('the grid lands on the squares of the picture, and is saved', Math.abs(fitted.across - 24) < .15 && off.every(o => o < .08) && fitted.kept && !fitted.open, { fitted, off });
+    if (process.env.SHOTS) await pg.screenshot({ path: path.join(process.env.SHOTS, 'line-done.png') });
+    const undone = await pg.evaluate(async () => { const b = t => $$('.tbl-rail button').find(x => x.textContent.trim().startsWith(t)); b('Build').click(); await still(); const can = !b('Undo').disabled; b('Undo').click(); await still(); const m = tableView.map(); return { can, across: m.across, w: m.w, nx: m.nudgeX }; });
+    check('Undo in Build takes the lining up back', undone.can && undone.across === before.across && undone.w === before.w && undone.nx === 0, { undone, before: before.w });
+    const ready = await pg.evaluate(async () => { const id = tableView.map().id; fillTableMap('tavern'); const asked = !!$('#modal-content .btn-danger') && tableView.map().ground === 'picture'; $('#modal-content .btn-danger').click(); await until(() => tableView.map().ground === 'grass'); $$('.tbl-rail button').find(x => x.textContent.trim().startsWith('Undo')).click(); await until(() => tableView.map().ground === 'picture' && tableView.map().shown); return { asked, back: tableView.map().id === id && !!tableView.map().shown }; });
+    check('a ready-made map asks before replacing a picture, and Undo brings the picture back', ready.asked && ready.back, ready);
+    const left = await pg.evaluate(async () => { const openMaps = () => $$('.tbl-rail button').find(x => x.textContent.trim().startsWith('Maps')).click(); openMaps(); $('.tbl-lineup').click(); await still(); $$('.tbl-rail button').find(x => x.textContent.trim().startsWith('Build')).click(); await still(); openMaps(); return { open: !!$('.tbl-line'), list: !!$('.tbl-lineup') }; });
+    check('going to another drawer closes the tool', !left.open && left.list, left);
+    await pg.evaluate(async () => { press($('.tbl-map.on'), 'Delete'); $('#modal-content .btn-danger').click(); await until(() => !tableView.map().name.includes('grid')); useTableMap(tableView.maps().find(m => m.ground === 'picture').id); await until(() => tableView.map().shown); await still(); });
+
     fs.writeFileSync(tmp('broken.png'), 'not a picture'); made.push(tmp('broken.png'));
     await pg.evaluate(() => { openMaps(); window.said = []; showToast = h => said.push(h); window.before = [tableView.map().id, $$('.tbl-map').length].join(); });
     await (await pg.$('#tbl-map-file')).uploadFile(tmp('broken.png')); await pg.evaluate(() => until(() => said.length > 1));

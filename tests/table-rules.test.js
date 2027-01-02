@@ -143,6 +143,35 @@ test('a picture keeps its shape on the board, within the limits', () => {
   assert.deepStrictEqual(T.pictureBoard(NaN, 0, 0), { w: 22, h: 22 });
 });
 const PNG = 'data:image/png;base64,AAAA';
+// ── lining a picture up ──
+test('a box over squares in the picture fits the grid to them, whatever the margin', () => {
+  // The picture is 1000 by 800: squares of 40, the first line 25 from the left and 10 from the top
+  for (const across of [22, 17.3, 31]) for (const [nx, nz] of [[0, 0], [.3, -.45]]) {
+    const old = 1000 / across, on = (px, py) => [px / old + nx, py / old + nz], [x0, z0] = on(25 + 40 * 3, 10 + 40 * 2), [x1, z1] = on(25 + 40 * 8, 10 + 40 * 6);
+    const m = T.lineUp({ w: Math.round(across), h: 18, across, nudgeX: nx, nudgeZ: nz }, { w: 1000, h: 800 }, { x0: x1, z0, x1: x0, z1 }, 5);
+    assert.ok(Math.abs(m.across - 25) < 1e-9, 'size ' + m.across);
+    for (const [px, axis] of [[25, 'nudgeX'], [10, 'nudgeZ']]) { const line = px / 40 + m[axis]; assert.ok(Math.abs(line - Math.round(line)) < 1e-9, axis); assert.ok(Math.abs(m[axis]) <= .5); }
+    assert.deepStrictEqual([m.w, m.h], [Math.round(25 + m.nudgeX), Math.round(20 + m.nudgeZ)]);
+  }
+});
+test('a shaky box still lands close, and the longer the box the closer', () => {
+  const m = T.lineUp({ w: 22, h: 16, nudgeX: 0, nudgeZ: 0 }, { w: 2200, h: 1600 }, { x0: 2.05, z0: 3.04, x1: 12.02, z1: 10.95 }, 10);
+  assert.ok(Math.abs(m.across - 22) < .15 && Math.abs(m.nudgeX) < .1 && Math.abs(m.nudgeZ) < .1, JSON.stringify(m));
+});
+test('a box that cannot be right is refused', () => {
+  const at = { w: 22, h: 16, nudgeX: 0, nudgeZ: 0 }, pic = { w: 1100, h: 800 };
+  assert.strictEqual(T.lineUp(at, pic, { x0: 1, z0: 1, x1: 2, z1: 2 }, 9), null, 'more than 40 squares');
+  assert.strictEqual(T.lineUp(at, pic, { x0: 0, z0: 0, x1: 20, z1: 15 }, 1), null, 'fewer than 4');
+  assert.strictEqual(T.lineUp(at, pic, { x0: 1, z0: 1, x1: 1.05, z1: 4 }, 1), null, 'no width');
+  assert.strictEqual(T.lineUp(at, pic, { x0: 1, z0: 1, x1: 4, z1: 4 }, NaN), null);
+});
+test('a map keeps the size of its picture in parts of a square; other maps have none', () => {
+  assert.strictEqual(T.cleanMap({ ground: 'picture', across: 24.37 }).across, 24.37);
+  assert.ok(!('across' in T.cleanMap({ ground: 'picture', across: 'x' }))); assert.ok(!('across' in T.cleanMap({ ground: 'grass', across: 20 })));
+  assert.deepStrictEqual(T.pictureFit(24.4, 0, 0, 1000, 500), { across: 24.4, nudgeX: 0, nudgeZ: 0, w: 24, h: 12 });
+  assert.deepStrictEqual(T.pictureFit(40, 0, 0, 1000, 2000), { across: 20, nudgeX: 0, nudgeZ: 0, w: 20, h: 40 });
+});
+
 test('a picture record holds an embedded picture and nothing else', () => {
   assert.deepStrictEqual(T.cleanPicture({ name: 'Inn', data: PNG, w: 40, h: 30.4, cutOut: 1, evil: 'x' }), { name: 'Inn', data: PNG, w: 40, h: 30, cutOut: true });
   for (const data of ['https://tracker.example/a.png', 'data:image/svg+xml;base64,AAAA', PNG + '"onload=x', '', undefined, 'data:image/png;base64,' + 'A'.repeat(950000)]) assert.strictEqual(T.cleanPicture({ data, w: 1, h: 1 }), null);
