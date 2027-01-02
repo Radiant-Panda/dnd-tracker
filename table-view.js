@@ -1,0 +1,673 @@
+// ── Tabletop View ────────────────────────────────────────────────────────────
+// The Tabletop section of a campaign: the 3D scene and the controls around it. Who is fighting, HP, conditions and turns
+// are always read from the fight; the map only knows where everyone stands (table-store.js).
+//
+// There is one canvas for as long as the page is open. renderApp() replaces the page's HTML, so mountTable() puts
+// that canvas back afterwards. Nothing is drawn unless something changed: every change calls draw().
+
+// ── Who is who ──
+// Characters and companions keep their place on a map from one fight to the next, so their piece is named after them
+function _pieceId(cb) {
+  return cb.charId ? 'pc-' + cb.charId : cb.companionId ? 'co-' + cb.companionId : cb.ownCompanion ? 'oc-' + cb.ownCompanion.companionId : cb.id;
+}
+function _rowSpeed(cb) { const ch = db.characters[cb.charId]; return ch ? walkSpeed(ch.combat?.speed) : walkSpeed(_rowStatBlock(cb)?.speed); }
+function _rowSize(cb) { return cb.charId ? 1 : pieceSize(_rowStatBlock(cb)?.size); }
+// "Dire Wolf|XMM" for anything that has, or can be given, a monster's picture
+function _rowMonster(cb) {
+  if (cb.charId || cb.type === 'player') return '';
+  const own = _ownForRow(cb); if (own) return own.oc.templateKey || '';
+  if (cb.monster) return cb.monster;
+  const linked = (db.companions || {})[cb.companionId] || db.npcs[cb.npcId];
+  return artFind(linked ? linked.statSource : String(cb.name || '').replace(/ \d+$/, ''));
+}
+
+// ── The page around the canvas ──
+let _tblSide = '';   // what the drawer shows: '', 'panel', 'fight', 'maps' or 'scenes'
+function toggleTableSide(side) { _tblSide = _tblSide === side ? '' : side; renderApp(); }
+
+const _TBL_ICONS = {
+  free: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
+  undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
+  scenes: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M16 9.500h.01"/>',
+  speak: '<path d="M4 5h16v11h-8l-5 4v-4H4zM8 9h8M8 12h5"/>',
+  above: '<path d="M12 3v11M8 10l4 4 4-4M4 17l8 4 8-4"/>',
+  fight: '<path d="M5 4l11 11M19 4L8 15M4 14l6 6M20 14l-6 6"/>',
+};
+function _railButton(icon, label, call, { on, badge, off } = {}) {
+  return `<button data-k="rail-${icon}" onclick="${call}"${on === undefined ? '' : ` aria-pressed="${!!on}"`}${off ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${_TBL_ICONS[icon]}</svg>${label}${badge ? `<span class="req-count">${badge}</span>` : ''}</button>`;
+}
+function _tableTurnsHtml(init, sel) {
+  const active = (init.currentIndex || 0) % init.combatants.length;
+  return init.combatants.map((cb, i) => {
+    const part = cb.maxHP > 0 ? Math.max(0, Math.min(1, cb.hp / cb.maxHP)) : 1;
+    return `<button class="tbl-who${i === active ? ' now' : ''}${i === sel ? ' sel' : ''}${cb.maxHP > 0 && cb.hp <= 0 ? ' is-down' : ''}" data-k="who-${esc(cb.id)}"${i === active ? ' aria-current="true"' : ''} title="${esc(cb.name)}" onclick="tableView.select('${esc(jsStr(cb.id))}')">
+      <span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}<i style="width:${(part * 100).toFixed(1)}%" class="${part <= .5 ? 'is-low' : ''}"></i></span><span class="tbl-who-name">${esc(cb.name)}</span></button>`;
+  }).join('');
+}
+// i is -1 for a party member who stands on the map while there is no fight
+function _tableCardHtml(cb, i) {
+  const marks = i < 0 ? '' : _conditionRowHtml(i, cb.conditions, { ..._condOpts(cb), noAdd: true }), m = tableView.movement(cb), id = esc(jsStr(_pieceId(cb)));
+  const sizes = ['1 square', '2 by 2', '3 by 3', '4 by 4'];
+  return `<section class="tbl-card" aria-label="${esc(cb.name)}">
+    ${i >= 0 && cb.type === 'monster' && !_combatPictureOwner(cb)?.portrait ? `<button class="tbl-card-pic" data-k="tbl-pic" onclick="pickMonsterPicture('${esc(jsStr(cb.id))}')" title="Choose a picture for every ${esc(cb.name.replace(/ \d+$/, ''))}"><span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}</span><small>Change</small></button>` : `<span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}</span>`}
+    <div class="tbl-card-main"><h2>${esc(cb.name)}</h2><p>Armor ${esc(cb.ac)}, ${!m.placed ? `speed ${m.speed} ft. Press a square to put them down.` : m.used || m.dash ? `${m.left} of ${m.speed} ft left` : `speed ${m.speed} ft`}</p>${marks.trim() ? `<div class="condition-row">${marks}</div>` : ''}</div>
+    ${i < 0 ? `<span class="cbt-hp"><span class="cbt-hp-nums"><b>${esc(cb.hp)}</b> / ${esc(cb.maxHP)}</span></span>` : _combatHpHtml(cb, i)}
+    <div class="tbl-card-tools">
+      ${i < 0 ? '' : `<button class="btn btn-sm" data-k="tbl-panel" aria-expanded="${_tblSide === 'panel'}" onclick="toggleTableSide('panel')">${_tblSide === 'panel' ? 'Close panel' : 'Full panel'}</button>`}
+      ${m.placed && m.counts ? `<button class="btn btn-sm" data-k="tbl-dash" aria-pressed="${m.dash}" onclick="tableView.dash('${id}')">${m.dash ? 'Dashing' : 'Dash'}</button>` : ''}
+      ${m.placed ? `<select data-k="tbl-size" aria-label="Size of ${esc(cb.name)} on the map" onchange="tableView.resize('${id}',+this.value)">${sizes.map((t, s) => `<option value="${s + 1}"${m.size === s + 1 ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
+    </div>
+  </section>`;
+}
+function _tableFightHtml(init) {
+  return `<section class="tbl-fight"><h2>Running the fight</h2>
+    <div class="cbt-tools"><button class="btn btn-sm" onclick="openMonsterSearchModal()">Find a monster</button><button class="btn btn-sm" onclick="openAddCombatantModal()">Add combatant</button>
+      <button class="btn btn-sm" onclick="addAllPcsToInitiative()">Add the party</button><button class="btn btn-sm" onclick="openAoeDamageModal()">Area damage</button>
+      <button class="btn btn-sm" onclick="sortInitiative()">Sort by initiative</button><button class="btn btn-sm" onclick="toggleCombatPreview()">See what players see</button>
+      <button class="btn btn-sm btn-danger" onclick="clearInitiative()">End combat</button></div>
+    <label class="req-auto" title="Apply players' damage and healing as soon as it arrives. Save effects still wait for you to mark saves."><input type="checkbox" id="req-auto-toggle" ${init.autoApply ? 'checked' : ''} onchange="toggleAutoApply()"> Apply what players send by itself</label>
+    ${_lastAppliedHtml(init)}${_renderRequestsPanel(init)}${_combatLogHtml(init)}</section>`;
+}
+// Everyone in the fight who doesn't stand on this map yet. Without a fight, the party.
+function _tableTrayHtml(init) {
+  const waiting = tableView.waiting(); if (!waiting.length) return '';
+  return `<div class="tbl-tray" aria-label="Not on the map yet"><p>Drag onto the map</p><div>${waiting.map(cb => `<button data-k="tray-${esc(cb.id)}" data-tray="${esc(_pieceId(cb))}" title="${esc(cb.name)}" aria-label="${esc(cb.name)}" onclick="tableView.select('${esc(jsStr(cb.id))}')"><span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}</span></button>`).join('')}</div>
+    <button class="btn btn-sm" data-k="tray-all" onclick="tableView.placeAll()">Place everyone</button></div>`;
+}
+function renderTable(init) {
+  const list = init.combatants || [], sel = list.length ? _combatSelIndex(init) : -1, card = list[sel] || tableView.outsider(), side = list.length || ['maps', 'scenes'].includes(_tblSide) ? _tblSide : '';
+  const notes = list.map((cb, i) => _concCheckHtml(cb, i)).join('');
+  return `<section class="tbl${side ? ' has-side' : ''}" aria-label="Map">
+    <div id="table-slot"></div>
+    ${list.length ? `<div class="tbl-top"><div class="tbl-round">Round<b>${esc(init.round)}</b></div><div class="tbl-turns" data-keep="turns">${_tableTurnsHtml(init, sel)}</div>
+      <button class="btn btn-primary" data-k="next" onclick="nextTurn()">Next turn</button></div>`
+    : `<div class="tbl-top tbl-quiet"><span>No fight right now.</span><button class="btn btn-primary" onclick="addAllPcsToInitiative()">Start one with the party</button><button class="btn" onclick="openMonsterSearchModal()">Find a monster</button><button class="btn" onclick="openAddCombatantModal()">Add combatant</button></div>`}
+    <nav class="tbl-rail" aria-label="Map tools">
+      ${list.length ? _railButton('free', 'Free', 'tableView.toggleFree()', { on: tableView.free() }) : ''}
+      ${_railButton('maps', 'Maps', "toggleTableSide('maps')", { on: side === 'maps' })}
+      ${_railButton('scenes', 'Pictures', "toggleTableSide('scenes')", { on: side === 'scenes' })}
+      ${_railButton('speak', 'Speak', 'stageView.cast()', { on: stageView.casting() })}
+      ${_railButton('undo', 'Undo', 'tableView.undo()', { off: !tableView.canUndo() })}
+      ${_railButton('above', 'Above', 'tableView.above()', { on: tableView.camera().flat })}
+      ${list.length ? _railButton('fight', 'Fight', "toggleTableSide('fight')", { on: side === 'fight', badge: _reqCampaign === currentCampaignId ? _reqList.length : 0 }) : ''}
+    </nav>
+    ${notes ? `<div class="tbl-notes">${notes}</div>` : ''}
+    ${_tableTrayHtml(init)}
+    ${card ? _tableCardHtml(card, list.indexOf(card)) : ''}
+    ${side ? `<aside class="tbl-drawer cbt-low" data-keep="${side}">${side === 'panel' ? _combatPanelHtml(init) : side === 'maps' ? _tableMapsHtml() : side === 'scenes' ? _tableScenesHtml() : _tableFightHtml(init)}</aside>` : ''}
+  </section>`;
+}
+
+function renderTabletop(campaign) {
+  const init = campaign.initiative || { round: 1, currentIndex: 0, combatants: [] };
+  if (_ensureCombatIds(init)) setTimeout(() => saveData(db));
+  _syncLinkedCombatants(init);
+  return renderTable(init);
+}
+
+// When someone is removed from the fight, or it ends, their piece goes too (app.js calls this)
+function _tidyPieces(list) { tableView.tidy(list.map(_pieceId)).catch(e => console.warn('[Table] Pieces not removed:', e)); }
+
+// Called after every renderApp
+function mountTable() {
+  const slot = document.getElementById('table-slot');
+  if (slot) tableView.open(slot); else tableView.close();
+  stageView.mount();
+}
+// Where the turn row and the drawer were scrolled to, so a redraw doesn't jump
+const _tblScroll = {};
+document.addEventListener('scroll', e => { const k = e.target.dataset?.keep; if (k) _tblScroll[k] = [e.target.scrollLeft, e.target.scrollTop]; }, true);
+
+const tableView = (() => {
+  const SORRY = "This browser can't show the 3D map. Combat works without it.";
+  const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const key = squareKey;
+
+  // ── State ──
+  let T = null, ren, scene, cam, hemi, sun, boardGroup, groundTex, halo, mark, woodMat, brassMat, baseMat;
+  let host = null, canvas, gl = null, status = '';        // status: '', 'loading', 'ready', 'none' (no 3D here) or 'failed' (not downloaded)
+  let framesDrawn = 0, queued = false, shown = false;
+  const jobs = new Set();
+  let camp = null, stops = [], data = {}, mapId = 'first', board = cleanMap(null), boardSig = '';
+  const figs = new Map();                                   // piece id → figure
+  let undos = [], dashed = {}, outside = '', drag = null, lit = new Map(), tiles, way, tag;
+  const view = { yaw: .35, pitch: .86, dist: 20, x: 0, z: 0, flat: false };
+
+  // ── Drawing ──
+  function draw() { if (status === 'ready' && shown && !queued) { queued = true; requestAnimationFrame(frame); } }
+  function frame(now) {
+    queued = false; if (!shown) return;
+    jobs.forEach(j => { if (j(now)) jobs.delete(j); });
+    aim(); ren.render(scene, cam); framesDrawn++;
+    if (jobs.size) draw();
+  }
+  // Runs fn(0..1) over some time, then end. At once for people who asked for less motion.
+  function tween(ms, fn, end) {
+    let start; jobs.add(now => { start = start ?? now; const k = calm ? 1 : Math.min((now - start) / ms, 1); fn(k); if (k < 1) return false; if (end) end(); return true; });
+    draw();
+  }
+  const wx = x => x - board.w / 2 + .5, wz = z => z - board.h / 2 + .5;   // a square's middle in the 3D world
+
+  function aim() {
+    const p = view.flat ? 1.5 : view.pitch, y = view.flat ? 0 : view.yaw;
+    cam.position.set(view.x + Math.sin(y) * Math.cos(p) * view.dist, Math.sin(p) * view.dist, view.z + Math.cos(y) * Math.cos(p) * view.dist);
+    cam.lookAt(view.x, 0, view.z);
+    figs.forEach(f => {
+      f.card.rotation.set(f.down ? -1.45 : view.flat ? -1.15 : 0, y, 0, 'YXZ');
+      f.card.position.z = view.flat && !f.down ? f.size * .36 : 0;
+    });
+  }
+  const far = () => Math.max(board.w, board.h * 1.5) * 1.7;
+  function keepInside() {
+    view.pitch = Math.max(.3, Math.min(1.4, view.pitch)); view.dist = Math.max(6, Math.min(far(), view.dist));
+    view.x = Math.max(-board.w / 2, Math.min(board.w / 2, view.x)); view.z = Math.max(-board.h / 2, Math.min(board.h / 2, view.z));
+  }
+
+  // ── Starting 3D: once per page ──
+  function start() {
+    if (status && status !== 'failed') return;
+    if (!gl) gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'default' });
+    if (!gl) { status = 'none'; return tell(); }
+    status = 'loading'; tell();
+    const ready = () => { T = window.THREE; build(); status = 'ready'; tell(); sync(); };
+    if (window.THREE) return ready();
+    const s = document.createElement('script');
+    s.src = 'lib/three.min.js?v=159'; s.onload = ready;
+    s.onerror = () => { s.remove(); status = 'failed'; tell(); };
+    document.head.append(s);
+  }
+  function tell() {
+    const box = host.querySelector('.tbl-status');
+    box.innerHTML = status === 'none' ? `<p class="tbl-sorry">${SORRY}</p>`
+      : status === 'failed' ? '<p class="tbl-sorry">The 3D map could not be downloaded. Check your connection.</p><button class="btn" onclick="tableView.retry()">Try again</button>'
+      : status === 'loading' ? '<p>Setting the table</p>' : '';
+    canvas.style.visibility = status === 'ready' ? '' : 'hidden';
+  }
+  function build() {
+    ren = new T.WebGLRenderer({ canvas, context: gl, antialias: true });
+    ren.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
+    ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.15;
+    scene = new T.Scene(); cam = new T.PerspectiveCamera(40, 1, .1, 300);
+    hemi = new T.HemisphereLight(0xcfe6dc, 0x2a3a26, 1.2);
+    sun = new T.DirectionalLight(0xffe3b0, 2.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0008; sun.shadow.normalBias = .03;
+    woodMat = new T.MeshStandardMaterial({ color: 0x241d19, roughness: .7 });
+    brassMat = new T.MeshStandardMaterial({ color: 0xc9a55c, metalness: .7, roughness: .35 });
+    baseMat = new T.MeshStandardMaterial({ color: 0x26302a, metalness: .4, roughness: .45 });
+    const ring = (r, color) => { const m = new T.Mesh(new T.RingGeometry(r, r + .14, 48).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color })); m.visible = false; scene.add(m); return m; };
+    halo = ring(1.08, 0xffd977); mark = ring(1.3, 0xf3f7f1); halo.position.y = mark.position.y = .05;
+    scene.add(hemi, sun, sun.target);
+    const many = (geo, mat, n, y) => { const m = new T.InstancedMesh(geo.rotateX(-Math.PI / 2), mat, n); m.position.y = y; m.count = 0; m.frustumCulled = false; scene.add(m); return m; };
+    tiles = many(new T.PlaneGeometry(.9, .9), new T.MeshBasicMaterial({ color: 0xe8fff0, transparent: true, opacity: .26, depthWrite: false }), 1600, .025);
+    way = many(new T.CircleGeometry(.14, 16), new T.MeshBasicMaterial({ color: 0xffe9a8 }), 400, .045);
+    new ResizeObserver(resize).observe(host); resize();
+    canvas.addEventListener('webglcontextrestored', () => draw());
+  }
+  function resize() {
+    const w = host.clientWidth, h = host.clientHeight; if (!ren || !w || !h) return;
+    ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw();
+  }
+
+  // ── The ground ──
+  function scatter(seed) { return () => (seed = seed * 16807 % 2147483647) / 2147483647; }
+  const PLAIN = { grass: ['#55713f', '#45603a', '#6f8a4e'], sand: ['#bfa671', '#ab9260', '#d6c08c'], snow: ['#d5dfe4', '#bccbd4', '#eef4f6'] };
+  function paintGround(g, w, h, px) {
+    const R = scatter(11), blots = (n, colours, alpha) => { for (let i = 0; i < n; i++) { g.fillStyle = colours[i % colours.length] + alpha; g.beginPath(); g.ellipse(R() * w, R() * h, (8 + R() * 32) * px / 64, (5 + R() * 18) * px / 64, R() * 3, 0, 7); g.fill(); } };
+    const many = board.w * board.h;
+    if (board.ground === 'stone') {
+      g.fillStyle = '#474d4a'; g.fillRect(0, 0, w, h);
+      for (let x = 0; x < board.w * 2; x++) for (let z = 0; z < board.h * 2; z++) { const v = 104 + R() * 34 | 0; g.fillStyle = `rgb(${v},${v + 4},${v})`; g.fillRect(x * px / 2 + 1.5, z * px / 2 + 1.5, px / 2 - 3, px / 2 - 3); }
+      return;
+    }
+    const plain = PLAIN[board.ground] || PLAIN.grass;
+    g.fillStyle = plain[0]; g.fillRect(0, 0, w, h);
+    if (board.ground !== 'forest') return blots(many * 6, plain.slice(1), '55');
+    // A clearing in the woods, with a path and a stream
+    blots(many * 7, ['#4a6638', '#637f46', '#6f8a4e', '#45603a'], '66');
+    const line = (f, colour, wide) => { g.strokeStyle = colour; g.lineWidth = wide * px; g.lineCap = 'round'; g.beginPath(); for (let x = -1; x <= board.w + 1; x += .25) g.lineTo(x * px, f(x) * px); g.stroke(); };
+    const path = x => board.h * .4 + Math.sin(x * .3) * 1.1, stream = x => board.h * .72 + Math.sin(x * .45) * 1.3;
+    line(path, '#8a7650', 1.7); line(path, '#9d885e', 1.1); line(stream, '#6d6a4c', 2.2); line(stream, '#2f6a70', 1.7); line(x => stream(x) - .15, '#4b909055', .7);
+    for (let i = 0; i < many * 14; i++) { g.fillStyle = R() < .5 ? '#c8d08a22' : '#16240f33'; g.fillRect(R() * w, R() * h, 2, 5); }
+  }
+  // The GM's own map picture: one is kept in memory, fetched when its map comes onto the table
+  let photo = { id: '', img: null };
+  function needPhoto(id) {
+    if (photo.id === id) return; photo = { id, img: null }; if (!id) return;
+    const mine = photo;
+    tableStore.get(_FS_USER, currentCampaignId, 'pictures', id).then(p => p && loadArt(p.data, { max: 2048, trim: false })).then(got => {
+      if (photo !== mine) return; if (!got) throw new Error('missing');
+      photo.img = got; if (status === 'ready' && shown) { drawBoard(); draw(); }
+    }).catch(e => { console.warn('[Table] Map picture:', e); if (photo === mine) showToast('The picture of this map could not be opened.'); });
+  }
+  // Which map is on the table. Only looks at the data, so the page around the map is right even before 3D has started.
+  function choose() {
+    const maps = data.maps || {}, want = data.state?.now?.map;
+    mapId = maps[want] ? want : Object.keys(maps).sort()[0] || 'first';
+    board = maps[mapId] || { ...cleanMap(null), name: 'First map', ground: 'forest' };
+  }
+  let drawnSize = '';
+  function setBoard() {
+    choose(); const next = board, sig = mapId + JSON.stringify(next);
+    if (sig === boardSig) return;
+    const sized = !boardSig || drawnSize !== next.w + 'x' + next.h; drawnSize = next.w + 'x' + next.h;
+    boardSig = sig; needPhoto(next.ground === 'picture' ? next.picture : '');
+    if (sized) { view.dist = Math.max(board.w, board.h * 1.4) * .9; view.x = view.z = 0; keepInside(); }
+    drawBoard();
+  }
+  function drawBoard() {
+    const { w, h } = board, px = Math.min(board.ground === 'picture' ? 128 : 64, Math.floor(2048 / Math.max(w, h)));
+    if (boardGroup) { scene.remove(boardGroup); dispose(boardGroup); }
+    boardGroup = new T.Group(); scene.add(boardGroup);
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w * px; c.height = h * px;
+    if (board.ground === 'picture') {
+      g.fillStyle = '#1b231f'; g.fillRect(0, 0, c.width, c.height);
+      if (photo.img) { g.imageSmoothingQuality = 'high'; const tall = photo.img.h / photo.img.w, wide = tall > 10 ? c.height / tall : c.width; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, wide, wide * tall); }
+    } else paintGround(g, c.width, c.height, px);
+    g.strokeStyle = 'rgba(12,20,12,.34)'; g.lineWidth = Math.max(1, px / 42); g.beginPath();
+    for (let x = 0; x <= w; x++) { g.moveTo(x * px, 0); g.lineTo(x * px, h * px); }
+    for (let z = 0; z <= h; z++) { g.moveTo(0, z * px); g.lineTo(w * px, z * px); }
+    g.stroke();
+    groundTex = new T.CanvasTexture(c); groundTex.colorSpace = T.SRGBColorSpace; groundTex.anisotropy = 8;
+    const add = (geo, mat, x, y, z) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.receiveShadow = true; boardGroup.add(m); return m; };
+    add(new T.PlaneGeometry(w, h).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: groundTex, roughness: .95 }), 0, 0, 0);
+    add(new T.BoxGeometry(w + 1, .7, h + 1), woodMat, 0, -.37, 0);
+    for (const s of [-1, 1]) {
+      add(new T.BoxGeometry(w + 1.2, .35, .5), woodMat, 0, .05, s * (h / 2 + .3)); add(new T.BoxGeometry(.5, .35, h + 1.2), woodMat, s * (w / 2 + .3), .05, 0);
+      for (const q of [-1, 1]) add(new T.CylinderGeometry(.42, .42, .5, 20), brassMat, s * (w / 2 + .3), .06, q * (h / 2 + .3));
+    }
+    const r = Math.max(w, h) * .72;
+    sun.position.set(-r * .8, r * 1.35, r * .6);
+    Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: r * 4 }); sun.shadow.camera.updateProjectionMatrix();
+    figs.forEach(f => put(f));
+  }
+  function dispose(group) {
+    const shared = [woodMat, brassMat, baseMat];
+    group.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); [].concat(o.material).forEach(m => { if (shared.includes(m)) return; if (m.map) m.map.dispose(); m.dispose(); }); });
+  }
+
+  // ── Pictures: own portrait, a picture kept for that monster, 5etools, then the app's drawing ──
+  const art = new Map();                                    // what it is → { art, face } once it has arrived
+  const artId = name => String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').split('|').map((s, i) => i ? s.replace(/[^A-Za-z0-9]/g, '') : s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100)).join('_');
+  function drawingOf(cb) { return cb.charId || cb.type === 'player' ? Look.shade() : Look.creature(_creatureKind(cb)); }
+  // The app's drawings are coloured by the theme through the page; on their own they need the colours written in
+  function drawingUrl(svg) {
+    const css = getComputedStyle(document.documentElement), colour = s => s.replace(/var\((--[\w-]+)\)/g, (_, v) => css.getPropertyValue(v).trim() || '#888');
+    const style = '<style>.creature{fill:color-mix(in srgb,var(--bg) 90%,#000);stroke:var(--gold-lt);stroke-width:1.2}.creature ellipse{stroke:none}.creature .rim{fill:none;stroke-opacity:.55;stroke-width:1.5}.creature .lit{fill:var(--gold-lt);stroke:none;opacity:.5}</style>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(colour(svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="440" height="440" ').replace('<defs>', style + '<defs>')));
+  }
+  async function monsterArt(name, gm, campId) {
+    const id = artId(name), kept = await tableStore.get(gm, campId, 'art', id).catch(() => null);
+    if (kept) return loadArt(kept.data);
+    const url = artUrl(...name.split('|')); if (!url) return null;
+    const got = await loadArt(url), pic = { name: name.split('|')[0], data: got.canvas.toDataURL('image/webp', .9), w: got.w, h: got.h, cutOut: got.cutOut };
+    // The GM may have chosen their own picture while this one was on its way
+    const own = await tableStore.get(gm, campId, 'art', id).catch(() => null); if (own) return loadArt(own.data);
+    tableStore.save(gm, campId, 'art', id, pic).catch(e => console.warn('[Table] Picture not kept:', e));
+    return got;
+  }
+  function artOf(cb) {
+    const portrait = _combatPictureOwner(cb)?.portrait || '', monster = _rowMonster(cb), drawing = drawingOf(cb);
+    const k = [_FS_USER, currentCampaignId, portrait, monster, portrait ? '' : getComputedStyle(document.documentElement).getPropertyValue('--bg'), _creatureKind(cb)].join('|');
+    let entry = art.get(k); if (entry) return entry;
+    entry = { art: null, face: '' }; art.set(k, entry);
+    const gm = _FS_USER, campId = currentCampaignId;
+    (async () => {
+      let got = null;
+      // A slow site must not leave an empty base: the drawing stands in until the picture arrives
+      const wait = setTimeout(() => loadArt(drawingUrl(drawing)).then(d => { if (!entry.art && art.get(k) === entry) { entry.art = d; sync(); } }).catch(() => {}), 500);
+      if (portrait) got = await loadArt(portrait).catch(() => null);
+      if (!got && monster) got = await monsterArt(monster, gm, campId).catch(() => null);
+      if (got) entry.face = got.canvas.toDataURL('image/webp', .85);
+      clearTimeout(wait); entry.art = got || entry.art || await loadArt(drawingUrl(drawing));
+      if (art.get(k) === entry) { faces(); sync(); }
+    })().catch(e => console.warn('[Table] No picture:', e));
+    return entry;
+  }
+  // The same picture, bigger, for someone on stage
+  async function standing(cb) {
+    await loadArtIndex();
+    const portrait = _combatPictureOwner(cb)?.portrait, monster = _rowMonster(cb);
+    return (portrait && await loadArt(portrait, { max: 900 }).catch(() => null)) || (monster && await monsterArt(monster, _FS_USER, currentCampaignId).catch(() => null)) || loadArt(drawingUrl(drawingOf(cb)));
+  }
+  // The picture in the turn row and on the card: what stands on the map, or what the list shows
+  function face(cb) {
+    const own = _combatPictureOwner(cb)?.portrait, url = !own && artReady() && artOf(cb).face;
+    return url ? `<img src="${url}" alt="">` : _combatPicture(cb);
+  }
+  function faces() {
+    for (const cb of people()) document.querySelectorAll(`[data-pic="${CSS.escape(_pieceId(cb))}"]`).forEach(el => { const bar = el.querySelector(':scope > i'); el.innerHTML = face(cb); if (bar) el.append(bar); });
+    stageView.draw();
+  }
+
+  // ── Figures ──
+  function makeFig(id, size) {
+    const g = new T.Group(), r = size * .43, f = { id, g, size, r, card: new T.Group(), ring: null, art: null, hp: -1, x: 0, z: 0 };
+    const base = new T.Mesh(new T.CylinderGeometry(r, r * 1.06, .12, 40), baseMat); base.position.y = .07; base.castShadow = base.receiveShadow = true;
+    f.ring = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ color: 0xffffff })); f.ring.rotation.x = -Math.PI / 2; f.ring.position.y = .14;
+    f.card.position.y = .13; g.add(base, f.ring, f.card); g.traverse(o => { o.userData.fig = f; });
+    scene.add(g); figs.set(id, f); return f;
+  }
+  function dropFig(f) { scene.remove(f.g); dispose(f.g); figs.delete(f.id); }
+  function put(f) { const o = (f.size - 1) / 2; f.g.position.set(wx(f.x) + o, 0, wz(f.z) + o); }
+  // A cut-out stands by its own outline; anything else becomes a card in the picture's own shape
+  function dress(f, got) {
+    dispose(f.card); f.card.clear(); f.art = got; if (!got) return;
+    const a = got.w / got.h, S = f.size, h = Math.min(S * (S > 1 ? 1.35 : 2.05), S * 1.16 / a), w = h * a;
+    const tex = new T.CanvasTexture(got.canvas); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
+    const faceMat = new T.MeshBasicMaterial({ map: tex, toneMapped: false, side: T.DoubleSide, alphaTest: got.cutOut ? .4 : 0, alphaToCoverage: got.cutOut });
+    const add = (geo, mat, z) => { const m = new T.Mesh(geo, mat); m.position.z = z; m.castShadow = true; m.userData.fig = f; f.card.add(m); };
+    if (got.cutOut) return add(new T.PlaneGeometry(w, h).translate((.5 - got.foot) * w, h / 2, 0), faceMat, 0);   // on its feet, or it swings round its base as the camera turns
+    const r = Math.min(w, h) * .1, q = new T.Shape();
+    q.moveTo(-w / 2, 0); q.lineTo(w / 2, 0); q.lineTo(w / 2, h - r); q.quadraticCurveTo(w / 2, h, w / 2 - r, h); q.lineTo(-w / 2 + r, h); q.quadraticCurveTo(-w / 2, h, -w / 2, h - r);
+    const front = new T.ShapeGeometry(q, 8), p = front.attributes.position;
+    for (let i = 0; i < p.count; i++) front.attributes.uv.setXY(i, p.getX(i) / w + .5, p.getY(i) / h);
+    add(new T.ExtrudeGeometry(q, { depth: .04, bevelEnabled: true, bevelSize: .02, bevelThickness: .01, bevelSegments: 1 }), brassMat, -.06);
+    add(front, faceMat, 0);
+  }
+  function setHp(f, part) {
+    if (f.hp === part) return; f.hp = part;
+    f.ring.geometry.dispose(); f.ring.geometry = new T.RingGeometry(f.r * .74, f.r * .96, 48, 1, Math.PI / 2, Math.PI * 2 * Math.max(part, .001));
+    f.ring.material.color.set(part > .5 ? '#8fce7c' : part > .25 ? '#e9b44c' : '#e0705c');
+  }
+
+  // ── Matching the scene to the fight ──
+  const init = () => db.campaigns.find(c => c.id === currentCampaignId)?.initiative || null;
+  const rows = () => init()?.combatants || [];
+  // The party can stand on the map without a fight, and keeps standing when one is over
+  function outsiders() {
+    const c = db.campaigns.find(x => x.id === currentCampaignId), at = places(), here = new Set(rows().map(_pieceId)); if (!c) return [];
+    const row = (o, more) => ({ name: o.name, ac: o.ac, hp: o.hp, maxHP: o.maxHP, conditions: [], ...more });
+    return [...(c.characters || []).map(id => db.characters[id]).filter(Boolean).map(ch => row({ name: ch.name, ac: ch.combat?.ac, hp: ch.combat?.currentHP, maxHP: ch.combat?.maxHP }, { id: 'pc-' + ch.id, charId: ch.id, type: 'player' })),
+      ...Object.values(db.companions || {}).filter(x => x.campaignId === c.id).map(x => row(x, { id: 'co-' + x.id, companionId: x.id, type: 'npc' }))].filter(cb => !here.has(cb.id) && (at[cb.id] || !here.size));
+  }
+  const people = () => [...rows(), ...outsiders()];
+  function selected() {
+    const out = outside && outsiders().find(c => c.id === outside); if (out) return out;
+    return rows().length ? rows()[_combatSelIndex(init())] : null;
+  }
+  function places() {                                       // piece id → where it stands on this map
+    const out = {};
+    Object.values(data.pieces || {}).forEach(p => { if (p.map === mapId) out[p.id] = { ...cleanPiece(p, board) }; });
+    return out;
+  }
+  function sync() {
+    choose();
+    if (status !== 'ready' || !shown || !artReady()) return;
+    const css = getComputedStyle(document.documentElement);
+    scene.background = new T.Color(css.getPropertyValue('--bg').trim() || '#0e1a16').multiplyScalar(.8);
+    setBoard();
+    const at = places(), list = people(), now = rows()[(init()?.currentIndex || 0) % (rows().length || 1)], sel = selected(), here = new Set();
+    halo.visible = mark.visible = false;
+    for (const cb of list) {
+      const id = _pieceId(cb), p = at[id]; if (!p || here.has(id)) continue;
+      here.add(id);
+      let f = figs.get(id); if (f && f.size !== p.size) { dropFig(f); f = null; }
+      f = f || makeFig(id, p.size);
+      f.cbId = cb.id; f.down = cb.maxHP > 0 && cb.hp <= 0;
+      if (!f.set) { f.x = p.x; f.z = p.z; f.set = true; put(f); }
+      else if (f.x !== p.x || f.z !== p.z) { const was = [f.x, f.z]; f.x = p.x; f.z = p.z; if (drag?.id !== id) walk(f, [was, [p.x, p.z]]); }
+      const got = artOf(cb).art; if (got !== f.art) dress(f, got);
+      setHp(f, cb.maxHP > 0 ? Math.max(0, Math.min(1, cb.hp / cb.maxHP)) : 1);
+      if (cb === now) ringUnder(halo, f); else if (cb === sel) ringUnder(mark, f);
+    }
+    figs.forEach(f => { if (!here.has(f.id)) dropFig(f); });
+    if (drag && !(here.has(drag.id) || (drag.tray && list.some(cb => _pieceId(cb) === drag.id)))) { drag = null; point(null); }
+    light();
+    draw();
+  }
+  function ringUnder(ring, f) { ring.visible = true; ring.under = f; ring.scale.setScalar(f.size * .46); ring.position.x = f.g.position.x; ring.position.z = f.g.position.z; }
+
+  // ── Moving ──
+  const turnKey = () => { const i = init(), c = i?.combatants?.[(i.currentIndex || 0) % (i.combatants.length || 1)]; return c ? `${i.round || 1}:${c.id}` : ''; };
+  const isFree = () => !rows().length || !!data.state?.now?.free;
+  const others = id => Object.values(places()).filter(p => p.id !== id).map(p => ({ ...p, down: !!figs.get(p.id)?.down })).filter(p => figs.has(p.id));
+  function movement(cb) {
+    const id = _pieceId(cb), p = places()[id], turn = turnKey(), dash = !!turn && dashed[id] === turn, speed = _rowSpeed(cb) * (dash ? 2 : 1), used = p && p.turn === turn ? p.used || 0 : 0;
+    return { placed: !!p, size: p?.size || _rowSize(cb), speed, used, dash, left: Math.max(0, speed - used), counts: !isFree() };
+  }
+  // Lights the squares the selected piece can still reach. With free movement every square is allowed, so none is lit.
+  function light() {
+    const cb = selected(), id = cb && _pieceId(cb), p = id && places()[id], show = new Map();
+    lit = p && !isFree() ? reachable(p, movement(cb).left, board, others(id), new Set()) : new Map();
+    if (lit.size > 1) lit.forEach((_, k) => { const [x, z] = k.split(',').map(Number); pieceSquares({ x, z, size: p.size }).forEach(s => show.set(key(...s), s)); });
+    lay(tiles, [...show.values()]);
+  }
+  function lay(mesh, list) {
+    const m = new T.Matrix4(); mesh.count = Math.min(list.length, mesh.instanceMatrix.count);
+    for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, m.makeTranslation(wx(list[i][0]), 0, wz(list[i][1])));
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  // Where a piece would stand if it is pointed at square sq; null when it can't
+  function goal(id, sq) {
+    const cb = people().find(c => _pieceId(c) === id); if (!cb || !sq || !loaded()) return null;
+    const p = places()[id], m = movement(cb), size = m.size, tries = [];
+    for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) tries.push([sq[0] - i, sq[1] - j]);
+    tries.sort((a, b) => Math.hypot(a[0] - sq[0] + (size - 1) / 2, a[1] - sq[1] + (size - 1) / 2) - Math.hypot(b[0] - sq[0] + (size - 1) / 2, b[1] - sq[1] + (size - 1) / 2));
+    if (p && !isFree()) {
+      const to = tries.find(t => lit.has(key(...t))); if (!to) return null;
+      return { x: to[0], z: to[1], path: pathTo(lit, key(...to)), feet: lit.get(key(...to)).feet, cost: lit.get(key(...to)).feet };
+    }
+    const to = tries.find(t => fitsAt({ id, size }, t[0], t[1], board, others(id), new Set())); if (!to) return null;
+    return { x: to[0], z: to[1], path: p ? [[p.x, p.z], to] : [], feet: p ? 5 * Math.max(Math.abs(to[0] - p.x), Math.abs(to[1] - p.z)) : 0, cost: 0 };
+  }
+  // The dots along the way and the label beside the pointer
+  function point(g, e, text = '') {
+    const dots = g?.path?.length > 1 && !isFree() ? g.path : [], size = g?.size || 1, sig = JSON.stringify(dots), words = text || (g?.feet ? g.feet + ' ft' : '');
+    if (way && way.sig !== sig) { way.sig = sig; lay(way, dots.map(([x, z]) => [x + (size - 1) / 2, z + (size - 1) / 2])); draw(); }
+    tag.style.display = words && e ? 'block' : 'none'; if (!words || !e) return;
+    const b = host.getBoundingClientRect(); tag.textContent = words; tag.style.left = e.clientX - b.left + 'px'; tag.style.top = e.clientY - b.top + 'px';
+  }
+  function walk(f, path) {
+    const o = (f.size - 1) / 2, run = f.run = (f.run || 0) + 1;
+    tween(Math.min(path.length * 150, 1200), k => {
+      if (f.run !== run) return;
+      const at = k * (path.length - 1), i = Math.min(at | 0, path.length - 2), q = at - i, a = path[i], b = path[i + 1];
+      f.g.position.set(wx(a[0] + (b[0] - a[0]) * q) + o, Math.sin(q * Math.PI) * .16, wz(a[1] + (b[1] - a[1]) * q) + o);
+      for (const r of [halo, mark]) if (r.under === f) { r.position.x = f.g.position.x; r.position.z = f.g.position.z; }
+    }, () => { if (f.run === run) put(f); });
+  }
+  const oops = e => { console.warn('[Table] Not saved:', e); showToast('The map could not be saved.'); };
+  // Until the saved maps have arrived, the board on screen is only a stand-in. Saving anything then could replace a real map.
+  const loaded = () => !!camp && ['state', 'maps', 'pieces'].every(k => data[k]);
+  const notYet = () => showToast('Your maps are still loading. Try again in a moment.');
+  function store(id, rec) {
+    if (!loaded()) return notYet();
+    const gm = _FS_USER, k = mapId + '_' + id; data.pieces = { ...data.pieces };
+    if (rec) data.pieces[k] = { ...rec, map: mapId }; else delete data.pieces[k];
+    if (rec && !data.maps?.[mapId]) { data.maps = { ...data.maps, [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
+    (rec ? tableStore.save(gm, camp, 'pieces', k, data.pieces[k]) : tableStore.remove(gm, camp, 'pieces', k)).catch(oops);
+  }
+  function settle(id, to) {
+    const cb = people().find(c => _pieceId(c) === id), was = places()[id] || null, m = movement(cb), f = figs.get(id), turn = turnKey();
+    undos.push({ id, was, turn, map: mapId, to: [to.x, to.z] });
+    if (f && was) { f.x = to.x; f.z = to.z; if (drag) put(f); else if (to.path.length > 1) walk(f, to.path); }
+    store(id, { id, x: to.x, z: to.z, size: m.size, ...(m.used + to.cost > 0 && turn ? { used: m.used + to.cost, turn } : {}) });
+  }
+  const undoable = () => { const u = undos.at(-1), p = u && places()[u.id]; return !!u && u.turn === turnKey() && u.map === mapId && !!p && p.x === u.to[0] && p.z === u.to[1]; };
+  function placeAll() {
+    if (!loaded()) return notYet();
+    const side = cb => cb.type === 'monster' ? .72 : .25;
+    waiting().forEach(cb => {
+      const id = _pieceId(cb), size = _rowSize(cb), stand = Object.values(places()).map(p => ({ ...p }));
+      const to = placeNear({ id, size }, Math.round(board.w * side(cb)), Math.round(board.h / 2 - size / 2), board, stand, new Set());
+      if (to) settle(id, { x: to[0], z: to[1], path: [], cost: 0 });
+    });
+    renderApp();
+  }
+  function waiting() { if (!data.pieces) return []; const at = places(), seen = new Set(); return (rows().length ? rows() : outsiders()).filter(cb => { const id = _pieceId(cb), no = at[id] || seen.has(id); seen.add(id); return !no; }); }
+
+  // ── Pointer: drag turns, right-drag or Above slides, wheel or pinch zooms, a press selects ──
+  const pts = new Map(); let down = null, pinch = 0;
+  function at(e) {                                          // what is under the pointer
+    const b = canvas.getBoundingClientRect(), ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), cam);
+    // The see-through parts of a cut-out are not the figure
+    const solid = h => { const a = h.object.material.map && h.object.userData.fig.art; if (!a?.cutOut || !h.uv) return true; const c = a.canvas, r = Math.ceil(c.width * .02), d = c.getContext('2d').getImageData(Math.floor(h.uv.x * c.width) - r, Math.floor((1 - h.uv.y) * c.height) - r, r * 2 + 1, r * 2 + 1).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) return true; return false; };
+    const hit = ray.intersectObjects([...figs.values()].filter(f => f.id !== drag?.id).map(f => f.g), true).find(solid), p = new T.Vector3(), ok = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p);
+    const sq = ok ? [Math.floor(p.x + board.w / 2), Math.floor(p.z + board.h / 2)] : null;
+    return { p: ok ? p : null, fig: hit?.object.userData.fig || null, sq: sq && sq[0] >= 0 && sq[1] >= 0 && sq[0] < board.w && sq[1] < board.h ? sq : null };
+  }
+  function onDown(e) {
+    if (status !== 'ready') return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    down = { x: e.clientX, y: e.clientY, button: e.button, moved: pts.size > 1 };
+    if (pts.size > 1) return endDrag();
+    const f = !e.button && at(e).fig; if (f) { down.fig = f.id; if (_pieceId(selected() || {}) !== f.id) select(f.cbId); }
+  }
+  // From the tray: the picture's own press has already started
+  function onTray(e) {
+    const el = e.target.closest?.('[data-tray]'); if (!el || e.button || status !== 'ready') return;
+    e.preventDefault(); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); down = { x: e.clientX, y: e.clientY, button: 0, moved: false, tray: el.dataset.tray };
+  }
+  function endDrag() { const f = drag && figs.get(drag.id); if (f) put(f); drag = null; point(null); draw(); }
+  function dragTo(e) {
+    const h = at(e), f = figs.get(drag.id), over = e.target === canvas || !e.target.closest?.('.tbl') || e.target.closest('.tbl-host'), g = over ? goal(drag.id, h.sq) : null;
+    if (g) g.size = f?.size || 1;
+    drag.to = g; if (f && h.p) { f.g.position.set(h.p.x, .25, h.p.z); draw(); }
+    point(g, e, g ? (drag.tray ? 'Here' : '') : over && h.sq ? (isFree() ? 'No room' : 'Too far') : '');
+  }
+  function hover(e) {
+    if (status !== 'ready' || !shown || e.pointerType === 'touch') return;
+    if (e.target !== canvas) { if (tag.style.display === 'block') point(null); return; }
+    const h = at(e), cb = selected();
+    if (h.fig) return point(null, e, people().find(c => _pieceId(c) === h.fig.id)?.name);
+    const g = cb && h.sq ? goal(_pieceId(cb), h.sq) : null; if (g) g.size = movement(cb).size;
+    point(g, e);
+  }
+  // On the window, because a redraw takes the canvas out of the page for a moment and would end a capture
+  function onMove(e) {
+    const o = pts.get(e.pointerId); if (!o || !down) return hover(e);
+    const dx = e.clientX - o.x, dy = e.clientY - o.y; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) view.dist *= pinch / d; pinch = d; down.moved = true; keepInside(); return draw();
+    }
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) down.moved = true;
+    if (!down.moved) return;
+    if ((down.fig || down.tray) && !drag && !down.lost) { drag = { id: down.fig || down.tray, tray: !!down.tray }; down.dragging = true; }
+    if (drag) return dragTo(e);
+    if (down.dragging || down.tray) return;                 // what was being dragged has left the fight
+    if (down.button || view.flat) {
+      const k = view.dist / 900, y = view.flat ? 0 : view.yaw;
+      view.x -= (dx * Math.cos(y) + dy * Math.sin(y)) * k; view.z -= (dy * Math.cos(y) - dx * Math.sin(y)) * k;
+    } else { view.yaw -= dx * .006; view.pitch += dy * .005; }
+    keepInside(); draw();
+  }
+  function onUp(e) {
+    if (!pts.delete(e.pointerId)) return;
+    if (pts.size < 2) pinch = 0;
+    const d = down; if (pts.size || !d) return;
+    down = null;
+    if (drag) {
+      const { id, to } = drag; if (e.type === 'pointercancel' || !to) return endDrag();
+      settle(id, to); drag = null; point(null); return renderApp();
+    }
+    if (e.type === 'pointercancel' || d.moved || d.button || d.tray || d.fig) return;
+    const h = at(e), cb = selected(); if (h.fig || !cb) return;
+    const to = goal(_pieceId(cb), h.sq), p = places()[_pieceId(cb)];
+    if (to && !(p && p.x === to.x && p.z === to.z)) { settle(_pieceId(cb), to); point(null); renderApp(); }
+  }
+  function makeHost() {
+    host = document.createElement('div'); host.className = 'tbl-host';
+    host.innerHTML = '<canvas aria-label="The map. Use the turn order to pick someone with the keyboard."></canvas><div class="tbl-status" role="status"></div><div class="tbl-tag"></div>'; tag = host.querySelector('.tbl-tag');
+    canvas = host.querySelector('canvas');
+    canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('wheel', e => { e.preventDefault(); view.dist *= 1 + Math.sign(e.deltaY) * .09; keepInside(); draw(); }, { passive: false });
+    document.addEventListener('pointerdown', onTray);
+    window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onUp);
+  }
+
+  // ── Opening and closing ──
+  let waitingWas = '';
+  function watch(campId) {
+    if (camp === campId) return;
+    unwatch(); camp = campId;
+    const gm = _FS_USER, mine = camp;
+    stops = ['state', 'maps', 'pieces'].map(what => tableStore.watch(gm, campId, what, d => {
+      if (camp !== mine) return;
+      data[what] = d; if (!['state', 'maps', 'pieces'].every(k => data[k])) return;
+      choose();
+      const n = JSON.stringify([waiting().map(c => c.id), data.state, data.maps]); if (n !== waitingWas) { waitingWas = n; renderApp(); } else sync();
+    }));
+  }
+  function unwatch() { stops.forEach(f => f()); stops = []; camp = null; data = {}; waitingWas = ''; }
+  function select(cbId) {
+    const i = rows().findIndex(c => c.id === cbId); outside = i < 0 ? cbId : '';
+    if (i >= 0) selectCombatant(i); else renderApp();
+  }
+  // Pieces of creatures that are gone for good. Characters and companions keep their place for the next fight.
+  async function tidy(ids) {
+    const gm = _FS_USER, campId = currentCampaignId, lost = ids.filter(id => !/^(pc|co)-/.test(id)); if (!lost.length) return;
+    if (data.pieces) data.pieces = Object.fromEntries(Object.entries(data.pieces).filter(([, p]) => !lost.includes(p.id)));
+    const all = await tableStore.list(gm, campId, 'pieces');
+    await Promise.all(Object.entries(all).filter(([, p]) => lost.includes(p.id)).map(([k]) => tableStore.remove(gm, campId, 'pieces', k)));
+  }
+
+  let lastTurn = '', lastHome = '', named = false;
+  return {
+    open(slot) {
+      if (!host) makeHost();
+      const box = slot.closest('.tbl'), head = document.querySelector('#app > .tabs') || document.getElementById('app-header');
+      box.style.setProperty('--tbl-top', Math.max(0, head?.getBoundingClientRect().bottom || 0) + 'px');
+      slot.append(host); shown = true;
+      box.querySelectorAll('[data-keep]').forEach(el => { const was = _tblScroll[el.dataset.keep]; if (was) [el.scrollLeft, el.scrollTop] = was; });
+      const turn = `${init()?.round}:${init()?.currentIndex}`; if (turn !== lastTurn) { lastTurn = turn; undos = undos.filter(u => u.turn === turnKey()); if (rows().length) outside = ''; box.querySelector('.tbl-who.now')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+      const home = _FS_USER + '/' + currentCampaignId;
+      if (lastHome !== home) { lastHome = home; figs.forEach(dropFig); art.clear(); boardSig = ''; photo = { id: '', img: null }; undos = []; }
+      watch(currentCampaignId); start();
+      if (!named) { named = true; loadArtIndex().then(() => { faces(); sync(); }); }
+      sync();
+    },
+    close() { if (!shown) return; shown = false; host.remove(); pts.clear(); down = drag = null; figs.forEach(f => { f.set = false; }); point(null); jobs.clear(); queued = false; unwatch(); },
+    retry() { start(); },
+    // Maps. The first one exists only on the screen until something is done with it.
+    map: () => ({ id: mapId, ...board, shown: photo.img ? { w: photo.img.w, h: photo.img.h } : null }),
+    maps: () => { const all = Object.entries(data.maps || {}).map(([id, m]) => ({ id, ...m })); return all.length ? all.sort((a, b) => a.id < b.id ? -1 : 1) : [{ id: mapId, ...board }]; },
+    loaded, notYet,
+    putMap(id, map) {
+      if (!loaded()) return notYet();
+      const gm = _FS_USER, clean = cleanMap(map);
+      // Making a second map: the first stops being only on the screen, or it would vanish from the list
+      if (!Object.keys(data.maps || {}).length && id !== mapId) { data.maps = { [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
+      data.maps = { ...data.maps, [id]: clean }; tableStore.save(gm, camp, 'maps', id, clean).catch(oops); sync();
+    },
+    tryMap(change) { if (!loaded()) return; const was = data.maps; data.maps = { ...was, [mapId]: cleanMap({ ...board, ...change }) }; sync(); },
+    useMap(id) { if (!loaded()) return notYet(); const now = { map: id, free: !!data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); undos = []; sync(); },
+    async dropMap(id) {
+      if (!loaded()) return notYet();
+      const gm = _FS_USER, campId = camp, maps = { ...data.maps }, gone = maps[id]; delete maps[id]; data.maps = maps;
+      const pieces = Object.entries(data.pieces || {}).filter(([, p]) => p.map === id).map(([k]) => k); data.pieces = Object.fromEntries(Object.entries(data.pieces || {}).filter(([k]) => !pieces.includes(k)));
+      sync();
+      const scenes = gone?.picture ? Object.values(await tableStore.list(gm, campId, 'scenes')) : [], free = gone?.picture && ![...Object.values(maps), ...scenes].some(x => x.picture === gone.picture);
+      await Promise.all([tableStore.remove(gm, campId, 'maps', id), ...pieces.map(k => tableStore.remove(gm, campId, 'pieces', k)), ...(free ? [tableStore.remove(gm, campId, 'pictures', gone.picture)] : [])]);
+    },
+    async keepArt(cb, file, campId = currentCampaignId) {
+      const name = _rowMonster(cb), gm = _FS_USER, got = await loadArt(file, { problem: ART_NOT_A_PICTURE });
+      await tableStore.save(gm, campId, 'art', artId(name), { name: name.split('|')[0], data: got.canvas.toDataURL('image/webp', .9), w: got.w, h: got.h, cutOut: got.cutOut });
+      art.clear(); faces(); sync();
+    },
+    refresh: sync, standing, select, face, movement, waiting, placeAll, tidy, free: isFree,
+    outsider: () => (rows().length && !outside ? null : selected()),
+    canUndo: undoable,
+    undo() { if (!undoable()) return; const u = undos.pop(); store(u.id, u.was); renderApp(); },
+    dash(id) { const t = turnKey(); dashed = dashed[id] === t ? { ...dashed, [id]: '' } : { ...dashed, [id]: t }; renderApp(); },
+    toggleFree() { if (!loaded()) return notYet(); const now = { map: data.state?.now?.map || (data.maps[mapId] ? mapId : ''), free: !data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, currentCampaignId, 'state', 'now', now).catch(oops); renderApp(); },
+    resize(id, size) {
+      const p = places()[id]; if (!p) return;
+      const to = placeNear({ id, size }, p.x, p.z, board, others(id), new Set()); if (to) store(id, { ...p, size, x: to[0], z: to[1] }); else showToast('There is no room for that size.');
+      renderApp();
+    },
+    reach: () => new Set(lit.keys()),
+    above() { view.flat = !view.flat; renderApp(); },
+    camera: () => ({ ...view }),
+    get framesDrawn() { return framesDrawn; },
+    memory: () => ren ? { ...ren.info.memory } : null,   // how many shapes and pictures the graphics card holds; tests check it stays steady
+    // For tests and for finding faults: what is on the board, a square's place on the screen, and a snapshot
+    pieces: () => [...figs.values()].map(f => ({ id: f.id, x: f.x, z: f.z, size: f.size, hp: f.hp, down: !!f.down, art: !!f.art, cutOut: !!f.art?.cutOut })),
+    squareToScreen(x, z) { const v = new T.Vector3(wx(x), 0, wz(z)).project(cam), b = canvas.getBoundingClientRect(); return { x: b.left + (v.x + 1) / 2 * b.width, y: b.top + (1 - v.y) / 2 * b.height }; },
+    picture() { aim(); ren.render(scene, cam); return canvas.toDataURL(); },
+    ground: () => groundTex.image.toDataURL('image/jpeg', .5),
+    forget() { art.clear(); photo = { id: '', img: null }; boardSig = ''; },
+  };
+})();

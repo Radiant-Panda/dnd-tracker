@@ -101,6 +101,7 @@ function signOut() {
   _pvListeners.forEach(fn => fn());
   _pvListeners = [];
   _stopRequestListener();
+  stageView.leave();
   // Clear local state
   _FS_USER = 'local';
   db = _blankDb();
@@ -671,6 +672,7 @@ async function _initPlayerView() {
     // Set up real-time listeners
     _pvListenCopy(base);
     listenForMail();
+    _pvListeners.push(stageView.listen(_pvGmUid, _PV_CAMPAIGN));   // scene pictures and who is speaking
 
     _pvListeners.push(
       _fireDb.doc(`${base}/characters/${_PV_PLAYER}`).onSnapshot(snap => {
@@ -1082,12 +1084,13 @@ function renderApp() {
   else if (currentView === 'campaign')   ssKeepPlace(() => _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); }));
   else if (currentView === 'character')  _spKeepPlace(() => { app.innerHTML = IS_PLAYER_VIEW ? _pvCharacterViewHtml() : renderCharacterSheet(); });
   else if (currentView === 'npc')        app.innerHTML = renderNpcSheet();
-  document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top') ? 'combat' : currentView;
+  document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top, .tbl') ? 'combat' : currentView;
   if (currentView === 'character') {
     window.scrollTo(0, scrollY);
     if (appEl) appEl.scrollTop = appScrollTop;
     if (!allSpellsDb && !spellFetching) fetchAllSpells(); // the Spells page redraws when they arrive
   }
+  mountTable();
   renderCharSelector();
   _refreshOwnCompanionModal();
 }
@@ -1159,6 +1162,7 @@ function deleteCampaign(id) {
   });
 }
 function _deleteCampaignData(id) {
+  tableStore.removeAll(_FS_USER, id).catch(e => console.warn('[Table] Some map records could not be deleted:', e));
   const c = db.campaigns.find(c => c.id === id);
   _removeSessionData([id], c?.characters || []);
   if (c) { (c.characters||[]).forEach(cid => delete db.characters[cid]); (c.npcs||[]).forEach(nid => delete db.npcs[nid]); }
@@ -1170,8 +1174,9 @@ function _deleteCampaignData(id) {
 function renderCampaignDetail() {
   const campaign = db.campaigns.find(c => c.id === currentCampaignId);
   if (!campaign) return '<p>Campaign not found.</p>';
-  const tab = campaign.campaignTab || 'characters', kit = !IS_PLAYER_VIEW && (tab === 'session' || tab === 'tables');
-  return `
+  // Players get the tabletop in a later step
+  const saved = campaign.campaignTab || 'characters', tab = saved === 'table' && IS_PLAYER_VIEW ? 'characters' : saved, kit = !IS_PLAYER_VIEW && (tab === 'session' || tab === 'tables');
+  return `${tab === 'table' ? '' : `
     <div class="section-header">
       <h2>${esc(campaign.name)}</h2>
       <div class="flex gap-1 flex-wrap">
@@ -1183,19 +1188,21 @@ function renderCampaignDetail() {
         ${!IS_PLAYER_VIEW && !kit ? `<button class="btn btn-sm" onclick="openSetupLinkModal()" title="Generate a link players can use to create their own characters">✦ Player Setup Link</button>` : ''}
       </div>
     </div>
-    ${campaign.description && tab !== 'initiative' ?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}
+    ${campaign.description && tab !== 'initiative' ?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}`}
     <div class="tabs">
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='session'?'active':''}" onclick="showCampaign('${campaign.id}','session')">Session</div>` : ''}
       <div class="tab ${tab==='characters'?'active':''}" onclick="showCampaign('${campaign.id}','characters')">Characters</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='npcs'?'active':''}" onclick="showCampaign('${campaign.id}','npcs')">NPCs</div>` : ''}
       <div class="tab ${tab==='initiative'?'active':''}" onclick="showCampaign('${campaign.id}','initiative')">&#9876; Combat${!IS_PLAYER_VIEW && _reqCampaign === campaign.id && _reqList.length ? ` <span class="spell-count req-count">${_reqList.length}</span>` : ''}</div>
+      ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='table'?'active':''}" onclick="showCampaign('${campaign.id}','table')">🗺 Tabletop</div>` : ''}
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='journal'?'active':''}" onclick="showCampaign('${campaign.id}','journal')">📖 Journal ${(campaign.journal||[]).length>0?`<span class="spell-count">${(campaign.journal||[]).length}</span>`:''}</div>` : ''}
-      ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='tables'?'active':''}" onclick="showCampaign('${campaign.id}','tables')">Tables</div>` : ''}
+      ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='tables'?'active':''}" onclick="showCampaign('${campaign.id}','tables')">Random tables</div>` : ''}
     </div>
     ${kit ? (tab === 'session' ? renderSessionTab() : renderTablesTab()) : ''}
     ${tab==='characters' ? renderCharacterCards(campaign) : ''}
     ${tab==='npcs'       ? renderNpcCards(campaign) : ''}
-    ${tab==='initiative' ? renderInitiativeTracker(campaign) : ''}
+    ${tab==='initiative' || (tab==='table' && _combatPreview) ? renderInitiativeTracker(campaign) : ''}
+    ${tab==='table' && !_combatPreview ? renderTabletop(campaign) : ''}
     ${tab==='journal'    ? renderJournalTab(campaign) : ''}`;
 }
 
@@ -2948,7 +2955,7 @@ function setCombatantTempHP(i, amount) {
   if (cb && Number.isFinite(n)) CharacterStore.updateInitiativeHP(currentCampaignId, i, cb.hp, Math.max(0, Math.min(999, n)));
   renderApp();
 }
-function removeCombatant(i) { const init=getInitiative(); const name=init.combatants[i]?.name||'Unknown'; init.combatants.splice(i,1); if(i<(init.currentIndex||0)) init.currentIndex--; if(init.currentIndex>=init.combatants.length) init.currentIndex=0; combatLog(`${name} removed from combat`); saveData(db); renderApp(); }
+function removeCombatant(i) { const init=getInitiative(); const name=init.combatants[i]?.name||'Unknown'; if (init.combatants[i]) _tidyPieces([init.combatants[i]]); init.combatants.splice(i,1); if(i<(init.currentIndex||0)) init.currentIndex--; if(init.currentIndex>=init.combatants.length) init.currentIndex=0; combatLog(`${name} removed from combat`); saveData(db); renderApp(); }
 function spendLegendary(i, pipIdx) {
   const cb = getInitiative().combatants[i];
   if (!cb || !cb.legendaryMax) return;
@@ -3388,6 +3395,7 @@ function clearInitiative() {
         db.characters[cb.charId].combat.conditions = [];
       }
     });
+    _tidyPieces(combatants);
     // Waiting combat requests belong to this fight; auto-apply, undo and the combat id go with it
     _clearCombatRequests();
     getCampaign().initiative={round:1,currentIndex:0,combatants:[],log:[]};
@@ -3869,7 +3877,8 @@ function addMonsterToCombat(m) {
   const name = _uniqueCombatantName(init, m.name);
   const combatant = {
     id: uid(), name, initiative, ac, hp, maxHP: hp,
-    type: 'monster', conditions: [], statBlock, notes: '', tempHP: 0
+    type: 'monster', conditions: [], statBlock, notes: '', tempHP: 0,
+    monster: m.source ? `${m.name}|${m.source}` : ''   // which picture stands on the map, even after a rename
   };
   if (m.legendary_count) {
     combatant.legendaryMax = m.legendary_count;
@@ -3877,7 +3886,7 @@ function addMonsterToCombat(m) {
   }
   _insertCombatant(init, combatant);
   combatLog(`${name} added to combat (init ${initiative})`);
-  saveData(db); closeModal(); showCampaign(currentCampaignId, 'initiative');
+  saveData(db); closeModal(); showCampaign(currentCampaignId, getCampaign()?.campaignTab === 'table' ? 'table' : 'initiative');
 }
 
 function rollDice(diceStr) {
@@ -10463,12 +10472,19 @@ function _modalDismiss() { closeModal(); const fn=_modalCancelFn; _modalConfirmF
 function _removeSessionData(camps, chars) {
   sessionStore.remove(camps, chars).catch(e => console.warn('[Session] Leftover handouts or history could not be deleted:', e.message));
 }
-// Handouts, notes and history are kept beside the campaigns, so they are fetched for the file
+// What is kept beside the campaigns goes into the file under keys of its own: maps and pictures (table-store.js),
+// handouts, notes and history (session-store.js)
+async function exportText() {
+  const table = {}, missing = [], soon = (p, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 20000))]).catch(e => { console.warn('[Export]', what, e); missing.push(what); return null; });
+  const maps = soon(Promise.all(db.campaigns.map(async c => { const kept = await tableStore.all(_FS_USER, c.id); if (Object.values(kept).some(d => Object.keys(d).length)) table[c.id] = kept; })), 'the maps and pictures');
+  const session = await soon(sessionStore.exportAll(db.campaigns.map(c => c.id), Object.keys(db.characters)), 'the handouts and session history'); await maps;
+  const out = { ...db }; if (Object.keys(table).length && !missing.includes('the maps and pictures')) out.table = table; if (session && Object.keys(session).length) out.session = session;
+  return { text: JSON.stringify(out, null, 2), missing };
+}
 async function exportData() {
-  let session = null;
-  try { session = await Promise.race([sessionStore.exportAll(db.campaigns.map(c => c.id), Object.keys(db.characters)), new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 20000))]); }
-  catch (e) { console.warn('[Session] export:', e.message); showToast('Handouts and session history could not be loaded, so they are not in this file. Check your connection and export again.', 9000); }
-  const blob=new Blob([JSON.stringify(session && Object.keys(session).length ? { ...db, session } : db,null,2)],{type:'application/json'});
+  const { text, missing } = await exportText();
+  if (missing.length) showAlert(`Your campaigns were exported, but ${missing.join(' and ')} could not be read, so they are not in this file. Check your connection and export again.`);
+  const blob=new Blob([text],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=url; a.download='tiny-tome-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); URL.revokeObjectURL(url);
 }
@@ -10486,6 +10502,7 @@ function importData(event) {
       const imported=JSON.parse(e.target.result);
       if(!imported.campaigns||!imported.characters) throw new Error('Invalid');
       const { session } = imported; delete imported.session;
+      const table = imported.table; delete imported.table;
       showConfirm('This will replace all current data. Continue?', ()=>{
         db=_normalizeImportedDb(imported);
         Object.values(db.characters).forEach(ch=>migrateCharacter(ch));
@@ -10493,6 +10510,9 @@ function importData(event) {
         _takeSnapshot(_blankDb());
         saveData(db); showCampaigns(); showAlert('Import successful!', true);
         if (session) sessionStore.importAll(session, db.campaigns.map(c => c.id), Object.keys(db.characters)).catch(e => { console.warn('[Session] import:', e.message); showAlert('Your campaigns were imported, but some handouts or session history were not. Import the file again to retry.'); });
+        // Files from before maps have no table key: the maps already here stay
+        if (table && typeof table === 'object') Promise.all(db.campaigns.filter(c => Object.hasOwn(table, c.id)).map(c => tableStore.replaceAll(_FS_USER, c.id, table[c.id])))
+          .catch(err => { console.warn('[Table] Import:', err); showAlert('Your campaigns were imported, but some maps or pictures could not be saved.'); });
       });
     } catch { showAlert('Invalid file.'); }
   };
