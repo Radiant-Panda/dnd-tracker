@@ -284,7 +284,7 @@ document.addEventListener('input', e => { if (e.target.closest?.('.cbt-low')) e.
 document.addEventListener('change', e => { if (e.target.dataset?.typing) delete e.target.dataset.typing; }, true);
 function _keepCombatPlace(redraw) {
   const key = e => e.id ? '#' + CSS.escape(e.id) : e.dataset.k ? `[data-k="${CSS.escape(e.dataset.k)}"]` : '';
-  const was = document.activeElement?.closest?.('.cbt-low, .cbt-top') ? document.activeElement : null, find = was && key(was), typed = was?.dataset.typing ? was.value : null;
+  const was = document.activeElement?.closest?.('.cbt-low, .cbt-top, .tbl') ? document.activeElement : null, find = was && key(was), typed = was?.dataset.typing ? was.value : null;
   const amount = document.getElementById('cb-amount'), kept = amount && { value: amount.value, sel: _combatAmountFor };
   redraw();
   const box = document.getElementById('cb-amount'); _combatAmountFor = box ? getCampaign().initiative.combatants[_combatSelIndex(getCampaign().initiative)].id : null;

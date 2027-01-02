@@ -98,7 +98,11 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, runTrans
   await test('only someone with the setup token can open its record, and nobody can list them', async () => { await assertSucceeds(getDoc(as('p1', '/setup/tok')));
     if ((await getDoc(as('p1', '/setup/guess'))).exists()) throw new Error('found'); await assertFails(getDocs(collection(env.authenticatedContext('p1').firestore(), 'users/gm/campaigns/camp/setup'))); await assertFails(setDoc(as('p1', '/setup/mine'), { name: 'X' })); });
   await test('the setup link can still add a character', () => assertSucceeds(updateDoc(as('p1', ''), { characters: ['a', 'b'] })));
+  await test('with a copy, a player cannot read the campaign record; the GM can', async () => { await assertFails(getDoc(as('p1', ''))); await assertSucceeds(getDoc(as('gm', ''))); });
   await test('the GM can write and remove both records', async () => { await assertSucceeds(setDoc(as('gm', '/shared/campaign'), { id: 'camp' })); await assertSucceeds(deleteDoc(as('gm', '/setup/tok'))); });
+
+  await campaign(false);
+  await test('before there is a copy, players can still open the campaign', () => assertSucceeds(getDoc(as('p1', ''))));
 
   // Not shared
   await seed({ shareToken: null });
@@ -108,6 +112,24 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, runTrans
   await seed();
   await test('the GM can change anything', () => assertSucceeds(updateDoc(gm(), { playerAccess: 'view', ac: 12, name: 'Renamed' })));
   await test('the GM can delete', () => assertSucceeds(deleteDoc(gm())));
+
+  // Session Kit: what the GM sends a player, the player's answers, and the GM's own history
+  const { serverTimestamp } = require('firebase/firestore'), db = u => env.authenticatedContext(u).firestore(), B = 'users/gm/';
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async c => { const f = c.firestore(), put = (p, d) => setDoc(doc(f, B + p), d);
+    await put('characters/a', { id: 'a', shareToken: 't' }); await put('characters/z', { id: 'z' }); await put('characters/a/mail/m', { kind: 'note', text: 'x' }); await put('characters/z/mail/m', { kind: 'note' }); await put('characters/a/mailPics/m', { data: 'x' }); await put('characters/a/replies/r', { kind: 'note' });
+    for (const k of ['log', 'handouts', 'handoutPics', 'tables']) await put(`campaigns/c/${k}/x`, { text: 'x' }); });
+  const note = { kind: 'note', to: 'm', campaignId: 'c', text: 'hi', createdAt: serverTimestamp() }, roll = { kind: 'roll', to: 'm', campaignId: 'c', dice: [4, 18], bonus: 3, createdAt: serverTimestamp() };
+  const send = (d, id = 'n' + Math.random().toString(36).slice(2), ch = 'a') => setDoc(doc(db('p1'), `${B}characters/${ch}/replies/${id}`), d);
+  await test('a player can list and open what they were sent', async () => { await assertSucceeds(getDocs(collection(db('p1'), B + 'characters/a/mail'))); await assertSucceeds(getDoc(doc(db('p1'), B + 'characters/a/mailPics/m'))); });
+  await test('a character without a player link gives nothing away', async () => { await assertFails(getDocs(collection(db('p1'), B + 'characters/z/mail'))); await assertFails(send(note, 'q', 'z')); });
+  await test('a player cannot write, change or delete what was sent', async () => { await assertFails(setDoc(doc(db('p1'), B + 'characters/a/mail/new'), { kind: 'note' })); await assertFails(updateDoc(doc(db('p1'), B + 'characters/a/mail/m'), { text: 'y' })); await assertFails(deleteDoc(doc(db('p1'), B + 'characters/a/mail/m'))); });
+  await test('a player can answer with words or a roll', async () => { await assertSucceeds(send(note)); await assertSucceeds(send(roll)); });
+  await test('an answer with anything odd in it is refused', async () => { for (const d of [{ ...note, text: 'x'.repeat(501) }, { ...note, text: '' }, { ...note, extra: 1 }, { ...note, createdAt: 5 }, { ...note, dice: [1] }, { ...roll, dice: [1, 2, 3] }, { ...roll, dice: [] }, { ...roll, dice: ['x'] }, { ...roll, bonus: 'x' }, { ...note, kind: 'jot' }, { ...note, to: 'x'.repeat(65) }]) await assertFails(send(d)); });
+  await test('a player cannot read, list, change or delete answers', async () => { const r = doc(db('p1'), B + 'characters/a/replies/r'); await assertFails(getDoc(r)); await assertFails(getDocs(collection(db('p1'), B + 'characters/a/replies'))); await assertFails(updateDoc(r, { kind: 'roll' })); await assertFails(deleteDoc(r)); });
+  await test("a player cannot open the GM's history, handouts or tables", async () => { for (const k of ['log', 'handouts', 'handoutPics', 'tables']) { await assertFails(getDoc(doc(db('p1'), `${B}campaigns/c/${k}/x`))); await assertFails(getDocs(collection(db('p1'), `${B}campaigns/c/${k}`))); } });
+  await test('signed-out visitors get nothing', () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), B + 'characters/a/mail/m'))));
+  await test('the GM can do all of it', async () => { await assertSucceeds(getDocs(collection(db('gm'), B + 'characters/a/replies'))); await assertSucceeds(setDoc(doc(db('gm'), B + 'characters/a/mail/two'), { kind: 'note' })); await assertSucceeds(deleteDoc(doc(db('gm'), B + 'campaigns/c/log/x'))); });
 
   await env.cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);

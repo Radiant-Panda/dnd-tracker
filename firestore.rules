@@ -7,10 +7,11 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == gmId;
     }
 
-    // Player view + setup view: single-document reads of a campaign by known ID.
-    // "get" only — prevents listing all campaigns across users.
+    // The campaign record holds monsters' stats, the GM's notes and the journal. Once the GM's app has written the
+    // players' copy (shared/campaign) nobody else can read it. Before that, players still need it to see anything.
     match /users/{gmId}/campaigns/{campaignId} {
-      allow get: if request.auth != null;
+      allow get: if request.auth != null
+                 && !exists(/databases/$(database)/documents/users/$(gmId)/campaigns/$(campaignId)/shared/campaign);
 
       // Setup view: can only append a character ID to the characters array.
       // The setupToken must already exist on the document and must not be changed.
@@ -30,6 +31,12 @@ service cloud.firestore {
     }
     // One record per working setup link, named after its secret token: opening it proves you have the link.
     match /users/{gmId}/campaigns/{campaignId}/setup/{token} {
+      allow get: if request.auth != null;
+    }
+
+    // The 3D map: the picture and the speaking characters the GM is showing right now. Players open them by their
+    // address. Everything being prepared (maps, pictures, art) is in tableGm, which only the GM's own rule covers.
+    match /users/{gmId}/campaigns/{campaignId}/table/{docId} {
       allow get: if request.auth != null;
     }
 
@@ -82,6 +89,28 @@ service cloud.firestore {
                     && resource.data.shareToken != null
                     && request.resource.data.shareToken == resource.data.shareToken
                     && request.resource.data.id == resource.data.id;
+    }
+
+    // What the GM sent one player: handouts, secret notes and roll requests, with pictures kept apart. Readable by
+    // whoever can open that character's sheet; only the GM writes them. The GM's history is campaigns/{id}/log (GM only).
+    match /users/{gmId}/characters/{charId}/{box}/{mailId} {
+      function shared() { return get(/databases/$(database)/documents/users/$(gmId)/characters/$(charId)).data.get('shareToken', null) != null; }
+      function validReply(d) {
+        return d.keys().hasOnly(['kind', 'to', 'campaignId', 'text', 'dice', 'bonus', 'createdAt'])
+          && d.keys().hasAll(['kind', 'to', 'campaignId', 'createdAt'])
+          && d.to is string && d.to.size() <= 64 && d.campaignId is string && d.campaignId.size() <= 64
+          && d.createdAt == request.time
+          && ((d.kind == 'note' && d.keys().hasOnly(['kind', 'to', 'campaignId', 'text', 'createdAt'])
+                && d.get('text', null) is string && d.text.size() >= 1 && d.text.size() <= 500)
+              || (d.kind == 'roll' && d.keys().hasOnly(['kind', 'to', 'campaignId', 'dice', 'bonus', 'createdAt'])
+                && d.get('dice', null) is list && d.dice.size() >= 1 && d.dice.size() <= 2
+                && d.dice[0] is int && d.dice[d.dice.size() - 1] is int && d.get('bonus', null) is int));
+      }
+      allow get: if request.auth != null && box in ['mail', 'mailPics'] && shared();
+      allow list: if request.auth != null && box == 'mail' && shared();
+      // A player's answer: they can add one, and never read, change or delete any
+      allow create: if request.auth != null && box == 'replies' && mailId.matches('^[A-Za-z0-9_-]{1,64}$')
+                    && validReply(request.resource.data) && shared();
     }
 
     // Companions: the shareable part of an NPC plus its play state, run by the owning player.
