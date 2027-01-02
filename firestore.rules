@@ -40,6 +40,32 @@ service cloud.firestore {
       allow get: if request.auth != null;
     }
 
+    // What a player wants to do on the map: move their piece, open a door, take a move back. They prove the share link
+    // with its token, and may take their own ask back; the GM's app checks the turn, the distance and the way, and
+    // moves the piece itself. Nobody but the GM can read anyone else's.
+    match /users/{gmId}/campaigns/{campaignId}/tableAsks/{askId} {
+      function camp() { return get(/databases/$(database)/documents/users/$(gmId)/campaigns/$(campaignId)).data; }
+      function token(charId) { return get(/databases/$(database)/documents/users/$(gmId)/characters/$(charId)).data.get('shareToken', null); }
+      function square(v) { return v is int && v >= 0 && v <= 41; }
+      function validAsk(d) {
+        return d.keys().hasOnly(['uid', 'charId', 'shareToken', 'kind', 'turn', 'piece', 'x', 'z', 'dash', 'layer', 'createdAt'])
+          && d.keys().hasAll(['uid', 'charId', 'shareToken', 'kind', 'turn', 'createdAt'])
+          && d.charId is string && d.charId.size() <= 64 && d.shareToken is string
+          && d.turn is string && d.turn.size() <= 90 && d.createdAt == request.time
+          && (d.kind == 'undo'
+              || (d.kind == 'move' && d.get('piece', null) is string && d.piece.size() <= 80 && square(d.get('x', null)) && square(d.get('z', null)) && d.get('dash', null) is bool)
+              || (d.kind == 'door' && d.get('layer', null) in ['things', 'tops', 'sides'] && square(d.get('x', null)) && square(d.get('z', null))));
+      }
+      allow create: if request.auth != null
+                    && askId.matches('^[A-Za-z0-9_-]{1,64}$')
+                    && request.resource.data.uid == request.auth.uid
+                    && validAsk(request.resource.data)
+                    && camp().get('characters', []).hasAny([request.resource.data.charId])
+                    && token(request.resource.data.charId) != null
+                    && request.resource.data.shareToken == token(request.resource.data.charId);
+      allow get, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
     // Combat requests: a player sends damage or healing for the GM's tracker. Players may only create
     // requests (for a shared character in this campaign, proving the share link with its token) and
     // read, list or cancel their own. Nobody but the GM changes one; the GM's app re-checks every field.

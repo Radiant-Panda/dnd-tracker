@@ -12,7 +12,7 @@ function _tableMapsHtml() {
   return `<section class="tbl-maps"><h2>Maps</h2>
     ${maps.map(m => { const id = esc(m.id), on = m.id === now.id; return `<div class="tbl-map${on ? ' on' : ''}">
       <input type="text" data-k="map-${id}" maxlength="80" value="${esc(m.name)}" aria-label="Name of this map" onchange="renameTableMap('${id}',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
-      <div class="tbl-map-tools">${on ? '<span>On the table</span>' : `<button class="btn btn-sm" onclick="useTableMap('${id}')">Put on the table</button>`}
+      ${m.id === tableView.sharedMap() ? '<p class="tbl-map-seen">Players see this map</p>' : ''}<div class="tbl-map-tools">${on ? '<span>On the table</span>' : `<button class="btn btn-sm" onclick="useTableMap('${id}')">Put on the table</button>`}
         <button class="btn btn-sm" onclick="copyTableMap('${id}')">Copy</button><button class="btn btn-sm btn-danger" onclick="deleteTableMap('${id}')">Delete</button></div>
       ${on ? `<div class="tbl-map-size">${number('tbl-w', 'Squares across', now.across || now.w, 'w')}${now.ground === 'picture' ? nudge('tbl-nudge-x', 'Slide sideways', now.nudgeX, 'nudgeX') + nudge('tbl-nudge-z', 'Slide up or down', now.nudgeZ, 'nudgeZ') : number('tbl-h', 'Squares deep', now.h, 'h')}</div>
         ${now.ground === 'picture' ? '<button class="btn btn-sm btn-primary tbl-lineup" onclick="startLineUp()">Line up with a box</button><p>If your picture has squares drawn on it, drag a box over some of them and the grid fits itself. Or change the numbers by hand.</p>' : ''}` : ''}
@@ -46,7 +46,9 @@ const _tblFail = e => { console.warn('[Table]', e); showToast(esc(e.message || '
 function _newMapName(base) { const names = tableView.maps().map(m => m.name); let n = 1, name = base; while (names.includes(name)) name = `${base} ${++n}`; return name; }
 
 function useTableMap(id) {
-  if (!tableView.loaded()) return tableView.notYet(); stageView.stop(); tableView.useMap(id); renderApp(); }
+  if (!tableView.loaded()) return tableView.notYet(); stageView.stop(); tableView.useMap(id); renderApp();
+  const seen = tableView.maps().find(m => m.id === tableView.sharedMap()); if (seen && seen.id !== id) showToast(`Players still see "${esc(seen.name)}". Press Show players to bring them here.`, 5000);
+}
 function renameTableMap(id, name) { if (!tableView.loaded()) return tableView.notYet(); const m = tableView.maps().find(x => x.id === id); if (m) tableView.putMap(id, { ...m, name }); renderApp(); }
 function newTableMap(ground) {
   if (!tableView.loaded()) return tableView.notYet();

@@ -101,7 +101,7 @@ function signOut() {
   _pvListeners.forEach(fn => fn());
   _pvListeners = [];
   _stopRequestListener();
-  stageView.leave();
+  stageView.leave(); tableShare.leave();
   // Clear local state
   _FS_USER = 'local';
   db = _blankDb();
@@ -673,6 +673,7 @@ async function _initPlayerView() {
     _pvListenCopy(base);
     listenForMail();
     _pvListeners.push(stageView.listen(_pvGmUid, _PV_CAMPAIGN));   // scene pictures and who is speaking
+    _pvListeners.push(tableView.listen(_pvGmUid, _PV_CAMPAIGN));   // the map
 
     _pvListeners.push(
       _fireDb.doc(`${base}/characters/${_PV_PLAYER}`).onSnapshot(snap => {
@@ -993,7 +994,7 @@ function saveData(data) {
   }
   // ② Debounced Firestore writes — async layer on top
   _debouncedFirestoreWrite(data);
-  _shareSoon();   // also after news from the database: a player may have changed their HP
+  _shareSoon(); tableShare.soon();   // also after news from the database: a player may have changed their HP
 }
 
 function uid() {
@@ -1174,8 +1175,7 @@ function _deleteCampaignData(id) {
 function renderCampaignDetail() {
   const campaign = db.campaigns.find(c => c.id === currentCampaignId);
   if (!campaign) return '<p>Campaign not found.</p>';
-  // Players get the tabletop in a later step
-  const saved = campaign.campaignTab || 'characters', tab = saved === 'table' && IS_PLAYER_VIEW ? 'characters' : saved, kit = !IS_PLAYER_VIEW && (tab === 'session' || tab === 'tables');
+  const tab = campaign.campaignTab || 'characters', kit = !IS_PLAYER_VIEW && (tab === 'session' || tab === 'tables');
   return `${tab === 'table' ? '' : `
     <div class="section-header">
       <h2>${esc(campaign.name)}</h2>
@@ -1194,7 +1194,7 @@ function renderCampaignDetail() {
       <div class="tab ${tab==='characters'?'active':''}" onclick="showCampaign('${campaign.id}','characters')">Characters</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='npcs'?'active':''}" onclick="showCampaign('${campaign.id}','npcs')">NPCs</div>` : ''}
       <div class="tab ${tab==='initiative'?'active':''}" onclick="showCampaign('${campaign.id}','initiative')">&#9876; Combat${!IS_PLAYER_VIEW && _reqCampaign === campaign.id && _reqList.length ? ` <span class="spell-count req-count">${_reqList.length}</span>` : ''}</div>
-      ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='table'?'active':''}" onclick="showCampaign('${campaign.id}','table')">🗺 Tabletop</div>` : ''}
+      <div class="tab ${tab==='table'?'active':''}" onclick="showCampaign('${campaign.id}','table')">🗺 ${IS_PLAYER_VIEW ? 'Map' : 'Tabletop'}</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='journal'?'active':''}" onclick="showCampaign('${campaign.id}','journal')">📖 Journal ${(campaign.journal||[]).length>0?`<span class="spell-count">${(campaign.journal||[]).length}</span>`:''}</div>` : ''}
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='tables'?'active':''}" onclick="showCampaign('${campaign.id}','tables')">Random tables</div>` : ''}
     </div>
@@ -1744,6 +1744,7 @@ function _pvCharacterViewHtml() {
       ${comps.map(c => tab(c.id, `${esc(c.name)} (companion)`)).join('')}
       ${own.map(c => tab(c.id, `${esc(c.name)} (${esc(c.role)})`)).join('')}
       ${mailTabHtml()}
+      ${tableView.told() ? `<button class="pv-tab" onclick="showCampaign('${currentCampaignId}','table')">Map</button>` : ''}
       <button class="pv-tab pv-tab-add" onclick="openAddOwnCompanionModal('${ch.id}')" title="Add companion" aria-label="Add companion">+</button>
     </div>` : '';
   if (_pvTab === 'handouts') return tabs + renderHandoutsTab();

@@ -8,7 +8,7 @@
 // ── Who is who ──
 // Characters and companions keep their place on a map from one fight to the next, so their piece is named after them
 function _pieceId(cb) {
-  return cb.charId ? 'pc-' + cb.charId : cb.companionId ? 'co-' + cb.companionId : cb.ownCompanion ? 'oc-' + cb.ownCompanion.companionId : cb.id;
+  return cb.piece ? cb.piece : cb.charId ? 'pc-' + cb.charId : cb.companionId ? 'co-' + cb.companionId : cb.ownCompanion ? 'oc-' + cb.ownCompanion.companionId : cb.id;
 }
 function _rowSpeed(cb) { const ch = db.characters[cb.charId]; return ch ? walkSpeed(ch.combat?.speed) : walkSpeed(_rowStatBlock(cb)?.speed); }
 function _rowSize(cb) { return cb.charId ? 1 : pieceSize(_rowStatBlock(cb)?.size); }
@@ -27,6 +27,7 @@ function toggleTableSide(side) { _tblSide = _tblSide === side ? '' : side; rende
 
 const _TBL_ICONS = {
   free: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
+  show: '<path d="M2 12s4-6.500 10-6.500S22 12 22 12s-4 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
   maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
   build: '<path d="M3 5h18v14H3zM3 12h18M9 5v7M15 12v7"/>',
@@ -88,6 +89,7 @@ function renderTable(init) {
       ${list.length ? _railButton('free', 'Free', 'tableView.toggleFree()', { on: tableView.free() }) : ''}
       ${_railButton('maps', 'Maps', "toggleTableSide('maps')", { on: side === 'maps' })}
       ${_railButton('build', 'Build', "toggleTableSide('build')", { on: building })}
+      ${_railButton('show', tableView.sharing() ? 'Shown' : 'Show players', 'tableView.share()', { on: tableView.sharing() })}
       ${_railButton('scenes', 'Pictures', "toggleTableSide('scenes')", { on: side === 'scenes' })}
       ${_railButton('speak', 'Speak', 'stageView.cast()', { on: stageView.casting() })}
       ${_railButton('undo', 'Undo', 'tableView.undo()', { off: !tableView.canUndo() })}
@@ -101,7 +103,29 @@ function renderTable(init) {
   </section>`;
 }
 
+// What a player sees around the map: whose turn it is, their own piece, and the few things they can do
+function renderPlayerTable() {
+  const told = tableView.told(); if (!told) return `<div class="empty cbt-empty"><h2>No map right now</h2><p>The map appears here as soon as your GM shows one.</p></div>`;
+  const fighters = told.people.filter(p => p.fight), cb = tableView.own(), m = cb && tableView.movement(cb), may = cb && tableView.may(cb.id), more = tableView.owns();
+  return `<section class="tbl is-player" aria-label="Map">
+    <div id="table-slot"></div>
+    ${fighters.length ? `<div class="tbl-top"><div class="tbl-turns" data-keep="turns">${fighters.map(p => `<button class="tbl-who${p.id === told.now ? ' now' : ''}${p.down ? ' is-down' : ''}" data-k="who-${esc(p.id)}"${p.id === told.now ? ' aria-current="true"' : ''} title="${esc(p.name)}" onclick="tableView.lookAt('${esc(p.id)}')">
+      <span class="tbl-pic" data-pic="${esc(p.id)}">${tableView.face(p)}<i style="width:${(p.part * 100).toFixed(1)}%" class="${p.part <= .5 ? 'is-low' : ''}"></i></span><span class="tbl-who-name">${esc(p.name)}</span></button>`).join('')}</div></div>` : ''}
+    <nav class="tbl-rail" aria-label="Map tools">
+      ${_railButton('undo', 'Undo', 'tableView.undo()', { off: !tableView.canUndo() })}
+      ${_railButton('above', 'Above', 'tableView.above()', { on: tableView.camera().flat })}
+    </nav>
+    <section class="tbl-card" aria-label="Your piece">${!cb ? '<p class="tbl-card-wait">Your GM hasn\'t put you on the map yet.</p>' : `
+      <span class="tbl-pic" data-pic="${esc(cb.id)}">${tableView.face(cb)}</span>
+      <div class="tbl-card-main"><h2>${esc(cb.name)}</h2><p>${told.free ? 'Move freely. Drag your piece, or press a square.' : may ? `Your turn: ${m.left} of ${m.speed} ft left` : 'You can move on your turn.'}</p></div>
+      <div class="tbl-card-tools">${may && !told.free ? `<button class="btn btn-sm" data-k="tbl-dash" aria-pressed="${m.dash}"${cb.dash ? ' disabled' : ''} onclick="tableView.dash('${esc(cb.id)}')">${m.dash ? 'Dashing' : 'Dash'}</button>` : ''}
+        ${more.length > 1 ? more.filter(p => p.id !== cb.id).map(p => `<button class="btn btn-sm" data-k="own-${esc(p.id)}" onclick="tableView.select('${esc(p.id)}')">${esc(p.name)}</button>`).join('') : ''}</div>`}
+    </section>
+  </section>`;
+}
+
 function renderTabletop(campaign) {
+  if (IS_PLAYER_VIEW) return renderPlayerTable();
   const init = campaign.initiative || { round: 1, currentIndex: 0, combatants: [] };
   if (_ensureCombatIds(init)) setTimeout(() => saveData(db));
   _syncLinkedCombatants(init);
@@ -115,7 +139,7 @@ function _tidyPieces(list) { tableView.tidy(list.map(_pieceId)).catch(e => conso
 function mountTable() {
   const slot = document.getElementById('table-slot');
   if (slot) tableView.open(slot); else tableView.close();
-  stageView.mount();
+  stageView.mount(); tableShare.mount();
 }
 // Where the turn row and the drawer were scrolled to, so a redraw doesn't jump
 const _tblScroll = {};
@@ -135,6 +159,9 @@ const tableView = (() => {
   let scenery = null, builtGroup = null, baseCanvas = null, blocked = new Set(), stroke = null, stale = false, owed = false, floorWas = '', beside = false, buildUndo = [], aimMark, boxMark, lining = null, painted = null; const pics = {};
   const figs = new Map();                                   // piece id → figure
   let undos = [], dashed = {}, outside = '', drag = null, lit = new Map(), tiles, way, tag;
+  // On a player's page: the board as last heard, their own pieces, the one they picked, and a move the GM's app hasn't answered yet
+  const me = () => IS_PLAYER_VIEW;
+  let told = null, toldBy = '', picked = '', hold = null, lastMove = null;
   const view = { yaw: .35, pitch: .86, dist: 20, x: 0, z: 0, flat: false };
 
   // ── Drawing ──
@@ -225,7 +252,7 @@ const tableView = (() => {
   function needPhoto(id) {
     if (photo.id === id) return; photo = { id, img: null }; if (!id) return;
     const mine = photo;
-    tableStore.get(_FS_USER, currentCampaignId, 'pictures', id).then(p => p && loadArt(p.data, { max: 2048, trim: false })).then(got => {
+    (me() ? tableStore.get(toldBy, currentCampaignId, 'pics', id) : tableStore.get(_FS_USER, currentCampaignId, 'pictures', id)).then(p => p && loadArt(p.data, { max: 2048, trim: false })).then(got => {
       if (photo !== mine) return; if (!got) throw new Error('missing');
       photo.img = got; if (status === 'ready' && shown) { drawBoard(); draw(); }
     }).catch(e => { console.warn('[Table] Map picture:', e); if (photo === mine) showToast('The picture of this map could not be opened.'); });
@@ -305,7 +332,7 @@ const tableView = (() => {
   // ── Pictures: own portrait, a picture kept for that monster, 5etools, then the app's drawing ──
   const art = new Map();                                    // what it is → { art, face } once it has arrived
   const artId = name => String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').split('|').map((s, i) => i ? s.replace(/[^A-Za-z0-9]/g, '') : s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100)).join('_');
-  function drawingOf(cb) { return cb.charId || cb.type === 'player' ? Look.shade() : Look.creature(_creatureKind(cb)); }
+  function drawingOf(cb) { return cb.piece ? (cb.party ? Look.shade() : Look.creature('figure')) : cb.charId || cb.type === 'player' ? Look.shade() : Look.creature(_creatureKind(cb)); }
   // The app's drawings are coloured by the theme through the page; on their own they need the colours written in
   function drawingUrl(svg) {
     const css = getComputedStyle(document.documentElement), colour = s => s.replace(/var\((--[\w-]+)\)/g, (_, v) => css.getPropertyValue(v).trim() || '#888');
@@ -322,7 +349,20 @@ const tableView = (() => {
     tableStore.save(gm, campId, 'art', id, pic).catch(e => console.warn('[Table] Picture not kept:', e));
     return got;
   }
+  // A player's page: the one small copy the GM's app made of it
+  function toldArt(cb) {
+    const k = cb.pic || 'none' + !!cb.party + getComputedStyle(document.documentElement).getPropertyValue('--bg'); let entry = art.get(k); if (entry) return entry;
+    entry = { art: null, face: '' }; art.set(k, entry); const gm = toldBy, campId = currentCampaignId;
+    (async () => {
+      const kept = cb.pic ? await tableStore.get(gm, campId, 'pics', cb.pic).catch(() => null) : null, got = kept && await loadArt(kept.data).catch(() => null);
+      if (got) entry.face = kept.data; else if (cb.pic) setTimeout(() => { if (art.get(k) === entry) { art.delete(k); sync(); } }, 4000);   // not there yet: the drawing stands in, and it is asked for again
+      entry.art = got || await loadArt(drawingUrl(drawingOf(cb))); if (art.get(k) === entry) { faces(); sync(); }
+    })().catch(e => console.warn('[Table] No picture:', e));
+    return entry;
+  }
+  // real: the picture itself once it is in, null when there is only a drawing
   function artOf(cb) {
+    if (cb.piece) return toldArt(cb);
     const portrait = _combatPictureOwner(cb)?.portrait || '', monster = _rowMonster(cb), drawing = drawingOf(cb);
     const k = [_FS_USER, currentCampaignId, portrait, monster, portrait ? '' : getComputedStyle(document.documentElement).getPropertyValue('--bg'), _creatureKind(cb)].join('|');
     let entry = art.get(k); if (entry) return entry;
@@ -335,6 +375,7 @@ const tableView = (() => {
       if (portrait) got = await loadArt(portrait).catch(() => null);
       if (!got && monster) got = await monsterArt(monster, gm, campId).catch(() => null);
       if (got) entry.face = got.canvas.toDataURL('image/webp', .85);
+      entry.real = got || null; tableShare.soon();
       clearTimeout(wait); entry.art = got || entry.art || await loadArt(drawingUrl(drawing));
       if (art.get(k) === entry) { faces(); sync(); }
     })().catch(e => console.warn('[Table] No picture:', e));
@@ -348,6 +389,7 @@ const tableView = (() => {
   }
   // The picture in the turn row and on the card: what stands on the map, or what the list shows
   function face(cb) {
+    if (cb.piece) return toldArt(cb).face ? `<img src="${toldArt(cb).face}" alt="">` : drawingOf(cb);
     const own = _combatPictureOwner(cb)?.portrait, url = !own && artReady() && artOf(cb).face;
     return url ? `<img src="${url}" alt="">` : _combatPicture(cb);
   }
@@ -389,29 +431,38 @@ const tableView = (() => {
   }
 
   // ── Matching the scene to the fight ──
-  const init = () => db.campaigns.find(c => c.id === currentCampaignId)?.initiative || null;
+  const fighters = () => (told?.people || []).filter(p => p.fight);
+  const init = () => me() ? told && { round: 1, currentIndex: Math.max(0, fighters().findIndex(p => p.id === told.now)), combatants: fighters() } : db.campaigns.find(c => c.id === currentCampaignId)?.initiative || null;
   const rows = () => init()?.combatants || [];
   // The party can stand on the map without a fight, and keeps standing when one is over
-  function outsiders() {
-    const c = db.campaigns.find(x => x.id === currentCampaignId), at = places(), here = new Set(rows().map(_pieceId)); if (!c) return [];
+  function outsiders(at = places(), list = rows()) {
+    if (me()) return (told?.people || []).filter(p => !p.fight);
+    const c = db.campaigns.find(x => x.id === currentCampaignId), here = new Set(list.map(_pieceId)); if (!c) return [];
     const row = (o, more) => ({ name: o.name, ac: o.ac, hp: o.hp, maxHP: o.maxHP, conditions: [], ...more });
     return [...(c.characters || []).map(id => db.characters[id]).filter(Boolean).map(ch => row({ name: ch.name, ac: ch.combat?.ac, hp: ch.combat?.currentHP, maxHP: ch.combat?.maxHP }, { id: 'pc-' + ch.id, charId: ch.id, type: 'player' })),
       ...Object.values(db.companions || {}).filter(x => x.campaignId === c.id).map(x => row(x, { id: 'co-' + x.id, companionId: x.id, type: 'npc' }))].filter(cb => !here.has(cb.id) && (at[cb.id] || !here.size));
   }
   const people = () => [...rows(), ...outsiders()];
+  // A player's own pieces on the map, and the one their presses move: what they picked, or whoever may move now
+  const marks = () => { const ch = db.characters[_pvMyCharId()] || {}; return new Set([_pvMyCharId(), ...(ch.ownCompanions || []).map(o => o.id), ...(ch.companionIds || []).filter(id => db.companions?.[id] && db.companions[id].playerAccess !== 'view')].map(rowMark)); };
+  const may = id => !me() || !!told && !hold && mayMove(told, id, marks());
+  function owns() { const mine = marks(), at = places(); return (told?.people || []).filter(p => mine.has(p.id) && at[p.id]); }
+  function own() { const list = owns(), first = list.find(p => p.id === rowMark(_pvMyCharId())); return list.find(p => p.id === picked) || (first && mayMove(told, first.id, marks()) ? first : list.find(p => mayMove(told, p.id, marks()))) || first || list[0] || null; }
   function selected() {
+    if (me()) return own();
     const out = outside && outsiders().find(c => c.id === outside); if (out) return out;
     return rows().length ? rows()[_combatSelIndex(init())] : null;
   }
   function places() {                                       // piece id → where it stands on this map
     const out = {};
     Object.values(data.pieces || {}).forEach(p => { if (p.map === mapId) out[p.id] = { ...cleanPiece(p, board) }; });
+    if (hold?.to && out[hold.id]) out[hold.id] = { ...out[hold.id], x: hold.to[0], z: hold.to[1] };   // already drawn where it is going
     return out;
   }
   function sync() {
     choose();
     if (lining && !liningUp()) stopLining();
-    if (status !== 'ready' || !shown || !artReady()) return;
+    if (status !== 'ready' || !shown || !(me() || artReady())) return;
     const css = getComputedStyle(document.documentElement);
     scene.background = new T.Color(css.getPropertyValue('--bg').trim() || '#0e1a16').multiplyScalar(.8);
     setBoard(); if (beside !== (building() && host.clientWidth > 1000)) resize();
@@ -422,11 +473,11 @@ const tableView = (() => {
       here.add(id);
       let f = figs.get(id); if (f && f.size !== p.size) { dropFig(f); f = null; }
       f = f || makeFig(id, p.size);
-      f.cbId = cb.id; f.down = cb.maxHP > 0 && cb.hp <= 0;
+      f.cbId = cb.id; f.down = cb.piece ? cb.down : cb.maxHP > 0 && cb.hp <= 0;
       if (!f.set) { f.x = p.x; f.z = p.z; f.set = true; put(f); }
-      else if (f.x !== p.x || f.z !== p.z) { const was = [f.x, f.z]; f.x = p.x; f.z = p.z; if (drag?.id !== id) walk(f, [was, [p.x, p.z]]); }
+      else if (f.x !== p.x || f.z !== p.z) { const was = [f.x, f.z]; f.x = p.x; f.z = p.z; if (drag?.id !== id) walk(f, trail(f, was)); }
       const got = artOf(cb).art; if (got !== f.art) dress(f, got);
-      setHp(f, cb.maxHP > 0 ? Math.max(0, Math.min(1, cb.hp / cb.maxHP)) : 1);
+      setHp(f, cb.piece ? cb.part : cb.maxHP > 0 ? Math.max(0, Math.min(1, cb.hp / cb.maxHP)) : 1);
       if (cb === now) ringUnder(halo, f); else if (cb === sel) ringUnder(mark, f);
     }
     figs.forEach(f => { if (!here.has(f.id)) dropFig(f); });
@@ -437,18 +488,19 @@ const tableView = (() => {
   function ringUnder(ring, f) { ring.visible = true; ring.under = f; ring.scale.setScalar(f.size * .46); ring.position.x = f.g.position.x; ring.position.z = f.g.position.z; ring.position.y = f.g.position.y + .05; }
 
   // ── Moving ──
-  const turnKey = () => { const i = init(), c = i?.combatants?.[(i.currentIndex || 0) % (i.combatants.length || 1)]; return c ? `${i.round || 1}:${c.id}` : ''; };
-  const isFree = () => !rows().length || !!data.state?.now?.free;
+  const turnKey = () => { if (me()) return told?.turn || ''; const i = init(), c = i?.combatants?.[(i.currentIndex || 0) % (i.combatants.length || 1)]; return c ? `${i.round || 1}:${c.id}` : ''; };
+  const isFree = () => me() ? !!told?.free : !rows().length || !!data.state?.now?.free;
   const others = id => Object.values(places()).filter(p => p.id !== id).map(p => ({ ...p, down: !!figs.get(p.id)?.down })).filter(p => figs.has(p.id));
   function movement(cb) {
+    if (me()) { const on = dashed[cb.id] === told.turn && !!told.turn, f = playerFeet(told, cb.id, on); return { placed: true, size: places()[cb.id]?.size || 1, ...f, dash: on || cb.dash, counts: !told.free }; }
     const id = _pieceId(cb), p = places()[id], turn = turnKey(), dash = !!turn && dashed[id] === turn, speed = _rowSpeed(cb) * (dash ? 2 : 1), used = p && p.turn === turn ? p.used || 0 : 0;
     return { placed: !!p, size: p?.size || _rowSize(cb), speed, used, dash, left: Math.max(0, speed - used), counts: !isFree() };
   }
   // Lights the squares the selected piece can still reach. With free movement every square is allowed, so none is lit.
   function light() {
     const cb = selected(), id = cb && _pieceId(cb), p = id && places()[id], show = new Map();
-    lit = p && !isFree() && !building() ? reachable(p, movement(cb).left, board, others(id), blocked) : new Map();
-    if (lit.size > 1) lit.forEach((_, k) => { const [x, z] = k.split(',').map(Number); pieceSquares({ x, z, size: p.size }).forEach(s => show.set(key(...s), s)); });
+    lit = me() ? (p && may(id) ? playerReach(told, id, movement(cb).dash, blocked) : new Map()) : p && !isFree() && !building() ? reachable(p, movement(cb).left, board, others(id), blocked) : new Map();
+    if (lit.size > 1 && !isFree()) lit.forEach((_, k) => { const [x, z] = k.split(',').map(Number); pieceSquares({ x, z, size: p.size }).forEach(s => show.set(key(...s), s)); });
     lay(tiles, [...show.values()]);
   }
   function lay(mesh, list) {
@@ -462,8 +514,8 @@ const tableView = (() => {
     const p = places()[id], m = movement(cb), size = m.size, tries = [];
     for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) tries.push([sq[0] - i, sq[1] - j]);
     tries.sort((a, b) => Math.hypot(a[0] - sq[0] + (size - 1) / 2, a[1] - sq[1] + (size - 1) / 2) - Math.hypot(b[0] - sq[0] + (size - 1) / 2, b[1] - sq[1] + (size - 1) / 2));
-    if (p && !isFree()) {
-      const to = tries.find(t => lit.has(key(...t))); if (!to) return null;
+    if (p && (me() || !isFree())) {
+      const to = tries.find(t => lit.has(key(...t)) && !lit.get(key(...t)).full); if (!to) return null;
       return { x: to[0], z: to[1], path: pathTo(lit, key(...to)), feet: lit.get(key(...to)).feet, cost: lit.get(key(...to)).feet };
     }
     const to = tries.find(t => fitsAt({ id, size }, t[0], t[1], board, others(id), new Set())); if (!to) return null;
@@ -485,6 +537,11 @@ const tableView = (() => {
       for (const r of [halo, mark]) if (r.under === f) { r.position.y = f.g.position.y + .05; r.position.x = f.g.position.x; r.position.z = f.g.position.z; }
     }, () => { if (f.run === run) put(f); });
   }
+  // The way a piece came: round walls and through doors when that is not much longer, else straight there
+  function trail(f, was) {
+    const to = [f.x, f.z], far = Math.max(Math.abs(to[0] - was[0]), Math.abs(to[1] - was[1])); if (far < 2 || !blocked.size) return [was, to];
+    const way = pathTo(reachable({ id: f.id, x: was[0], z: was[1], size: f.size }, (far * 2 + 4) * 5, board, [], blocked), key(...to)); return way.length > 1 ? way : [was, to];
+  }
   const oops = e => { console.warn('[Table] Not saved:', e); showToast('The map could not be saved.'); };
   // Until the saved maps have arrived, the board on screen is only a stand-in. Saving anything then could replace a real map.
   const loaded = () => !!camp && ['state', 'maps', 'pieces'].every(k => data[k]);
@@ -496,13 +553,36 @@ const tableView = (() => {
     if (rec && !data.maps?.[mapId]) { data.maps = { ...data.maps, [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
     (rec ? tableStore.save(gm, camp, 'pieces', k, data.pieces[k]) : tableStore.remove(gm, camp, 'pieces', k)).catch(oops);
   }
+  // ── A player's page: asking the GM's app, and hearing back ──
+  function ask(what, more) {
+    const id = uid(), ch = db.characters[_pvMyCharId()], user = firebase.auth().currentUser; if (!ch || !user || hold) return;
+    hold = { ask: id, ...more }; const mine = hold, gm = toldBy, campId = currentCampaignId, drop = text => { if (hold !== mine) return; hold = null; showToast(text); renderApp(); };
+    _askStore.send(gm, campId, id, { uid: user.uid, charId: ch.id || _pvMyCharId(), shareToken: ch.shareToken, turn: told.turn, ...what }).catch(e => { console.warn('[Table] Not sent:', e); drop('That could not be sent to your GM.'); });
+    hold.timer = setTimeout(() => { if (hold !== mine) return; _askStore.remove(gm, campId, id).catch(() => {}); drop("Your GM's Tiny Tome didn't answer. It has to be open for you to move."); }, 8000);
+  }
+  function hear(raw) {
+    const was = told, next = cleanBoard(raw), answer = hold && next?.done.find(d => d.id === hold.ask); told = next;
+    if (told) told.people.forEach(p => { p.piece = p.id; });
+    if (hold && (answer || !told)) {
+      const h = hold; clearTimeout(h.timer); hold = null;
+      if (answer?.no) showToast(esc(answer.no)); else if (answer) lastMove = h.to ? { id: h.id, to: h.to, turn: h.turn } : h.undo ? null : lastMove;
+    }
+    data = told ? { state: { now: { map: 'shown', free: told.free } }, maps: { shown: told.map }, pieces: Object.fromEntries(told.pieces.map(p => ['shown_' + p.id, { ...p, map: 'shown' }])) } : {};
+    if (!told) { drag = null; dashed = {}; lastMove = null; }
+    choose();                                               // the page around the map is drawn before the map itself
+    if (currentView !== 'campaign') { if (!was !== !told) renderApp(); return; }
+    if (getCampaign()?.campaignTab !== 'table') { if (!was !== !told) renderApp(); return; }
+    // Only the pieces moved: the page around the map may still change, so it is drawn again, but not in the middle of a drag
+    if (!drag) renderApp(); else sync();
+  }
   function settle(id, to) {
+    if (me()) { const d = movement(own()).dash, f = figs.get(id); ask({ kind: 'move', piece: id, x: to.x, z: to.z, dash: d && !told.free }, { id, to: [to.x, to.z], turn: told.turn }); if (f) { f.x = to.x; f.z = to.z; if (drag) put(f); else if (to.path.length > 1) walk(f, to.path); } return; }
     const cb = people().find(c => _pieceId(c) === id), was = places()[id] || null, m = movement(cb), f = figs.get(id), turn = turnKey();
     undos.push({ id, was, turn, map: mapId, to: [to.x, to.z] });
     if (f && was) { f.x = to.x; f.z = to.z; if (drag) put(f); else if (to.path.length > 1) walk(f, to.path); }
     store(id, { id, x: to.x, z: to.z, size: m.size, ...(m.used + to.cost > 0 && turn ? { used: m.used + to.cost, turn } : {}) });
   }
-  const undoable = () => { const u = undos.at(-1), p = u && places()[u.id]; return !!u && u.turn === turnKey() && u.map === mapId && !!p && p.x === u.to[0] && p.z === u.to[1]; };
+  const undoable = () => { if (me()) { const u = lastMove, p = u && places()[u.id]; return !!u && !!told && !hold && u.turn === told.turn && !!p && p.x === u.to[0] && p.z === u.to[1]; } const u = undos.at(-1), p = u && places()[u.id]; return !!u && u.turn === turnKey() && u.map === mapId && !!p && p.x === u.to[0] && p.z === u.to[1]; };
   function placeAll() {
     if (!loaded()) return notYet();
     const side = cb => cb.type === 'monster' ? .72 : .25;
@@ -514,7 +594,7 @@ const tableView = (() => {
     });
     renderApp();
   }
-  function waiting() { if (!data.pieces) return []; const at = places(), seen = new Set(); return (rows().length ? rows() : outsiders()).filter(cb => { const id = _pieceId(cb), no = at[id] || seen.has(id); seen.add(id); return !no; }); }
+  function waiting() { if (me() || !data.pieces) return []; const at = places(), seen = new Set(); return (rows().length ? rows() : outsiders()).filter(cb => { const id = _pieceId(cb), no = at[id] || seen.has(id); seen.add(id); return !no; }); }
 
   // ── Pointer: drag turns, right-drag or Above slides, wheel or pinch zooms, a press selects ──
   const pts = new Map(); let down = null, pinch = 0;
@@ -535,7 +615,9 @@ const tableView = (() => {
     if (pts.size > 1) { dropStroke(); if (lining?.drawing) endBox(false); return endDrag(); }
     if (liningUp()) { if (!e.button) drawBox(e, true); return; }
     if (building()) { if (!e.button && !e.shiftKey) paint(e, true); return; }
-    const f = !e.button && at(e).fig; if (f) { down.fig = f.id; if (_pieceId(selected() || {}) !== f.id) select(f.cbId); }
+    const f = !e.button && at(e).fig; if (f && me() && !owns().some(p => p.id === f.id)) return;   // somebody else's: the drag turns the camera
+    if (f && !may(f.id)) return;
+    if (f) { down.fig = f.id; if (_pieceId(selected() || {}) !== f.id) select(f.cbId); }
   }
   // From the tray: the picture's own press has already started
   function onTray(e) {
@@ -554,6 +636,7 @@ const tableView = (() => {
     if (e.target !== canvas) { if (tag.style.display === 'block') point(null); if (aimMark.visible) { aimMark.visible = false; draw(); } return; }
     if (liningUp()) return point(null);
     const h = at(e), cb = selected(); if (building()) { point(null); return aimAt(h); }
+    if (h.door && me()) return point(null, e, told && (doorRefusal(told, h.door, marks()) || (doorState(board, h.door).open ? 'Close' : 'Open')));
     if (h.door) { const d = doorState(board, h.door); if (d) return point(null, e, d.open ? 'Close' : d.locked ? 'Locked. Open it anyway' : 'Open'); }
     if (h.fig) return point(null, e, people().find(c => _pieceId(c) === h.fig.id)?.name);
     const g = cb && h.sq ? goal(_pieceId(cb), h.sq) : null; if (g) g.size = movement(cb).size;
@@ -593,9 +676,13 @@ const tableView = (() => {
       settle(id, to); drag = null; point(null); return renderApp();
     }
     if (e.type === 'pointercancel' || d.moved || d.button || d.tray || d.fig) return;
+    if (me()) {
+      const h = at(e); if (!told || hold) return;
+      if (h.door) { const no = doorRefusal(told, h.door, marks()); if (no) return showToast(no); point(null); return ask({ kind: 'door', ...h.door }, { door: true }); }
+    }
     const h = at(e), cb = selected(), door = h.door && pressDoor(board, h.door);
     if (door && door !== board) { point(null); if (!loaded()) return notYet(); return api.putMap(mapId, door, false); }
-    if (h.fig || !cb) return;
+    if (h.fig || !cb || !may(_pieceId(cb))) return;
     const to = goal(_pieceId(cb), h.sq), p = places()[_pieceId(cb)];
     if (to && !(p && p.x === to.x && p.z === to.z)) { settle(_pieceId(cb), to); point(null); renderApp(); }
   }
@@ -684,6 +771,7 @@ const tableView = (() => {
   // ── Opening and closing ──
   let waitingWas = '';
   function watch(campId) {
+    if (me()) { camp = campId; return; }                  // a player's page hears the board from the start (listen)
     if (camp === campId) return;
     unwatch(); camp = campId;
     const gm = _FS_USER, mine = camp;
@@ -695,8 +783,9 @@ const tableView = (() => {
       const n = JSON.stringify([waiting().map(c => c.id), data.state, Object.entries(data.maps).map(([id, m]) => [id, { ...m, floor: '', things: '', tops: '', sides: '', turns: '' }])]); if (n !== waitingWas) { waitingWas = n; renderApp(); } else sync();
     }));
   }
-  function unwatch() { stops.forEach(f => f()); stops = []; camp = null; data = {}; waitingWas = ''; }
+  function unwatch() { if (me()) return; stops.forEach(f => f()); stops = []; camp = null; data = {}; waitingWas = ''; }
   function select(cbId) {
+    if (me()) { if (owns().some(p => p.id === cbId)) picked = cbId; return renderApp(); }
     const i = rows().findIndex(c => c.id === cbId); outside = i < 0 ? cbId : '';
     if (i >= 0) selectCombatant(i); else renderApp();
   }
@@ -720,7 +809,7 @@ const tableView = (() => {
       const home = _FS_USER + '/' + currentCampaignId;
       if (lastHome !== home) { lastHome = home; figs.forEach(dropFig); art.clear(); boardSig = ''; photo = { id: '', img: null }; undos = []; buildUndo = []; stroke = null; }
       watch(currentCampaignId); start();
-      if (!named) { named = true; loadArtIndex().then(() => { faces(); sync(); }); }
+      if (!named && !me()) { named = true; loadArtIndex().then(() => { faces(); sync(); }); }
       sync();
     },
     close() { if (!shown) return; stopLining(); shown = false; host.remove(); pts.clear(); down = drag = stroke = null; if (aimMark) aimMark.visible = false; figs.forEach(f => { f.set = false; }); point(null); jobs.clear(); queued = false; unwatch(); },
@@ -747,7 +836,7 @@ const tableView = (() => {
       lining = { id: mapId, box: null }; view.flat = true; point(null); drawGround(); draw();
     },
     tryMap(change) { if (!loaded()) return; const was = data.maps; data.maps = { ...was, [mapId]: cleanMap({ ...board, ...change }) }; sync(); },
-    useMap(id) { if (!loaded()) return notYet(); const now = { map: id, free: !!data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); undos = []; sync(); },
+    useMap(id) { if (!loaded()) return notYet(); const now = { ...data.state?.now, map: id, free: !!data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); undos = []; sync(); },
     async dropMap(id) {
       if (!loaded()) return notYet();
       const gm = _FS_USER, campId = camp, maps = { ...data.maps }, gone = maps[id]; delete maps[id]; data.maps = maps;
@@ -761,13 +850,27 @@ const tableView = (() => {
       await tableStore.save(gm, campId, 'art', artId(name), { name: name.split('|')[0], data: got.canvas.toDataURL('image/webp', .9), w: got.w, h: got.h, cutOut: got.cutOut });
       art.clear(); faces(); sync();
     },
+    // Showing players this map, or stopping. They keep what they have while the GM prepares another.
+    sharing: () => !!data.state?.now?.share && data.state.now.share === mapId, sharedMap: () => data.state?.now?.share || '',
+    share() {
+      if (!loaded()) return notYet(); const on = !api.sharing(), now = { map: mapId, free: !!data.state?.now?.free, ...(on ? { share: mapId } : {}) };
+      if (on && !data.maps[mapId]) { data.maps = { ...data.maps, [mapId]: board }; tableStore.save(_FS_USER, camp, 'maps', mapId, board).catch(oops); }
+      data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); renderApp();
+      showToast(on ? 'Players now see this whole map and everyone on it.' : 'Players no longer see the map.');
+    },
+    // For table-share.js: everyone in the fight and the party beside it, their pictures, Dash, and a player's move for the GM's Undo
+    everyone: (list, at) => [...list, ...outsiders(at, list)], entry: artOf, dashing: (id, turn) => !!turn && dashed[id] === turn, setDash(id, turn) { dashed = { ...dashed, [id]: turn }; }, noteMove(u) { undos.push(u); },
+    // For players
+    listen(gm, campId) { toldBy = gm; return tableStore.watch(gm, campId, 'board', d => hear(d.board)); },
+    told: () => told, own, owns, may, waitingFor: () => hold && { ...hold },
+    lookAt(id) { const p = places()[id]; if (!p) return; view.x = wx(p.x) + (p.size - 1) / 2; view.z = wz(p.z) + (p.size - 1) / 2; keepInside(); draw(); },
     refresh: sync, standing, select, face, movement, waiting, placeAll, tidy, free: isFree,
     outsider: () => (rows().length && !outside ? null : selected()),
     photos, stands,
     canUndo: () => building() ? buildUndoable() : undoable(),
-    undo() { if (building()) { if (buildUndoable()) undoBuild(); return; } if (!undoable()) return; const u = undos.pop(); store(u.id, u.was); renderApp(); },
+    undo() { if (building()) { if (buildUndoable()) undoBuild(); return; } if (!undoable()) return; if (me()) return ask({ kind: 'undo' }, { undo: true }); const u = undos.pop(); store(u.id, u.was); renderApp(); },
     dash(id) { const t = turnKey(); dashed = dashed[id] === t ? { ...dashed, [id]: '' } : { ...dashed, [id]: t }; renderApp(); },
-    toggleFree() { if (!loaded()) return notYet(); const now = { map: data.state?.now?.map || (data.maps[mapId] ? mapId : ''), free: !data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, currentCampaignId, 'state', 'now', now).catch(oops); renderApp(); },
+    toggleFree() { if (!loaded()) return notYet(); const now = { ...data.state?.now, map: data.state?.now?.map || (data.maps[mapId] ? mapId : ''), free: !data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, currentCampaignId, 'state', 'now', now).catch(oops); renderApp(); },
     resize(id, size) {
       const p = places()[id]; if (!p) return;
       const spot = walls => placeNear({ id, size }, p.x, p.z, board, others(id), walls), to = spot(blocked) || spot(new Set()); if (to) store(id, { ...p, size, x: to[0], z: to[1] }); else showToast('There is no room for that size.');
