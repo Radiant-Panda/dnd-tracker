@@ -127,5 +127,14 @@
  "function | toggleSpellBubble": "Now spellSlotClick on the star slots",
  "function | toggleSpellCard": "Now spellOpen(this)",
  "function | toggleSpellDesc": "Now spellOpen(this)",
- "function | updateSpellResults": "Every match is listed, so there is no show more (Kiana asked)"
+ "function | updateSpellResults": "Every match is listed, so there is no show more (Kiana asked)",
+ "function | changeCompanionOwner": "Now toggleCompanionOwner",
+ "function | makeCompanion": "Used by the \"A companion\" switch (setNpcCompanion)",
+ "npc | #npc-companion-owner": "Now the \"Travels with\" buttons (several people can be ticked)",
+ "npc | _confirmEndCompanion='#';renderApp()": "Now the \"Just an NPC\" switch, which still asks first",
+ "npc | adjustCompanionPortrait('#')": "Now \"Adjust picture\" at the top of the page",
+ "npc | if(this.value) changeCompanionOwner('#', this.value)": "Now the \"Travels with\" buttons (several people can be ticked)",
+ "npc | makeCompanion('#', document.getElementById('#').value)": "Now the \"A companion\" switch",
+ "npc | removeCompanionPortrait('#')": "Now in the picture window opened by \"Adjust picture\"",
+ "npc | uploadCompanionPortrait(event,'#')": "Now the picture ring at the top, which changes the same picture"
 }
