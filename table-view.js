@@ -132,7 +132,7 @@ const tableView = (() => {
   let framesDrawn = 0, queued = false, shown = false;
   const jobs = new Set();
   let camp = null, stops = [], data = {}, mapId = 'first', board = cleanMap(null), boardSig = '', builtSig = '';
-  let scenery = null, builtGroup = null, baseCanvas = null, blocked = new Set(), stroke = null, stale = false, owed = false, floorWas = '', beside = false, buildUndo = [], aimMark, boxMark, lining = null; const pics = {};
+  let scenery = null, builtGroup = null, baseCanvas = null, blocked = new Set(), stroke = null, stale = false, owed = false, floorWas = '', beside = false, buildUndo = [], aimMark, boxMark, lining = null, painted = null; const pics = {};
   const figs = new Map();                                   // piece id → figure
   let undos = [], dashed = {}, outside = '', drag = null, lit = new Map(), tiles, way, tag;
   const view = { yaw: .35, pitch: .86, dist: 20, x: 0, z: 0, flat: false };
@@ -220,26 +220,6 @@ const tableView = (() => {
   }
 
   // ── The ground ──
-  function scatter(seed) { return () => (seed = seed * 16807 % 2147483647) / 2147483647; }
-  const PLAIN = { grass: ['#55713f', '#45603a', '#6f8a4e'], sand: ['#bfa671', '#ab9260', '#d6c08c'], snow: ['#d5dfe4', '#bccbd4', '#eef4f6'], rock: ['#1f2523', '#181d1b', '#272e2b'] };
-  function paintGround(g, w, h, px, board) {
-    const R = scatter(11), blots = (n, colours, alpha) => { for (let i = 0; i < n; i++) { g.fillStyle = colours[i % colours.length] + alpha; g.beginPath(); g.ellipse(R() * w, R() * h, (8 + R() * 32) * px / 64, (5 + R() * 18) * px / 64, R() * 3, 0, 7); g.fill(); } };
-    const many = board.w * board.h;
-    if (board.ground === 'stone') {
-      g.fillStyle = '#474d4a'; g.fillRect(0, 0, w, h);
-      for (let x = 0; x < board.w * 2; x++) for (let z = 0; z < board.h * 2; z++) { const v = 104 + R() * 34 | 0; g.fillStyle = `rgb(${v},${v + 4},${v})`; g.fillRect(x * px / 2 + 1.5, z * px / 2 + 1.5, px / 2 - 3, px / 2 - 3); }
-      return;
-    }
-    const plain = PLAIN[board.ground] || PLAIN.grass;
-    g.fillStyle = plain[0]; g.fillRect(0, 0, w, h);
-    if (board.ground !== 'forest') return blots(many * 6, plain.slice(1), '55');
-    // A clearing in the woods, with a path and a stream
-    blots(many * 7, ['#4a6638', '#637f46', '#6f8a4e', '#45603a'], '66');
-    const line = (f, colour, wide) => { g.strokeStyle = colour; g.lineWidth = wide * px; g.lineCap = 'round'; g.beginPath(); for (let x = -1; x <= board.w + 1; x += .25) g.lineTo(x * px, f(x) * px); g.stroke(); };
-    const path = x => forestPath(x, board.h), stream = x => forestStream(x, board.h);
-    line(path, '#8a7650', 1.7); line(path, '#9d885e', 1.1); line(stream, '#6d6a4c', 2.2); line(stream, '#2f6a70', 1.7); line(x => stream(x) - .15, '#4b909055', .7);
-    for (let i = 0; i < many * 14; i++) { g.fillStyle = R() < .5 ? '#c8d08a22' : '#16240f33'; g.fillRect(R() * w, R() * h, 2, 5); }
-  }
   // The GM's own map picture: one is kept in memory, fetched when its map comes onto the table
   let photo = { id: '', img: null };
   function needPhoto(id) {
@@ -267,14 +247,14 @@ const tableView = (() => {
     drawBoard();
   }
   function drawBoard() {
-    const { w, h } = board, px = Math.min(board.ground === 'picture' ? 128 : 64, Math.floor(2048 / Math.max(w, h)));
+    const { w, h } = board, px = Math.min(128, Math.floor((board.ground === 'picture' ? 2048 : 2816) / Math.max(w, h)));
     if (boardGroup) { scene.remove(boardGroup); dispose(boardGroup); }
     boardGroup = new T.Group(); scene.add(boardGroup);
     const c = baseCanvas = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = w * px; c.height = h * px;
     if (board.ground === 'picture') {
       g.fillStyle = '#1b231f'; g.fillRect(0, 0, c.width, c.height);
       if (photo.img) { g.imageSmoothingQuality = 'high'; const tall = photo.img.h / photo.img.w, wide = board.across ? board.across * px : tall > 10 ? c.height / tall : c.width; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, wide, wide * tall); }
-    } else paintGround(g, c.width, c.height, px, board);
+    } else groundArt.paintGround(g, board, px);
     const top = document.createElement('canvas'); top.width = c.width; top.height = c.height; top.getContext('2d', { willReadFrequently: true });   // kept in ordinary memory: it is sent to the graphics card after every stroke
     groundTex = new T.CanvasTexture(top); groundTex.colorSpace = T.SRGBColorSpace; groundTex.anisotropy = 8; drawBuilt();
     const add = (geo, mat, x, y, z) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.receiveShadow = true; boardGroup.add(m); return m; };
@@ -297,15 +277,25 @@ const tableView = (() => {
     builtGroup = scenery.meshes(board); scene.add(builtGroup); blocked = mapBlocked(board);
     figs.forEach(f => { if (!f.walking) put(f); });
   }
+  // Only the changed piece goes to the graphics card: the whole picture is over 20 MB. False when the card doesn't have the rest yet.
+  function sendPart(c, [x0, y0, x1, y1]) {
+    const there = ren.properties.get(groundTex); if (!there.__webglTexture || there.__version !== groundTex.version) return false;
+    const piece = document.createElement('canvas'); piece.width = x1 - x0; piece.height = y1 - y0; piece.getContext('2d', { willReadFrequently: true }).drawImage(c, -x0, -y0);
+    ren.state.activeTexture(ren.getContext().TEXTURE0);   // three.js forgets this when the ground is already in place, and would write over another texture
+    ren.copyTextureToTexture(new T.Vector2(x0, c.height - y1), new T.CanvasTexture(piece), groundTex); return true;
+  }
   function drawGround() {
-    const { w, h } = board, c = groundTex.image, px = c.width / w, g = c.getContext('2d');
-    g.drawImage(baseCanvas, 0, 0); paintFloor(g, board, px);
-    if (liningUp()) { groundTex.needsUpdate = true; return; }   // only the picture's own squares show
+    const { w, h } = board, c = groundTex.image, px = c.width / w, g = c.getContext('2d'), whole = [0, 0, w, h], plain = liningUp();
+    // Only the squares that changed are painted again. painted: what this canvas shows now.
+    const part = painted?.on === c && !plain ? groundArt.changed(painted.map, board) : whole; painted = plain ? null : { on: c, map: board }; if (!part) return;
+    g.save(); g.beginPath(); g.rect(part[0] * px, part[1] * px, (part[2] - part[0]) * px, (part[3] - part[1]) * px); g.clip();
+    g.drawImage(baseCanvas, 0, 0); paintFloor(g, board, px, part);
+    if (plain) { g.restore(); groundTex.needsUpdate = true; return; }   // only the picture's own squares show
     g.strokeStyle = 'rgba(12,20,12,.34)'; g.lineWidth = Math.max(1, px / 42); g.beginPath();
     for (let x = 0; x <= w; x++) { g.moveTo(x * px, 0); g.lineTo(x * px, h * px); }
     for (let z = 0; z <= h; z++) { g.moveTo(0, z * px); g.lineTo(w * px, z * px); }
-    g.stroke();
-    groundTex.needsUpdate = true;
+    g.stroke(); g.restore();
+    if (part === whole || !sendPart(c, part.map(v => v * px))) groundTex.needsUpdate = true;
   }
   function dispose(group) {
     const shared = [woodMat, brassMat, baseMat];
@@ -676,7 +666,7 @@ const tableView = (() => {
   // Pictures for the builder's buttons, each taken once, when its page is first opened
   function photos(names) {
     const lack = names.filter(n => !pics[n]); if (!lack.length || status !== 'ready') return pics;
-    const ground = m => { const c = document.createElement('canvas'), px = 32; c.width = m.w * px; c.height = m.h * px; const g = c.getContext('2d'); paintGround(g, c.width, c.height, px, m); paintFloor(g, m, px); return c; };
+    const ground = m => { const c = document.createElement('canvas'), px = 32; c.width = m.w * px; c.height = m.h * px; const g = c.getContext('2d'); groundArt.paintGround(g, m, px); paintFloor(g, m, px); return c; };
     Object.assign(pics, scenery.photos(ren, lack.filter(n => !n.startsWith('map-')), Object.fromEntries(lack.filter(n => n.startsWith('map-')).map(n => { const m = readyMap(n.slice(4), 22, 16, 5); return [n, { map: m, ground: ground(m) }]; }))));
     resize(); draw(); return pics;
   }

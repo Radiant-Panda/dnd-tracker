@@ -79,6 +79,18 @@ const { check, end } = checker(), SHOTS = process.env.SHOTS;
     await drag([[6.5, 4.5]]); check('pressing the row turns all of it', await pg.evaluate(() => tableView.built().pew.every(p => p.turn === 0))); await shot('pews');
     await pg.evaluate(() => { for (let i = 0; i < 2; i++) rail('Undo').click(); }); check('undo takes the row back and leaves the rug', await pg.evaluate(() => T(6, 4) === '' && rugAt(tableView.map(), 6, 4) === 'rugBlue'));
 
+    // ── only the changed squares are painted and sent to the graphics card: the screen must show the same as painting it all ──
+    const same = await pg.evaluate(async () => {
+      const id = tableView.map().id, rows = f => Array.from({ length: 16 }, (_, z) => Array.from({ length: 22 }, (_, x) => f(x, z)).join('')).join('/');
+      tableView.putMap(id, { ...tableView.map(), floor: rows((x, z) => 'gpwsutnoc.'[((x / 5 | 0) + (z / 4 | 0) * 3) % 10]), rugs: '', things: rows((x, z) => x % 7 === 3 && z % 5 === 2 ? 'h' : '.') });
+      tableView.look({ flat: true, dist: 20, x: 0, z: 0, yaw: 0 }); await still(); const start = tableView.picture();
+      for (const [what, x, z] of [['water', 6.5, 7.5], ['path', 7.5, 7.5], ['rugBlue', 3.5, 5.5], ['rugBlue', 5.5, 5.5], ['rugBlue', 4.5, 5.5], ['lampPost', 11.5, 9.5], ['lava', 13.5, 8.5], ['line', 8, 11], ['rub', 3.5, 5.5], ['rub', 11.5, 9.5]]) { const now = tableView.map(), s = startStroke(now, { what }, { x, z }); tableView.putMap(id, brush(now, s, { x, z }, { x, z })); tableView.picture(); }
+      const parts = tableView.picture(); tableView.forget(); tableView.refresh(); tableView.look({ flat: true, dist: 20, x: 0, z: 0, yaw: 0 }); await still();
+      const dots = async d => { const i = new Image(); i.src = d; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; }, far = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 24) n++; return n; };
+      const [a, b, c] = [await dots(start), await dots(parts), await dots(tableView.picture())]; return { off: far(b, c), moved: far(a, c) };
+    });
+    check('painting a few squares shows the same as painting the whole map again', same.moved > 10000 && same.off < 400, same);
+
     // ── walls stop people; doors ──
     await pg.evaluate(async () => { _tblSide = ''; tableView.putMap(tableView.map().id, { ...tableView.map(), floor: '', things: '', tops: '', sides: Array(16).fill('...........w').join('/') }); tableView.placeAll(); await until(() => tableView.pieces().length === 6); const c = getInitiative(); c.currentIndex = at(db.characters.pc1.name); tableView.select(c.combatants[c.currentIndex].id); tableView.look({ flat: false, yaw: 0, pitch: .9, dist: 26, x: 0, z: 0 }); await still(); });
     const stop = await pg.evaluate(() => { const p = P('pc-pc1'), r = [...tableView.reach()].map(k => +k.split(',')[0]); return { x: p.x, max: Math.max(...r), n: r.length }; });
