@@ -267,11 +267,10 @@ function renderInitiativeTracker(campaign) {
   if (_ensureCombatIds(init)) setTimeout(() => saveData(db));
   _syncLinkedCombatants(init);
   const list = init.combatants || [];
-  if (tableMode() === 'map') return renderTable(init);
-  if (!list.length) return `${_tableSwitchHtml()}<div class="empty cbt-empty"><h2>${IS_PLAYER_VIEW ? 'No fight right now' : 'The clearing is quiet'}</h2>${IS_PLAYER_VIEW ? '<p>The turn order appears here when a fight starts.</p>' : `<p>Add someone to start a fight.</p>
+  if (!list.length) return `<div class="empty cbt-empty"><h2>${IS_PLAYER_VIEW ? 'No fight right now' : 'The clearing is quiet'}</h2>${IS_PLAYER_VIEW ? '<p>The turn order appears here when a fight starts.</p>' : `<p>Add someone to start a fight.</p>
     <div class="cbt-tools"><button class="btn btn-primary" onclick="addAllPcsToInitiative()">Add the party</button><button class="btn" onclick="openMonsterSearchModal()">Find a monster</button><button class="btn" onclick="openAddCombatantModal()">Add combatant</button></div>`}</div>`;
   const active = (init.currentIndex || 0) % list.length, gm = !_asPlayer(), sel = gm ? _combatSelIndex(init) : -1;
-  return `${_tableSwitchHtml()}${_combatTopHtml(init)}
+  return `${_combatTopHtml(init)}
     <div class="cbt-low"><div class="cbt-cols${gm ? '' : ' is-single'}">
       <div><h3 class="cs-section-label">Turn order</h3>
         <div class="initiative-list">${list.map((cb, i) => _combatRowHtml(cb, i, i === active, i === sel)).join('')}</div>

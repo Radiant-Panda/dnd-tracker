@@ -1,23 +1,9 @@
 // ── Tabletop View ────────────────────────────────────────────────────────────
-// The Map view of the fight: the 3D scene and the controls around it. Who is fighting, HP, conditions and turns
+// The Tabletop section of a campaign: the 3D scene and the controls around it. Who is fighting, HP, conditions and turns
 // are always read from the fight; the map only knows where everyone stands (table-store.js).
 //
 // There is one canvas for as long as the page is open. renderApp() replaces the page's HTML, so mountTable() puts
 // that canvas back afterwards. Nothing is drawn unless something changed: every change calls draw().
-
-const TABLE_MODE_KEY = practiceKey('table_mode');
-// Players get the map in a later step, so for them, and in "See what players see", it is always the list
-function tableMode() {
-  if (_asPlayer()) return 'list';
-  try { return localStorage.getItem(TABLE_MODE_KEY) === 'map' ? 'map' : 'list'; } catch { return 'list'; }
-}
-function setTableMode(mode) { try { localStorage.setItem(TABLE_MODE_KEY, mode); } catch {} renderApp(); }
-
-function _tableSwitchHtml() {
-  if (_asPlayer()) return '';
-  const now = tableMode(), b = (m, t) => `<button data-k="tbl-${m}" aria-pressed="${now === m}" onclick="setTableMode('${m}')">${t}</button>`;
-  return `<div class="tbl-switch" role="group" aria-label="Show the fight as">${b('list', 'List')}${b('map', 'Map')}</div>`;
-}
 
 // ── Who is who ──
 // Characters and companions keep their place on a map from one fight to the next, so their piece is named after them
@@ -83,7 +69,7 @@ function _tableFightHtml(init) {
     <label class="req-auto" title="Apply players' damage and healing as soon as it arrives. Save effects still wait for you to mark saves."><input type="checkbox" id="req-auto-toggle" ${init.autoApply ? 'checked' : ''} onchange="toggleAutoApply()"> Apply what players send by itself</label>
     ${_lastAppliedHtml(init)}${_renderRequestsPanel(init)}${_combatLogHtml(init)}</section>`;
 }
-// Everyone in the fight who doesn't stand on this map yet
+// Everyone in the fight who doesn't stand on this map yet. Without a fight, the party.
 function _tableTrayHtml(init) {
   const waiting = tableView.waiting(); if (!waiting.length) return '';
   return `<div class="tbl-tray" aria-label="Not on the map yet"><p>Drag onto the map</p><div>${waiting.map(cb => `<button data-k="tray-${esc(cb.id)}" data-tray="${esc(_pieceId(cb))}" title="${esc(cb.name)}" aria-label="${esc(cb.name)}" onclick="tableView.select('${esc(jsStr(cb.id))}')"><span class="tbl-pic" data-pic="${esc(_pieceId(cb))}">${tableView.face(cb)}</span></button>`).join('')}</div>
@@ -96,8 +82,7 @@ function renderTable(init) {
     <div id="table-slot"></div>
     ${list.length ? `<div class="tbl-top"><div class="tbl-round">Round<b>${esc(init.round)}</b></div><div class="tbl-turns" data-keep="turns">${_tableTurnsHtml(init, sel)}</div>
       <button class="btn btn-primary" data-k="next" onclick="nextTurn()">Next turn</button></div>`
-    : `<div class="tbl-top tbl-quiet"><span>No fight right now.</span><button class="btn btn-primary" onclick="addAllPcsToInitiative()">Add the party</button><button class="btn" onclick="openMonsterSearchModal()">Find a monster</button><button class="btn" onclick="openAddCombatantModal()">Add combatant</button></div>`}
-    ${_tableSwitchHtml()}
+    : `<div class="tbl-top tbl-quiet"><span>No fight right now.</span><button class="btn btn-primary" onclick="addAllPcsToInitiative()">Start one with the party</button><button class="btn" onclick="openMonsterSearchModal()">Find a monster</button><button class="btn" onclick="openAddCombatantModal()">Add combatant</button></div>`}
     <nav class="tbl-rail" aria-label="Map tools">
       ${list.length ? _railButton('free', 'Free', 'tableView.toggleFree()', { on: tableView.free() }) : ''}
       ${_railButton('maps', 'Maps', "toggleTableSide('maps')", { on: side === 'maps' })}
@@ -114,6 +99,13 @@ function renderTable(init) {
   </section>`;
 }
 
+function renderTabletop(campaign) {
+  const init = campaign.initiative || { round: 1, currentIndex: 0, combatants: [] };
+  if (_ensureCombatIds(init)) setTimeout(() => saveData(db));
+  _syncLinkedCombatants(init);
+  return renderTable(init);
+}
+
 // When someone is removed from the fight, or it ends, their piece goes too (app.js calls this)
 function _tidyPieces(list) { tableView.tidy(list.map(_pieceId)).catch(e => console.warn('[Table] Pieces not removed:', e)); }
 
@@ -128,7 +120,7 @@ const _tblScroll = {};
 document.addEventListener('scroll', e => { const k = e.target.dataset?.keep; if (k) _tblScroll[k] = [e.target.scrollLeft, e.target.scrollTop]; }, true);
 
 const tableView = (() => {
-  const SORRY = "This browser can't show the 3D map. The list still works.";
+  const SORRY = "This browser can't show the 3D map. Combat works without it.";
   const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const key = squareKey;
 
@@ -344,7 +336,7 @@ const tableView = (() => {
     return url ? `<img src="${url}" alt="">` : _combatPicture(cb);
   }
   function faces() {
-    for (const cb of rows()) document.querySelectorAll(`[data-pic="${CSS.escape(_pieceId(cb))}"]`).forEach(el => { const bar = el.querySelector(':scope > i'); el.innerHTML = face(cb); if (bar) el.append(bar); });
+    for (const cb of people()) document.querySelectorAll(`[data-pic="${CSS.escape(_pieceId(cb))}"]`).forEach(el => { const bar = el.querySelector(':scope > i'); el.innerHTML = face(cb); if (bar) el.append(bar); });
     stageView.draw();
   }
 
@@ -365,7 +357,7 @@ const tableView = (() => {
     const tex = new T.CanvasTexture(got.canvas); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
     const faceMat = new T.MeshBasicMaterial({ map: tex, toneMapped: false, side: T.DoubleSide, alphaTest: got.cutOut ? .4 : 0, alphaToCoverage: got.cutOut });
     const add = (geo, mat, z) => { const m = new T.Mesh(geo, mat); m.position.z = z; m.castShadow = true; m.userData.fig = f; f.card.add(m); };
-    if (got.cutOut) return add(new T.PlaneGeometry(w, h).translate(0, h / 2, 0), faceMat, 0);
+    if (got.cutOut) return add(new T.PlaneGeometry(w, h).translate((.5 - got.foot) * w, h / 2, 0), faceMat, 0);   // on its feet, or it swings round its base as the camera turns
     const r = Math.min(w, h) * .1, q = new T.Shape();
     q.moveTo(-w / 2, 0); q.lineTo(w / 2, 0); q.lineTo(w / 2, h - r); q.quadraticCurveTo(w / 2, h, w / 2 - r, h); q.lineTo(-w / 2 + r, h); q.quadraticCurveTo(-w / 2, h, -w / 2, h - r);
     const front = new T.ShapeGeometry(q, 8), p = front.attributes.position;
@@ -382,12 +374,12 @@ const tableView = (() => {
   // ── Matching the scene to the fight ──
   const init = () => db.campaigns.find(c => c.id === currentCampaignId)?.initiative || null;
   const rows = () => init()?.combatants || [];
-  // The party keeps standing on the map when a fight is over
+  // The party can stand on the map without a fight, and keeps standing when one is over
   function outsiders() {
     const c = db.campaigns.find(x => x.id === currentCampaignId), at = places(), here = new Set(rows().map(_pieceId)); if (!c) return [];
     const row = (o, more) => ({ name: o.name, ac: o.ac, hp: o.hp, maxHP: o.maxHP, conditions: [], ...more });
     return [...(c.characters || []).map(id => db.characters[id]).filter(Boolean).map(ch => row({ name: ch.name, ac: ch.combat?.ac, hp: ch.combat?.currentHP, maxHP: ch.combat?.maxHP }, { id: 'pc-' + ch.id, charId: ch.id, type: 'player' })),
-      ...Object.values(db.companions || {}).filter(x => x.campaignId === c.id).map(x => row(x, { id: 'co-' + x.id, companionId: x.id, type: 'npc' }))].filter(cb => at[cb.id] && !here.has(cb.id));
+      ...Object.values(db.companions || {}).filter(x => x.campaignId === c.id).map(x => row(x, { id: 'co-' + x.id, companionId: x.id, type: 'npc' }))].filter(cb => !here.has(cb.id) && (at[cb.id] || !here.size));
   }
   const people = () => [...rows(), ...outsiders()];
   function selected() {
@@ -503,14 +495,16 @@ const tableView = (() => {
     });
     renderApp();
   }
-  function waiting() { if (!data.pieces) return []; const at = places(), seen = new Set(); return rows().filter(cb => { const id = _pieceId(cb), no = at[id] || seen.has(id); seen.add(id); return !no; }); }
+  function waiting() { if (!data.pieces) return []; const at = places(), seen = new Set(); return (rows().length ? rows() : outsiders()).filter(cb => { const id = _pieceId(cb), no = at[id] || seen.has(id); seen.add(id); return !no; }); }
 
   // ── Pointer: drag turns, right-drag or Above slides, wheel or pinch zooms, a press selects ──
   const pts = new Map(); let down = null, pinch = 0;
   function at(e) {                                          // what is under the pointer
     const b = canvas.getBoundingClientRect(), ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), cam);
-    const hit = ray.intersectObjects([...figs.values()].filter(f => f.id !== drag?.id).map(f => f.g), true)[0], p = new T.Vector3(), ok = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p);
+    // The see-through parts of a cut-out are not the figure
+    const solid = h => { const a = h.object.material.map && h.object.userData.fig.art; if (!a?.cutOut || !h.uv) return true; const c = a.canvas, r = Math.ceil(c.width * .02), d = c.getContext('2d').getImageData(Math.floor(h.uv.x * c.width) - r, Math.floor((1 - h.uv.y) * c.height) - r, r * 2 + 1, r * 2 + 1).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) return true; return false; };
+    const hit = ray.intersectObjects([...figs.values()].filter(f => f.id !== drag?.id).map(f => f.g), true).find(solid), p = new T.Vector3(), ok = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p);
     const sq = ok ? [Math.floor(p.x + board.w / 2), Math.floor(p.z + board.h / 2)] : null;
     return { p: ok ? p : null, fig: hit?.object.userData.fig || null, sq: sq && sq[0] >= 0 && sq[1] >= 0 && sq[0] < board.w && sq[1] < board.h ? sq : null };
   }
@@ -614,7 +608,7 @@ const tableView = (() => {
   return {
     open(slot) {
       if (!host) makeHost();
-      const box = slot.closest('.tbl'), head = document.getElementById('app-header');
+      const box = slot.closest('.tbl'), head = document.querySelector('#app > .tabs') || document.getElementById('app-header');
       box.style.setProperty('--tbl-top', Math.max(0, head?.getBoundingClientRect().bottom || 0) + 'px');
       slot.append(host); shown = true;
       box.querySelectorAll('[data-keep]').forEach(el => { const was = _tblScroll[el.dataset.keep]; if (was) [el.scrollLeft, el.scrollTop] = was; });

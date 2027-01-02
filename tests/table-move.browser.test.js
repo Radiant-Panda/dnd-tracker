@@ -14,7 +14,7 @@ const { check, end } = checker();
         await tableStore.removeAll('local', 'c1'); fight(); tableView.camera().flat || 0;
         const at = { 'pc-pc1': [8, 8, 1], cb1: [13, 4, 2], ...more };
         for (const [id, [x, z, size]] of Object.entries(at)) await tableStore.save('local', 'c1', 'pieces', 'first_' + id, { id, x, z, size, map: 'first' });
-        setTableMode('map'); renderApp(); await until(() => tableView.pieces().length === Object.keys(at).length && tableView.pieces().every(p => p.art) && Object.entries(at).every(([id, [x]]) => P(id)?.x === x)); await still();
+        showCampaign(currentCampaignId, 'table'); renderApp(); await until(() => tableView.pieces().length === Object.keys(at).length && tableView.pieces().every(p => p.art) && Object.entries(at).every(([id, [x]]) => P(id)?.x === x)); await still();
       };
     });
     const spot = (x, z) => pg.evaluate((x, z) => tableView.squareToScreen(x, z), x, z);
@@ -86,6 +86,29 @@ const { check, end } = checker();
     check('outside a fight the party moves freely', f.x === 18 && f.z === 2 && f.used === 0 && /Fern/.test(f.card), f);
     await pg.evaluate(async () => { addAllPcsToInitiative(); await new Promise(r => setTimeout(r, 100)); await still(); });
     check('and still stands there when the next fight starts', await pg.evaluate(() => P('pc-pc1')?.x === 18 && getInitiative().combatants.length > 1), await pg.evaluate(() => tableView.pieces()));
+
+    // ── setting a scene, with no fight at all ──
+    const calm = await pg.evaluate(async () => {
+      getCampaign().initiative = null; await tableStore.removeAll('local', 'c1'); renderApp(); await until(() => $('.tbl-tray [title="Fern"]'));
+      const tray = $$('.tbl-tray [data-tray]').map(x => x.title); $('.tbl-tray [title="Fern"]').click(); await still(); return { tray, card: $('.tbl-card h2').textContent };
+    });
+    check('without a fight the party waits beside the map', calm.tray.includes('Fern') && calm.tray.includes('Pip') && calm.card === 'Fern', calm);
+    await click(9, 9); const put = await pg.evaluate(async () => { const f = P('pc-pc1'); press($('.tbl-tray'), 'Place everyone'); await still(); return { f, n: tableView.pieces().length, tray: !!$('.tbl-tray'), fight: getInitiative().combatants.length }; });
+    check('and can be placed without starting one', put.f?.x === 9 && put.n === calm.tray.length && !put.tray && !put.fight, put);
+
+    // ── a picture whose feet are not in the middle ──
+    await pg.evaluate(async () => {
+      await setUp(); const c = document.createElement('canvas'); c.width = c.height = 200; const g = c.getContext('2d'); g.fillStyle = '#00f'; g.fillRect(0, 0, 30, 150); g.fillRect(0, 0, 190, 20); g.fillRect(160, 0, 30, 160); g.fillStyle = '#f0f'; g.fillRect(160, 160, 30, 40);
+      await tableView.keepArt(cb('Dire Wolf'), await new Promise(r => c.toBlob(r))); await until(() => P('cb1')?.cutOut); await still();
+      window.feet = async () => { const i = new Image(); i.src = tableView.picture(); await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let x = 0, n = 0; for (let p = 0; p < d.length; p += 4) if (d[p] > 200 && d[p + 1] < 60 && d[p + 2] > 200) { x += p / 4 % c.width; n++; } const b = $('#table-slot canvas').getBoundingClientRect(), a = tableView.squareToScreen(13, 4), z = tableView.squareToScreen(14, 5); return { off: Math.round(b.left + x / n * b.width / c.width - (a.x + z.x) / 2), n }; };
+    });
+    const before = await pg.evaluate(() => feet()), ground = await spot(18, 12); await pg.mouse.move(ground.x, ground.y); await pg.mouse.down(); await pg.mouse.move(ground.x - 260, ground.y, { steps: 6 }); await pg.mouse.up(); await pg.evaluate(() => still()); const turned = await pg.evaluate(() => feet());
+    check('a figure stands on its feet, and stays there when the camera turns', before.n > 20 && Math.abs(before.off) < 8 && Math.abs(turned.off) < 8, [before, turned]);
+    const gap = await pg.evaluate(() => { const a = tableView.squareToScreen(13, 4), z = tableView.squareToScreen(14, 5), up = tableView.squareToScreen(13, 3); return { x: (a.x + z.x) / 2 - 42, y: (a.y + z.y) / 2 - 50 }; }); await pg.mouse.move(gap.x, gap.y); await wait(60);
+    const overGap = await pg.evaluate(() => $('.tbl-tag').textContent + getComputedStyle($('.tbl-tag')).display); const wolf = await spot(13, 4);
+    check('the see-through part of a picture is not the figure', !/Dire Wolf.*block/.test(overGap), overGap);
+    await pg.screenshot({ path: require('os').tmpdir() + '/tt-feet.png' });
+    await pg.evaluate(async () => { await setUp(); });
 
     // ── somebody else's copy of the page ──
     await pg.evaluate(async () => { await tableStore.save('local', 'c1', 'pieces', 'first_pc-pc1', { id: 'pc-pc1', x: 2, z: 2, size: 1, map: 'first' }); await until(() => P('pc-pc1').x === 2); await still(); });

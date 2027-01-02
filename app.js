@@ -1170,8 +1170,9 @@ function _deleteCampaignData(id) {
 function renderCampaignDetail() {
   const campaign = db.campaigns.find(c => c.id === currentCampaignId);
   if (!campaign) return '<p>Campaign not found.</p>';
-  const tab = campaign.campaignTab || 'characters';
-  return `
+  // Players get the tabletop in a later step
+  const saved = campaign.campaignTab || 'characters', tab = saved === 'table' && IS_PLAYER_VIEW ? 'characters' : saved;
+  return `${tab === 'table' ? '' : `
     <div class="section-header">
       <h2>${esc(campaign.name)}</h2>
       <div class="flex gap-1 flex-wrap">
@@ -1182,16 +1183,18 @@ function renderCampaignDetail() {
         ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openSetupLinkModal()" title="Generate a link players can use to create their own characters">✦ Player Setup Link</button>` : ''}
       </div>
     </div>
-    ${campaign.description && tab !== 'initiative' ?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}
+    ${campaign.description && tab !== 'initiative' ?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}`}
     <div class="tabs">
       <div class="tab ${tab==='characters'?'active':''}" onclick="showCampaign('${campaign.id}','characters')">Characters</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='npcs'?'active':''}" onclick="showCampaign('${campaign.id}','npcs')">NPCs</div>` : ''}
       <div class="tab ${tab==='initiative'?'active':''}" onclick="showCampaign('${campaign.id}','initiative')">&#9876; Combat${!IS_PLAYER_VIEW && _reqCampaign === campaign.id && _reqList.length ? ` <span class="spell-count req-count">${_reqList.length}</span>` : ''}</div>
+      ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='table'?'active':''}" onclick="showCampaign('${campaign.id}','table')">🗺 Tabletop</div>` : ''}
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='journal'?'active':''}" onclick="showCampaign('${campaign.id}','journal')">📖 Journal ${(campaign.journal||[]).length>0?`<span class="spell-count">${(campaign.journal||[]).length}</span>`:''}</div>` : ''}
     </div>
     ${tab==='characters' ? renderCharacterCards(campaign) : ''}
     ${tab==='npcs'       ? renderNpcCards(campaign) : ''}
-    ${tab==='initiative' ? renderInitiativeTracker(campaign) : ''}
+    ${tab==='initiative' || (tab==='table' && _combatPreview) ? renderInitiativeTracker(campaign) : ''}
+    ${tab==='table' && !_combatPreview ? renderTabletop(campaign) : ''}
     ${tab==='journal'    ? renderJournalTab(campaign) : ''}`;
 }
 
@@ -3873,7 +3876,7 @@ function addMonsterToCombat(m) {
   }
   _insertCombatant(init, combatant);
   combatLog(`${name} added to combat (init ${initiative})`);
-  saveData(db); closeModal(); showCampaign(currentCampaignId, 'initiative');
+  saveData(db); closeModal(); showCampaign(currentCampaignId, getCampaign()?.campaignTab === 'table' ? 'table' : 'initiative');
 }
 
 function rollDice(diceStr) {

@@ -81,7 +81,7 @@ async function installSample(page) {
         _addOwnToCombat('pc1', 'own1', 17);
       },
     };
-    const gm = () => { localStorage.removeItem(TABLE_MODE_KEY); _tblSide = ''; IS_PLAYER_VIEW = false; _pvCharId = null; _reqList = []; closeModal(); document.getElementById('modal-content').innerHTML = ''; currentCampaignId = 'c1'; };
+    const gm = () => { _tblSide = ''; IS_PLAYER_VIEW = false; _pvCharId = null; _reqList = []; closeModal(); document.getElementById('modal-content').innerHTML = ''; currentCampaignId = 'c1'; };
     const sheet = id => () => { gm(); showCharacter(id); };
     const player = id => { gm(); IS_PLAYER_VIEW = true; _pvCharId = id; currentCharId = id; currentView = 'character'; _pvTab = 'character'; renderApp(); };
     const tab = t => () => { gm(); showCampaign('c1', t); };
@@ -91,7 +91,7 @@ async function installSample(page) {
     S.push(['campaigns', 'list', () => { gm(); showCampaigns(); }]);
     ['characters', 'npcs', 'journal'].forEach(t => S.push(['campaign', t, tab(t)]));
     // The 3D map and its drawers, without asking the picture site for anything
-    const map = (side, camp = 'c1') => () => { gm(); artUrl = () => null; _tblSide = side; localStorage.setItem(TABLE_MODE_KEY, 'map'); showCampaign(camp, 'initiative'); };
+    const map = (side, camp = 'c1') => () => { gm(); artUrl = () => null; _tblSide = side; showCampaign(camp, 'table'); };
     ['', 'panel', 'fight', 'maps', 'scenes'].forEach(side => S.push(['campaign', 'map ' + side, map(side)])); S.push(['campaign', 'map without a fight', map('', 'c2')]);
     S.push(['campaign', 'empty fight', () => { gm(); showCampaign('c2', 'initiative'); }]);
     ['pc1', 'pc2', 'pc3', 'pc4', 'pc5'].forEach(id => S.push(['sheet', id, sheet(id)]));

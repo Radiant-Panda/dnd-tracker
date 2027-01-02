@@ -19,19 +19,19 @@ const { check, end } = checker();
     const early = await pg.evaluate(async () => {
       await yard(); window.said = []; showToast = h => said.push(h);
       tableStore.watch = function (g, c, w, f) { return watchNow.call(tableStore, g, c, w, d => setTimeout(() => f(d), w === 'live' ? 0 : 900)); };
-      fight(); setTableMode('map'); await nap(150); poke(); await nap(200); const s = await safe(), told = said.length;
+      fight(); showCampaign(currentCampaignId, 'table'); await nap(150); poke(); await nap(200); const s = await safe(), told = said.length;
       await until(() => tableView.map().name === 'Castle yard'); await until(() => tableView.pieces().length === 1); rail('Free'); await nap(150); const after = (await kept()).state.now; tableStore.watch = watchNow; return { s, ok: whole(s), told, after };
     });
     check('pressing things before the maps arrive changes nothing, and says so', early.ok && early.told > 0, early);
     check('once they are here everything works', early.after.free && early.after.map === 'first', early.after);
-    const never = await pg.evaluate(async () => { setTableMode('list'); await yard(); tableStore.watch = (g, c, w, f) => w === 'live' ? watchNow.call(tableStore, g, c, w, f) : () => {}; setTableMode('map'); await nap(150); poke(); await nap(250); tableStore.watch = watchNow; const s = await safe(); setTableMode('list'); return { s, ok: whole(s) }; });
+    const never = await pg.evaluate(async () => { showCampaign(currentCampaignId, 'initiative'); await yard(); tableStore.watch = (g, c, w, f) => w === 'live' ? watchNow.call(tableStore, g, c, w, f) : () => {}; showCampaign(currentCampaignId, 'table'); await nap(150); poke(); await nap(250); tableStore.watch = watchNow; const s = await safe(); showCampaign(currentCampaignId, 'initiative'); return { s, ok: whole(s) }; });
     check('maps that never arrive are never overwritten', never.ok, never);
 
     // ── leaving while a picture is prepared ──
     const pic = await file('inn.png', 600, 400, "g.fillStyle='#865';g.fillRect(0,0,w,h)");
-    await pg.evaluate(async () => { await yard(); setTableMode('map'); await until(() => tableView.map().name === 'Castle yard'); rail('Maps'); await until(() => $('#tbl-map-file')); window.shrinkNow = shrinkPicture; shrinkPicture = async (...a) => { await nap(500); return shrinkNow(...a); }; });
+    await pg.evaluate(async () => { await yard(); showCampaign(currentCampaignId, 'table'); await until(() => tableView.map().name === 'Castle yard'); rail('Maps'); await until(() => $('#tbl-map-file')); window.shrinkNow = shrinkPicture; shrinkPicture = async (...a) => { await nap(500); return shrinkNow(...a); }; });
     await (await pg.$('#tbl-map-file')).uploadFile(pic);
-    const left = await pg.evaluate(async () => { setTableMode('list'); await until(async () => Object.keys((await kept()).maps).length === 2); await nap(200); shrinkPicture = shrinkNow; const k = await kept(), m = Object.values(k.maps).find(x => x.ground === 'picture'); return { m, pic: !!k.pictures[m?.picture], yard: k.maps.first?.name, now: k.state.now.map, stray: Object.keys((await kept('null')).maps).length }; });
+    const left = await pg.evaluate(async () => { showCampaign(currentCampaignId, 'initiative'); await until(async () => Object.keys((await kept()).maps).length === 2); await nap(200); shrinkPicture = shrinkNow; const k = await kept(), m = Object.values(k.maps).find(x => x.ground === 'picture'); return { m, pic: !!k.pictures[m?.picture], yard: k.maps.first?.name, now: k.state.now.map, stray: Object.keys((await kept('null')).maps).length }; });
     check('a picture map is kept when the GM leaves the map meanwhile', left.m && left.pic && left.yard === 'Castle yard' && left.now === 'first' && !left.stray, left);
 
     // ── scene pictures that come late ──
@@ -51,14 +51,14 @@ const { check, end } = checker();
       const other = JSON.parse(JSON.stringify(getInitiative())); other.combatId = 'other'; db.campaigns.find(c => c.id === 'c2').initiative = other;
       const c = document.createElement('canvas'); c.width = 90; c.height = 50; const g = c.getContext('2d'); g.fillStyle = '#00f'; g.fillRect(0, 0, 90, 50); window.blue = await new Promise(r => c.toBlob(r));
       const wolf = () => tableView.pieces().find(p => p.id === 'cb1');
-      await tableStore.removeAll('local', 'c1'); await tableStore.removeAll('local', 'c2'); setTableMode('map'); await until(() => $('.tbl-tray')); tableView.placeAll(); await until(() => wolf()?.art);
+      await tableStore.removeAll('local', 'c1'); await tableStore.removeAll('local', 'c2'); showCampaign(currentCampaignId, 'table'); await until(() => $('.tbl-tray')); tableView.placeAll(); await until(() => wolf()?.art);
       await tableView.keepArt(getInitiative().combatants.find(x => x.id === 'cb1'), blue); await until(() => wolf()?.cutOut === false); const mine = wolf().cutOut;
-      showCampaigns(); await nap(50); showCampaign('c2', 'initiative'); await until(() => $('.tbl-tray')); tableView.placeAll(); await until(() => wolf()?.art); await nap(300); return { mine, theirs: wolf().cutOut };
+      showCampaigns(); await nap(50); showCampaign('c2', 'table'); await until(() => $('.tbl-tray')); tableView.placeAll(); await until(() => wolf()?.art); await nap(300); return { mine, theirs: wolf().cutOut };
     });
     check("one campaign's own monster picture stays out of another", art.mine === false && art.theirs === true, art);
     const slow = await pg.evaluate(async () => {
-      await tableStore.removeAll('local', 'c2'); setTableMode('list'); tableView.forget(); const load = loadArt; let free; const gate = new Promise(r => { free = r; }); loadArt = async (src, o) => { if (/^https/.test(src)) await gate; return load(src, o); };
-      setTableMode('map'); await until(() => $('.tbl-tray')); tableView.placeAll(); const wolf = () => tableView.pieces().find(p => p.id === 'cb1'); const t = performance.now(); await until(() => tableView.pieces().length > 3 && tableView.pieces().every(p => p.art)); const ms = performance.now() - t;
+      await tableStore.removeAll('local', 'c2'); showCampaign(currentCampaignId, 'initiative'); tableView.forget(); const load = loadArt; let free; const gate = new Promise(r => { free = r; }); loadArt = async (src, o) => { if (/^https/.test(src)) await gate; return load(src, o); };
+      showCampaign(currentCampaignId, 'table'); await until(() => $('.tbl-tray')); tableView.placeAll(); const wolf = () => tableView.pieces().find(p => p.id === 'cb1'); const t = performance.now(); await until(() => tableView.pieces().length > 3 && tableView.pieces().every(p => p.art)); const ms = performance.now() - t;
       await tableStore.save('local', 'c2', 'art', 'dire-wolf_XMM', { name: 'Dire Wolf', data: await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blue); }), w: 90, h: 50 });
       free(); await nap(700); loadArt = load; return { ms, w: (await kept('c2')).art['dire-wolf_XMM'].w, cut: wolf().cutOut };
     });

@@ -88,11 +88,18 @@ async function loadArt(src, { max = 512, trim = true, problem = 'That picture co
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (px[(y * pw + x) * 4 + 3] < 128) holes++;
   const cutOut = holes / ((x1 - x0 + 1) * (y1 - y0 + 1)) > 0.015;
 
+  // How far across its feet are, from 0 to 1: the middle of what touches the ground
+  let foot = .5, sum = 0, n = 0;
+  if (cutOut) {
+    for (let y = Math.floor(y1 - (y1 - y0) * .06); y <= y1; y++) for (let x = x0; x <= x1; x++) if (px[(y * pw + x) * 4 + 3] > 128) { sum += x - x0 + .5; n++; }
+    if (n) foot = sum / n / (x1 - x0 + 1);
+  }
+
   const sx = x0 * iw / pw, sy = y0 * ih / ph, sw = (x1 - x0 + 1) * iw / pw, sh = (y1 - y0 + 1) * ih / ph;
   const z = Math.min(1, max / Math.max(sw, sh)), w = Math.max(1, Math.round(sw * z)), h = Math.max(1, Math.round(sh * z));
   const { canvas, g } = _artCanvas(w, h);
   g.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-  return { canvas, w, h, cutOut };
+  return { canvas, w, h, cutOut, foot };
 }
 
 function _artBlob(canvas, type, quality) { return new Promise(r => canvas.toBlob(r, type, quality)); }

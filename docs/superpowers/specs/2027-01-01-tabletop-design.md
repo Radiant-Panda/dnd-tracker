@@ -64,7 +64,8 @@ already placed, and later music. One press puts it all on the table: the picture
 
 ## What people see
 
-The Combat tab gets a **List / Map** switch. List is today's screen, unchanged. Each browser remembers its own choice.
+The tabletop is **its own section** next to Combat (Kiana, 2027-01-02, after trying it: it is also for setting scenes, without a
+fight). Combat stays today's list. This replaces the List / Map switch first planned here.
 
     +--------------------------------------------------------------+
     | [List|Map]     (portraits in turn order)  Next turn          |

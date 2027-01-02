@@ -15,7 +15,7 @@ const { check, end } = checker();
       window.openMaps = () => { if (!$('.tbl-maps')) $$('.tbl-rail button').find(x => x.textContent.includes('Maps')).click(); };
       window.type = (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
     });
-    await pg.evaluate(async () => { fight(); setTableMode('map'); await until(() => $('.tbl-tray')); tableView.placeAll(); await until(() => tableView.pieces().length === 6); openMaps(); await still(); });
+    await pg.evaluate(async () => { fight(); showCampaign(currentCampaignId, 'table'); await until(() => $('.tbl-tray')); tableView.placeAll(); await until(() => tableView.pieces().length === 6); openMaps(); await still(); });
     const one = await pg.evaluate(async () => ({ names: $$('.tbl-map > input').map(x => x.value), on: $$('.tbl-map.on').length, kept: Object.keys((await kept()).maps) }));
     check('the first map is in the list, on the table', one.names.join() === 'First map' && one.on === 1, one);
 
@@ -43,7 +43,7 @@ const { check, end } = checker();
     check('a 4000 by 3000 picture becomes a map, stored under the limit, in its own shape', pic.len <= 900000 && Math.abs(pic.w / pic.h - 4 / 3) < .01 && Math.abs(pic.m.w / pic.m.h - 4 / 3) < .1 && pic.grid && pic.noH, pic);
     const look = () => pg.evaluate(() => { const s = tableView.ground(); let h = 0; for (let i = 0; i < s.length; i += 97) h = (h * 31 + s.charCodeAt(i)) | 0; return h; });
     const g0 = await look(); await pg.evaluate(async () => { type($('#tbl-w'), '28'); await until(() => tableView.map().w === 28); type($('#tbl-nudge-x'), '0.25'); type($('#tbl-nudge-z'), '-0.4'); await still(); }); const g1 = await look();
-    await pg.evaluate(async () => { await new Promise(r => setTimeout(r, 200)); setTableMode('list'); tableView.forget(); setTableMode('map'); await until(() => tableView.map().shown); await still(); });
+    await pg.evaluate(async () => { await new Promise(r => setTimeout(r, 200)); showCampaign(currentCampaignId, 'initiative'); tableView.forget(); showCampaign(currentCampaignId, 'table'); await until(() => tableView.map().shown); await still(); });
     const again = await pg.evaluate(async () => ({ m: tableView.map(), k: (await kept()).maps[tableView.map().id] }));
     check('squares across and the nudges change the grid and are remembered', g0 !== g1 && again.m.w === 28 && again.m.h === 21 && again.k.nudgeX === .25 && again.k.nudgeZ === -.4, again);
 

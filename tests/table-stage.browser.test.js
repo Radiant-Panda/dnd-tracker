@@ -17,7 +17,7 @@ const { check, end } = checker();
       window.rail = t => $$('.tbl-rail button').find(x => x.textContent.includes(t)).click();
       window.folk = n => $$('.stg-folk button').find(x => x.title === n);
     });
-    await pg.evaluate(async () => { fight(); setTableMode('map'); await until(() => $('.tbl-rail')); });
+    await pg.evaluate(async () => { fight(); showCampaign(currentCampaignId, 'table'); await until(() => $('.tbl-rail')); });
 
     // ── every shape of picture, on a laptop and a phone ──
     const shapes = { wide: [1700, 1117], tall: [850, 2513], 'very wide': [3000, 300], tiny: [60, 40] };

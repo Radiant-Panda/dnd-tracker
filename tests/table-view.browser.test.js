@@ -8,19 +8,19 @@ const { check, end } = checker();
     const libs = () => asked.filter(u => /three\.min\.js/.test(u)).length;
 
     // ── List stays as it was ──
-    const list = await pg.evaluate(() => { fight(); return { mode: tableMode(), rows: $$('.initiative-row').length, all: getInitiative().combatants.length, slot: !!$('#table-slot'), sw: $$('.tbl-switch button').map(x => x.textContent.trim() + x.getAttribute('aria-pressed')) }; });
-    check('List is what you get at first, with a switch to Map', list.mode === 'list' && list.rows === list.all && !list.slot && list.sw.join() === 'Listtrue,Mapfalse', list);
+    const list = await pg.evaluate(() => { fight(); return { tabs: $$('.tabs .tab').map(x => x.textContent.replace(/[^A-Za-z ]/g, '').trim()).join(), rows: $$('.initiative-row').length, all: getInitiative().combatants.length, slot: !!$('#table-slot') }; });
+    check('Combat is the list, and the table has its own tab', list.rows === list.all && !list.slot && list.tabs === 'Characters,NPCs,Combat,Tabletop,Journal', list);
     check('the 3D library is not downloaded until a map is opened', libs() === 0);
 
     // ── opening the map ──
     await pg.evaluate(async () => {
       for (const [id, x, z, size] of [['cb1', 4, 4, 2], ['pc-pc1', 8, 8, 1], ['cb5', 10, 3, 1]]) await tableStore.save('local', 'c1', 'pieces', 'first_' + id, { id, x, z, size, map: 'first' });
-      press($('.tbl-switch'), 'Map'); window.canvas0 = null; await until(() => tableView.framesDrawn > 0); await until(() => tableView.pieces().length === 3 && tableView.pieces().every(p => p.art)); await still();
+      $$('.tab').find(x => /Tabletop/.test(x.textContent)).click(); window.canvas0 = null; await until(() => tableView.framesDrawn > 0); await until(() => tableView.pieces().length === 3 && tableView.pieces().every(p => p.art)); await still();
       window.canvas0 = $('#table-slot canvas'); window.gl0 = canvas0.getContext('webgl2');
     });
-    const open = await pg.evaluate(() => ({ canvases: $$('#app canvas').length, fills: (r => [r.left, r.right, r.bottom].join())($('#table-slot').getBoundingClientRect()), want: [0, innerWidth, innerHeight].join(), pieces: tableView.pieces(), stored: localStorage.getItem('table_mode') }));
+    const open = await pg.evaluate(() => ({ canvases: $$('#app canvas').length, fills: (r => [r.left, r.right, r.bottom].join())($('#table-slot').getBoundingClientRect()), want: [0, innerWidth, innerHeight].join(), pieces: tableView.pieces(), over: $$('.tabs .tab').every(t => { const r = t.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.tab') === t; }), tab: getCampaign().campaignTab }));
     check('the map opens edge to edge, with the placed pieces on it', open.canvases === 1 && open.fills === open.want && open.pieces.length === 3, open);
-    check('the choice is kept in this browser', open.stored === 'map', open);
+    check('the tabs stay in reach above the map', open.over && open.tab === 'table', open);
     const lit = await pg.evaluate(async () => { const s = tableView.picture(); const im = new Image(); im.src = s; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, seen = new Set(); for (let i = 0; i < d.length; i += 404) seen.add((d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4)); return seen.size; });
     check('something is really drawn', lit > 20, lit);
 
@@ -34,7 +34,7 @@ const { check, end } = checker();
     const art = await pg.evaluate(async () => ({ p: Object.fromEntries(tableView.pieces().map(p => [p.id, p])), kept: Object.keys((await tableStore.all('local', 'c1')).art), db: JSON.stringify(db).includes('githubusercontent') }));
     check('a monster stands as a cut-out of its 5etools picture, kept for next time', art.p.cb1.cutOut && art.kept.includes('dire-wolf_XMM') && !art.db, art);
     const fetched = asked.filter(u => /Dire%20Wolf/.test(u)).length;
-    await pg.evaluate(async () => { setTableMode('list'); tableView.forget(); setTableMode('map'); await until(() => tableView.pieces().length === 3 && tableView.pieces().every(p => p.art)); });
+    await pg.evaluate(async () => { showCampaign(currentCampaignId, 'initiative'); tableView.forget(); showCampaign(currentCampaignId, 'table'); await until(() => tableView.pieces().length === 3 && tableView.pieces().every(p => p.art)); });
     check('opening the map again does not fetch it again', fetched === 1 && asked.filter(u => /Dire%20Wolf/.test(u)).length === 1, fetched);
 
     // ── the turn row and the card ──
@@ -67,19 +67,19 @@ const { check, end } = checker();
 
     // ── things going away ──
     const gone = await pg.evaluate(async () => { selectCombatant(at('Dire Wolf')); removeCombatant(at('Dire Wolf')); await still(); const left = tableView.pieces().map(p => p.id); getCampaign().initiative = { round: 1, currentIndex: 0, combatants: [], log: [] }; renderApp(); await still(); return { left, empty: $('.tbl').textContent, canvas: $('#table-slot canvas') === canvas0 }; });
-    check('removing someone removes the piece, and ending the fight leaves the map standing', !gone.left.includes('cb1') && gone.canvas && /Add the party/.test(gone.empty), gone);
-    const away = await pg.evaluate(async () => { fight(); showCharacter('pc1'); const none = !$('#app canvas'); showCampaign('c1', 'initiative'); await until(() => $('#table-slot canvas')); return { none, back: $('#table-slot canvas') === canvas0 }; });
+    check('removing someone removes the piece, and ending the fight leaves the map standing', !gone.left.includes('cb1') && gone.canvas && /Start one with the party/.test(gone.empty), gone);
+    const away = await pg.evaluate(async () => { fight(); showCharacter('pc1'); const none = !$('#app canvas'); showCampaign('c1', 'table'); await until(() => $('#table-slot canvas')); return { none, back: $('#table-slot canvas') === canvas0 }; });
     check('leaving and coming back keeps the same canvas', away.none && away.back, away);
 
     // ── players, and browsers without 3D ──
-    const player = await pg.evaluate(() => { IS_PLAYER_VIEW = true; _pvCharId = 'pc1'; renderApp(); const r = { sw: !!$('.tbl-switch'), slot: !!$('#table-slot'), rows: $$('.initiative-row').length }; IS_PLAYER_VIEW = false; _combatPreview = true; renderApp(); r.preview = !$('#table-slot') && $$('.initiative-row').length > 0; _combatPreview = false; renderApp(); return r; });
-    check('players have no Map yet, whatever this browser chose', !player.sw && !player.slot && player.rows > 0 && player.preview, player);
+    const player = await pg.evaluate(() => { IS_PLAYER_VIEW = true; _pvCharId = 'pc1'; renderApp(); const r = { tab: /Tabletop/.test($('.tabs').textContent), slot: !!$('#table-slot'), rows: $$('.card').length }; IS_PLAYER_VIEW = false; _combatPreview = true; renderApp(); r.preview = !$('#table-slot') && $$('.initiative-row').length > 0; _combatPreview = false; renderApp(); return r; });
+    check('players have no Tabletop yet, and land on a page that has something on it', !player.tab && !player.slot && player.rows > 0 && player.preview, player);
     check('no page errors', !errs.length, errs);
     await pg.close();
 
     const two = await tablePage(b);
-    const none = await two.pg.evaluate(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return /webgl/.test(k) ? null : real.call(this, k, ...a); }; fight(); setTableMode('map'); return until(() => $('.tbl-sorry')).then(e => { const t = e?.textContent, who = $$('.tbl-who').length; press($('.tbl-switch'), 'List'); return { t, who, rows: $$('.initiative-row').length }; }); });
-    check("without 3D the page says so, and the list works", none.t?.includes("This browser can't show the 3D map. The list still works.") && none.who > 0 && none.rows > 0, none);
+    const none = await two.pg.evaluate(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return /webgl/.test(k) ? null : real.call(this, k, ...a); }; fight(); showCampaign(currentCampaignId, 'table'); return until(() => $('.tbl-sorry')).then(e => { const t = e?.textContent, who = $$('.tbl-who').length; $$('.tab').find(x => /Combat/.test(x.textContent)).click(); return { t, who, rows: $$('.initiative-row').length }; }); });
+    check("without 3D the page says so, and Combat works", none.t?.includes("This browser can't show the 3D map. Combat works without it.") && none.who > 0 && none.rows > 0, none);
     check('and no page errors there', !two.errs.length, two.errs);
   } finally { await b.close(); }
   end();
