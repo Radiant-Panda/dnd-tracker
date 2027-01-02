@@ -85,6 +85,28 @@ service cloud.firestore {
                     && request.resource.data.id == resource.data.id;
     }
 
+    // What the GM sent one player: handouts, secret notes and roll requests, with pictures kept apart. Readable by
+    // whoever can open that character's sheet; only the GM writes them. The GM's history is campaigns/{id}/log (GM only).
+    match /users/{gmId}/characters/{charId}/{box}/{mailId} {
+      function shared() { return get(/databases/$(database)/documents/users/$(gmId)/characters/$(charId)).data.get('shareToken', null) != null; }
+      function validReply(d) {
+        return d.keys().hasOnly(['kind', 'to', 'campaignId', 'text', 'dice', 'bonus', 'createdAt'])
+          && d.keys().hasAll(['kind', 'to', 'campaignId', 'createdAt'])
+          && d.to is string && d.to.size() <= 64 && d.campaignId is string && d.campaignId.size() <= 64
+          && d.createdAt == request.time
+          && ((d.kind == 'note' && d.keys().hasOnly(['kind', 'to', 'campaignId', 'text', 'createdAt'])
+                && d.get('text', null) is string && d.text.size() >= 1 && d.text.size() <= 500)
+              || (d.kind == 'roll' && d.keys().hasOnly(['kind', 'to', 'campaignId', 'dice', 'bonus', 'createdAt'])
+                && d.get('dice', null) is list && d.dice.size() >= 1 && d.dice.size() <= 2
+                && d.dice[0] is int && d.dice[d.dice.size() - 1] is int && d.get('bonus', null) is int));
+      }
+      allow get: if request.auth != null && box in ['mail', 'mailPics'] && shared();
+      allow list: if request.auth != null && box == 'mail' && shared();
+      // A player's answer: they can add one, and never read, change or delete any
+      allow create: if request.auth != null && box == 'replies' && mailId.matches('^[A-Za-z0-9_-]{1,64}$')
+                    && validReply(request.resource.data) && shared();
+    }
+
     // Companions: the shareable part of an NPC plus its play state, run by the owning player.
     // "get" only (no listing). What a player may change depends on the GM's playerAccess setting:
     //   'view' — nothing; 'play' — HP, temp HP, conditions, uses and art; 'full' — also stats and names.

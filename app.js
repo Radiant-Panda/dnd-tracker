@@ -109,6 +109,7 @@ function signOut() {
   currentCharId = null;
   currentNpcId = null;
   _takeSnapshot(db);
+  syncSession();
   _showAuthGate();
 }
 
@@ -669,6 +670,7 @@ async function _initPlayerView() {
 
     // Set up real-time listeners
     _pvListenCopy(base);
+    listenForMail();
 
     _pvListeners.push(
       _fireDb.doc(`${base}/characters/${_PV_PLAYER}`).onSnapshot(snap => {
@@ -1071,12 +1073,13 @@ function renderBreadcrumb() {
 // ── Main Render ───────────────────────────────────────────────────────────────
 function renderApp() {
   _syncRequestListener();
+  syncSession();
   const scrollY = window.scrollY;
   const appEl = document.getElementById('app');
   const appScrollTop = appEl ? appEl.scrollTop : 0;
   const app = appEl;
   if      (currentView === 'campaigns')  app.innerHTML = renderCampaignList();
-  else if (currentView === 'campaign')   _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); });
+  else if (currentView === 'campaign')   ssKeepPlace(() => _keepCombatPlace(() => { app.innerHTML = renderCampaignDetail(); }));
   else if (currentView === 'character')  _spKeepPlace(() => { app.innerHTML = IS_PLAYER_VIEW ? _pvCharacterViewHtml() : renderCharacterSheet(); });
   else if (currentView === 'npc')        app.innerHTML = renderNpcSheet();
   document.body.dataset.view = currentView === 'campaign' && app.querySelector('.cbt-top') ? 'combat' : currentView;
@@ -1157,6 +1160,7 @@ function deleteCampaign(id) {
 }
 function _deleteCampaignData(id) {
   const c = db.campaigns.find(c => c.id === id);
+  _removeSessionData([id], c?.characters || []);
   if (c) { (c.characters||[]).forEach(cid => delete db.characters[cid]); (c.npcs||[]).forEach(nid => delete db.npcs[nid]); }
   Object.values(db.companions || {}).filter(comp => comp.campaignId === id).forEach(comp => delete db.companions[comp.id]);
   db.campaigns = db.campaigns.filter(c => c.id !== id);
@@ -1166,7 +1170,7 @@ function _deleteCampaignData(id) {
 function renderCampaignDetail() {
   const campaign = db.campaigns.find(c => c.id === currentCampaignId);
   if (!campaign) return '<p>Campaign not found.</p>';
-  const tab = campaign.campaignTab || 'characters';
+  const tab = campaign.campaignTab || 'characters', kit = !IS_PLAYER_VIEW && (tab === 'session' || tab === 'tables');
   return `
     <div class="section-header">
       <h2>${esc(campaign.name)}</h2>
@@ -1174,17 +1178,21 @@ function renderCampaignDetail() {
         ${!IS_PLAYER_VIEW && tab==='characters'?`<button class="btn btn-primary" onclick="openNewCharModal()">+ Add Character</button>`:''}
         ${!IS_PLAYER_VIEW && tab==='npcs'?`<button class="btn btn-primary" onclick="openNewNpcModal()">+ Add NPC</button>`:''}
         ${!IS_PLAYER_VIEW && tab==='journal'?`<button class="btn btn-primary" onclick="addJournalEntry()">+ New Entry</button>`:''}
-        ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openMagicItemRandomizer()">🎲 Magic Items</button>` : ''}
-        ${!IS_PLAYER_VIEW ? `<button class="btn btn-sm" onclick="openSetupLinkModal()" title="Generate a link players can use to create their own characters">✦ Player Setup Link</button>` : ''}
+        ${kit ? sessionActionsHtml() : ''}
+        ${!IS_PLAYER_VIEW && !kit ? `<button class="btn btn-sm" onclick="openMagicItemRandomizer()">🎲 Magic Items</button>` : ''}
+        ${!IS_PLAYER_VIEW && !kit ? `<button class="btn btn-sm" onclick="openSetupLinkModal()" title="Generate a link players can use to create their own characters">✦ Player Setup Link</button>` : ''}
       </div>
     </div>
     ${campaign.description && tab !== 'initiative' ?`<p class="text-dim" style="margin-bottom:1rem">${esc(campaign.description)}</p>`:''}
     <div class="tabs">
+      ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='session'?'active':''}" onclick="showCampaign('${campaign.id}','session')">Session</div>` : ''}
       <div class="tab ${tab==='characters'?'active':''}" onclick="showCampaign('${campaign.id}','characters')">Characters</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='npcs'?'active':''}" onclick="showCampaign('${campaign.id}','npcs')">NPCs</div>` : ''}
       <div class="tab ${tab==='initiative'?'active':''}" onclick="showCampaign('${campaign.id}','initiative')">&#9876; Combat${!IS_PLAYER_VIEW && _reqCampaign === campaign.id && _reqList.length ? ` <span class="spell-count req-count">${_reqList.length}</span>` : ''}</div>
       ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='journal'?'active':''}" onclick="showCampaign('${campaign.id}','journal')">📖 Journal ${(campaign.journal||[]).length>0?`<span class="spell-count">${(campaign.journal||[]).length}</span>`:''}</div>` : ''}
+      ${!IS_PLAYER_VIEW ? `<div class="tab ${tab==='tables'?'active':''}" onclick="showCampaign('${campaign.id}','tables')">Tables</div>` : ''}
     </div>
+    ${kit ? (tab === 'session' ? renderSessionTab() : renderTablesTab()) : ''}
     ${tab==='characters' ? renderCharacterCards(campaign) : ''}
     ${tab==='npcs'       ? renderNpcCards(campaign) : ''}
     ${tab==='initiative' ? renderInitiativeTracker(campaign) : ''}
@@ -1278,7 +1286,7 @@ function deleteCharacterNow(id) {
   _untickCompanionsOf(id);
   // Delete portrait from Firebase Storage if applicable
   if (ch && _isStorageUrl(ch.portrait)) _deletePortraitFromStorage(id);
-  delete db.characters[id];
+  delete db.characters[id]; _removeSessionData([], [id]);
   const c = db.campaigns.find(c => c.id === currentCampaignId);
   if (c) {
     c.characters = c.characters.filter(cid => cid !== id);
@@ -1721,15 +1729,17 @@ function _pvCharacterViewHtml() {
   const ch = db.characters[currentCharId];
   const comps = (ch?.companionIds || []).map(id => (db.companions || {})[id]).filter(Boolean);
   const own = (ch?.ownCompanions || []).map(oc => _ownCompanionView(ch, oc));
-  if (_pvTab !== 'character' && !comps.some(c => c.id === _pvTab) && !own.some(c => c.id === _pvTab)) _pvTab = 'character';
+  if (_pvTab !== 'character' && !(_pvTab === 'handouts' && mailTabHtml()) && !comps.some(c => c.id === _pvTab) && !own.some(c => c.id === _pvTab)) _pvTab = 'character';
   const tab = (id, label) => `<button class="pv-tab${_pvTab === id ? ' active' : ''}" role="tab" aria-selected="${_pvTab === id}" onclick="pvShowTab('${id}')">${label}</button>`;
   // Always shown: the "+" lets the player add their own companions
   const tabs = ch ? `<div class="pv-tabs" role="tablist">
       ${tab('character', esc(ch.name || 'Character'))}
       ${comps.map(c => tab(c.id, `${esc(c.name)} (companion)`)).join('')}
       ${own.map(c => tab(c.id, `${esc(c.name)} (${esc(c.role)})`)).join('')}
+      ${mailTabHtml()}
       <button class="pv-tab pv-tab-add" onclick="openAddOwnCompanionModal('${ch.id}')" title="Add companion" aria-label="Add companion">+</button>
     </div>` : '';
+  if (_pvTab === 'handouts') return tabs + renderHandoutsTab();
   return tabs + (_pvTab === 'character' ? (ch ? renderCompanionOffer(ch) : '') + renderCharacterSheet() : renderCompanionSheet(_companionById(_pvTab)));
 }
 
@@ -9570,7 +9580,7 @@ function duplicateCharacter(charId) {
   const orig = db.characters[charId]; if (!orig) return;
   const copy = JSON.parse(JSON.stringify(orig));
   copy.id = uid(); copy.name = (orig.name || 'Unnamed') + ' (Copy)'; copy.createdAt = Date.now();
-  delete copy.companionIds;   // companions stay with the original
+  delete copy.companionIds; delete copy.handoutShelf;   // companions and handouts stay with the original
   db.characters[copy.id] = copy;
   const c = db.campaigns.find(c => c.id === currentCampaignId);
   c.characters.push(copy.id);
@@ -9583,7 +9593,7 @@ function deleteCharacterFromPanel(charId) {
     _untickCompanionsOf(charId);
     const ch = db.characters[charId];
     if (ch && _isStorageUrl(ch.portrait)) _deletePortraitFromStorage(charId);
-    delete db.characters[charId];
+    delete db.characters[charId]; _removeSessionData([], [charId]);
     const c = db.campaigns.find(c => c.id === currentCampaignId);
     if (c) {
       c.characters = c.characters.filter(id => id !== charId);
@@ -10450,8 +10460,15 @@ function _modalAccept() { closeModal(); const fn=_modalConfirmFn; _modalConfirmF
 function _modalDismiss() { closeModal(); const fn=_modalCancelFn; _modalConfirmFn=null; _modalCancelFn=null; fn?.(); }
 
 // ── Import / Export ────────────────────────────────────────────────────────────
-function exportData() {
-  const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});
+function _removeSessionData(camps, chars) {
+  sessionStore.remove(camps, chars).catch(e => console.warn('[Session] Leftover handouts or history could not be deleted:', e.message));
+}
+// Handouts, notes and history are kept beside the campaigns, so they are fetched for the file
+async function exportData() {
+  let session = null;
+  try { session = await Promise.race([sessionStore.exportAll(db.campaigns.map(c => c.id), Object.keys(db.characters)), new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 20000))]); }
+  catch (e) { console.warn('[Session] export:', e.message); showToast('Handouts and session history could not be loaded, so they are not in this file. Check your connection and export again.', 9000); }
+  const blob=new Blob([JSON.stringify(session && Object.keys(session).length ? { ...db, session } : db,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=url; a.download='tiny-tome-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); URL.revokeObjectURL(url);
 }
@@ -10468,12 +10485,14 @@ function importData(event) {
     try {
       const imported=JSON.parse(e.target.result);
       if(!imported.campaigns||!imported.characters) throw new Error('Invalid');
+      const { session } = imported; delete imported.session;
       showConfirm('This will replace all current data. Continue?', ()=>{
         db=_normalizeImportedDb(imported);
         Object.values(db.characters).forEach(ch=>migrateCharacter(ch));
         // Reset snapshot so Firestore sees everything as new/changed
         _takeSnapshot(_blankDb());
         saveData(db); showCampaigns(); showAlert('Import successful!', true);
+        if (session) sessionStore.importAll(session, db.campaigns.map(c => c.id), Object.keys(db.characters)).catch(e => { console.warn('[Session] import:', e.message); showAlert('Your campaigns were imported, but some handouts or session history were not. Import the file again to retry.'); });
       });
     } catch { showAlert('Invalid file.'); }
   };
