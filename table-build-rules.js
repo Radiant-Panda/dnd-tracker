@@ -72,6 +72,9 @@ function brush(map, s, from, to) {
 // A press without a drag makes the nearest thin wall
 function endStroke(map, s) { return s.what === 'line' && !s.drew ? _tbEdge(map, nearestEdge(map, s.at), 'w') : map; }
 
+// No tree, rock, pillar or shelf lands on someone's head. Walls stay, or a room would have a hole in it.
+function clearUnder(map, squares) { return _tbWrite(map, 'things', [...squares].map(k => k.split(',').map(Number)).filter(([x, z]) => 'trps'.includes(builtAt(map, 'things', x, z) || '-')).map(([x, z]) => [x, z, ''])); }
+
 // ── Doors. at: { layer: 'things', 'tops' or 'sides', x, z } ──
 function doorState(map, at) { const c = builtAt(map, at.layer, at.x, at.z); return _TB_PRESSED[c] ? { open: c === 'o' || c === 'u', locked: c === 'l' || c === 'u' } : null; }
 function pressDoor(map, at) { const to = _TB_PRESSED[builtAt(map, at.layer, at.x, at.z)]; return to ? _tbWrite(map, at.layer, [[at.x, at.z, to]]) : map; }
@@ -190,5 +193,5 @@ function _tbDungeon(m, R) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { BUILD_FLOORS, BUILD_THINGS, BUILD_LINES, BUILD_READY, builtAt, floorAt, thingAt, lineSquares, nearestEdge, startStroke, brush, endStroke, doorState, pressDoor, mapBlocked, readyMap, forestPath, forestStream };
+  module.exports = { BUILD_FLOORS, BUILD_THINGS, BUILD_LINES, BUILD_READY, builtAt, floorAt, thingAt, lineSquares, nearestEdge, startStroke, brush, endStroke, clearUnder, doorState, pressDoor, mapBlocked, readyMap, forestPath, forestStream };
 }

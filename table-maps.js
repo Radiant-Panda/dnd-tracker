@@ -2,7 +2,7 @@
 // The Maps drawer: making, renaming, copying and deleting maps, lining a picture up with the grid, and giving a
 // kind of monster its own picture. Which map is on the table is one record (state/now), so it can only be one.
 
-const TABLE_GROUND_NAMES = { forest: 'Forest', grass: 'Grass', stone: 'Stone', sand: 'Sand', snow: 'Snow' };
+const TABLE_GROUND_NAMES = { grass: 'Grass', stone: 'Stone', sand: 'Sand', snow: 'Snow', rock: 'Solid rock' };
 
 function _tableMapsHtml() {
   const now = tableView.map(), maps = tableView.maps();
@@ -17,6 +17,9 @@ function _tableMapsHtml() {
         ${now.ground === 'picture' ? '<p>Change the squares until they are as big as the ones in your picture, then slide the picture into line.</p>' : ''}` : ''}
     </div>`; }).join('')}
     <h3 class="cs-section-label">New map</h3>
+    <p>Ready-made, and yours to change in Build</p>
+    <div class="cbt-tools">${Object.entries(BUILD_READY).map(([k, n]) => `<button class="btn btn-sm" onclick="newTableMap('${k}')">${n}</button>`).join('')}</div>
+    <p>Empty, to build on</p>
     <div class="cbt-tools">${Object.entries(TABLE_GROUND_NAMES).map(([k, n]) => `<button class="btn btn-sm" onclick="newTableMap('${k}')">${n}</button>`).join('')}
       <label class="btn btn-sm btn-primary">My own picture<input type="file" id="tbl-map-file" accept="image/*" onchange="newPictureMap(this.files[0]);this.value=''"></label></div></section>`;
 }
@@ -29,7 +32,8 @@ function useTableMap(id) {
 function renameTableMap(id, name) { if (!tableView.loaded()) return tableView.notYet(); const m = tableView.maps().find(x => x.id === id); if (m) tableView.putMap(id, { ...m, name }); renderApp(); }
 function newTableMap(ground) {
   if (!tableView.loaded()) return tableView.notYet();
-  const id = uid(); tableView.putMap(id, { ...cleanMap({ ground }), name: _newMapName(TABLE_GROUND_NAMES[ground]) });
+  const id = uid(), ready = BUILD_READY[ground] && readyMap(ground, ...(ground === 'dungeon' ? [30, 22] : [22, 16]), Math.random() * 1e9);
+  tableView.putMap(id, { ...cleanMap(ready || { ground }), name: _newMapName(ready ? BUILD_READY[ground].replace('Random d', 'D') : TABLE_GROUND_NAMES[ground]) });
   useTableMap(id);
 }
 function copyTableMap(id) {
@@ -47,7 +51,8 @@ function editTableMap(change) {
   if (!tableView.loaded()) return tableView.notYet();
   const now = tableView.map(), next = { ...now, ...change };
   if (now.ground === 'picture' && 'w' in change && now.shown) Object.assign(next, pictureBoard(change.w, now.shown.w, now.shown.h));
-  tableView.putMap(now.id, next); renderApp();
+  const count = m => ['floor', 'things', 'tops', 'sides'].reduce((n, k) => n + (m[k] || '').replace(/[./]/g, '').length, 0), lost = count(next) > count(cleanMap(next));
+  tableView.putMap(now.id, next); renderApp(); if (lost) showToast('Part of what you built no longer fits. Undo in Build brings it back.');
 }
 async function newPictureMap(file) {
   if (!file) return;

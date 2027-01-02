@@ -22,13 +22,14 @@ function _rowMonster(cb) {
 }
 
 // ── The page around the canvas ──
-let _tblSide = '';   // what the drawer shows: '', 'panel', 'fight', 'maps' or 'scenes'
+let _tblSide = '';   // what the drawer shows: '', 'panel', 'fight', 'maps', 'build' or 'scenes'. While it is 'build', dragging paints.
 function toggleTableSide(side) { _tblSide = _tblSide === side ? '' : side; renderApp(); }
 
 const _TBL_ICONS = {
   free: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
   undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
   maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>',
+  build: '<path d="M3 5h18v14H3zM3 12h18M9 5v7M15 12v7"/>',
   scenes: '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M16 9.500h.01"/>',
   speak: '<path d="M4 5h16v11h-8l-5 4v-4H4zM8 9h8M8 12h5"/>',
   above: '<path d="M12 3v11M8 10l4 4 4-4M4 17l8 4 8-4"/>',
@@ -76,26 +77,27 @@ function _tableTrayHtml(init) {
     <button class="btn btn-sm" data-k="tray-all" onclick="tableView.placeAll()">Place everyone</button></div>`;
 }
 function renderTable(init) {
-  const list = init.combatants || [], sel = list.length ? _combatSelIndex(init) : -1, card = list[sel] || tableView.outsider(), side = list.length || ['maps', 'scenes'].includes(_tblSide) ? _tblSide : '';
+  const list = init.combatants || [], sel = list.length ? _combatSelIndex(init) : -1, card = list[sel] || tableView.outsider(), side = list.length || ['maps', 'build', 'scenes'].includes(_tblSide) ? _tblSide : '', building = side === 'build';
   const notes = list.map((cb, i) => _concCheckHtml(cb, i)).join('');
   return `<section class="tbl${side ? ' has-side' : ''}" aria-label="Map">
     <div id="table-slot"></div>
-    ${list.length ? `<div class="tbl-top"><div class="tbl-round">Round<b>${esc(init.round)}</b></div><div class="tbl-turns" data-keep="turns">${_tableTurnsHtml(init, sel)}</div>
+    ${building ? '' : list.length ? `<div class="tbl-top"><div class="tbl-round">Round<b>${esc(init.round)}</b></div><div class="tbl-turns" data-keep="turns">${_tableTurnsHtml(init, sel)}</div>
       <button class="btn btn-primary" data-k="next" onclick="nextTurn()">Next turn</button></div>`
     : `<div class="tbl-top tbl-quiet"><span>No fight right now.</span><button class="btn btn-primary" onclick="addAllPcsToInitiative()">Start one with the party</button><button class="btn" onclick="openMonsterSearchModal()">Find a monster</button><button class="btn" onclick="openAddCombatantModal()">Add combatant</button></div>`}
     <nav class="tbl-rail" aria-label="Map tools">
       ${list.length ? _railButton('free', 'Free', 'tableView.toggleFree()', { on: tableView.free() }) : ''}
       ${_railButton('maps', 'Maps', "toggleTableSide('maps')", { on: side === 'maps' })}
+      ${_railButton('build', 'Build', "toggleTableSide('build')", { on: building })}
       ${_railButton('scenes', 'Pictures', "toggleTableSide('scenes')", { on: side === 'scenes' })}
       ${_railButton('speak', 'Speak', 'stageView.cast()', { on: stageView.casting() })}
       ${_railButton('undo', 'Undo', 'tableView.undo()', { off: !tableView.canUndo() })}
       ${_railButton('above', 'Above', 'tableView.above()', { on: tableView.camera().flat })}
       ${list.length ? _railButton('fight', 'Fight', "toggleTableSide('fight')", { on: side === 'fight', badge: _reqCampaign === currentCampaignId ? _reqList.length : 0 }) : ''}
     </nav>
-    ${notes ? `<div class="tbl-notes">${notes}</div>` : ''}
-    ${_tableTrayHtml(init)}
-    ${card ? _tableCardHtml(card, list.indexOf(card)) : ''}
-    ${side ? `<aside class="tbl-drawer cbt-low" data-keep="${side}">${side === 'panel' ? _combatPanelHtml(init) : side === 'maps' ? _tableMapsHtml() : side === 'scenes' ? _tableScenesHtml() : _tableFightHtml(init)}</aside>` : ''}
+    ${notes && !building ? `<div class="tbl-notes">${notes}</div>` : ''}
+    ${building ? '' : _tableTrayHtml(init)}
+    ${card && !building ? _tableCardHtml(card, list.indexOf(card)) : ''}
+    ${side ? `<aside class="tbl-drawer cbt-low" data-keep="${side}">${side === 'panel' ? _combatPanelHtml(init) : side === 'maps' ? _tableMapsHtml() : building ? _tableBuildHtml() : side === 'scenes' ? _tableScenesHtml() : _tableFightHtml(init)}</aside>` : ''}
   </section>`;
 }
 
@@ -129,7 +131,8 @@ const tableView = (() => {
   let host = null, canvas, gl = null, status = '';        // status: '', 'loading', 'ready', 'none' (no 3D here) or 'failed' (not downloaded)
   let framesDrawn = 0, queued = false, shown = false;
   const jobs = new Set();
-  let camp = null, stops = [], data = {}, mapId = 'first', board = cleanMap(null), boardSig = '';
+  let camp = null, stops = [], data = {}, mapId = 'first', board = cleanMap(null), boardSig = '', builtSig = '';
+  let scenery = null, builtGroup = null, baseCanvas = null, blocked = new Set(), stroke = null, stale = false, beside = false, buildUndo = [], aimMark, pics = null;
   const figs = new Map();                                   // piece id → figure
   let undos = [], dashed = {}, outside = '', drag = null, lit = new Map(), tiles, way, tag;
   const view = { yaw: .35, pitch: .86, dist: 20, x: 0, z: 0, flat: false };
@@ -138,6 +141,7 @@ const tableView = (() => {
   function draw() { if (status === 'ready' && shown && !queued) { queued = true; requestAnimationFrame(frame); } }
   function frame(now) {
     queued = false; if (!shown) return;
+    if (stale) { stale = false; choose(); setBoard(); }     // however fast the brush moves, the map is redrawn once a frame
     jobs.forEach(j => { if (j(now)) jobs.delete(j); });
     aim(); ren.render(scene, cam); framesDrawn++;
     if (jobs.size) draw();
@@ -170,7 +174,7 @@ const tableView = (() => {
     if (!gl) gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'default' });
     if (!gl) { status = 'none'; return tell(); }
     status = 'loading'; tell();
-    const ready = () => { T = window.THREE; build(); status = 'ready'; tell(); sync(); };
+    const ready = () => { T = window.THREE; build(); status = 'ready'; tell(); sync(); if (building()) renderApp(); };
     if (window.THREE) return ready();
     const s = document.createElement('script');
     s.src = 'lib/three.min.js?v=159'; s.onload = ready;
@@ -201,18 +205,23 @@ const tableView = (() => {
     const many = (geo, mat, n, y) => { const m = new T.InstancedMesh(geo.rotateX(-Math.PI / 2), mat, n); m.position.y = y; m.count = 0; m.frustumCulled = false; scene.add(m); return m; };
     tiles = many(new T.PlaneGeometry(.9, .9), new T.MeshBasicMaterial({ color: 0xe8fff0, transparent: true, opacity: .26, depthWrite: false }), 1600, .025);
     way = many(new T.CircleGeometry(.14, 16), new T.MeshBasicMaterial({ color: 0xffe9a8 }), 400, .045);
+    scenery = makeScenery(T);
+    aimMark = new T.Mesh(new T.BoxGeometry(1, .03, 1), new T.MeshBasicMaterial({ color: 0xffd977, transparent: true, opacity: .5, depthTest: false })); aimMark.renderOrder = 9; aimMark.visible = false; scene.add(aimMark);
     new ResizeObserver(resize).observe(host); resize();
     canvas.addEventListener('webglcontextrestored', () => draw());
   }
   function resize() {
     const w = host.clientWidth, h = host.clientHeight; if (!ren || !w || !h) return;
-    ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw();
+    ren.setSize(w, h, false); cam.aspect = w / h;
+    // The Build drawer stays open while the GM works, so the map is drawn in the middle of what it leaves free
+    beside = building() && w > 1000; if (beside) cam.setViewOffset(w, h, 180, 0, w, h); else cam.clearViewOffset();
+    cam.updateProjectionMatrix(); draw();
   }
 
   // ── The ground ──
   function scatter(seed) { return () => (seed = seed * 16807 % 2147483647) / 2147483647; }
-  const PLAIN = { grass: ['#55713f', '#45603a', '#6f8a4e'], sand: ['#bfa671', '#ab9260', '#d6c08c'], snow: ['#d5dfe4', '#bccbd4', '#eef4f6'] };
-  function paintGround(g, w, h, px) {
+  const PLAIN = { grass: ['#55713f', '#45603a', '#6f8a4e'], sand: ['#bfa671', '#ab9260', '#d6c08c'], snow: ['#d5dfe4', '#bccbd4', '#eef4f6'], rock: ['#1f2523', '#181d1b', '#272e2b'] };
+  function paintGround(g, w, h, px, board) {
     const R = scatter(11), blots = (n, colours, alpha) => { for (let i = 0; i < n; i++) { g.fillStyle = colours[i % colours.length] + alpha; g.beginPath(); g.ellipse(R() * w, R() * h, (8 + R() * 32) * px / 64, (5 + R() * 18) * px / 64, R() * 3, 0, 7); g.fill(); } };
     const many = board.w * board.h;
     if (board.ground === 'stone') {
@@ -226,7 +235,7 @@ const tableView = (() => {
     // A clearing in the woods, with a path and a stream
     blots(many * 7, ['#4a6638', '#637f46', '#6f8a4e', '#45603a'], '66');
     const line = (f, colour, wide) => { g.strokeStyle = colour; g.lineWidth = wide * px; g.lineCap = 'round'; g.beginPath(); for (let x = -1; x <= board.w + 1; x += .25) g.lineTo(x * px, f(x) * px); g.stroke(); };
-    const path = x => board.h * .4 + Math.sin(x * .3) * 1.1, stream = x => board.h * .72 + Math.sin(x * .45) * 1.3;
+    const path = x => forestPath(x, board.h), stream = x => forestStream(x, board.h);
     line(path, '#8a7650', 1.7); line(path, '#9d885e', 1.1); line(stream, '#6d6a4c', 2.2); line(stream, '#2f6a70', 1.7); line(x => stream(x) - .15, '#4b909055', .7);
     for (let i = 0; i < many * 14; i++) { g.fillStyle = R() < .5 ? '#c8d08a22' : '#16240f33'; g.fillRect(R() * w, R() * h, 2, 5); }
   }
@@ -244,12 +253,13 @@ const tableView = (() => {
   function choose() {
     const maps = data.maps || {}, want = data.state?.now?.map;
     mapId = maps[want] ? want : Object.keys(maps).sort()[0] || 'first';
-    board = maps[mapId] || { ...cleanMap(null), name: 'First map', ground: 'forest' };
+    board = stroke?.id === mapId ? stroke.map : maps[mapId] || { ...cleanMap(null), name: 'First map', ground: 'forest' };
   }
   let drawnSize = '';
   function setBoard() {
-    choose(); const next = board, sig = mapId + JSON.stringify(next);
-    if (sig === boardSig) return;
+    choose(); const next = board, { name, floor, things, tops, sides, ...base } = next, sig = mapId + JSON.stringify(base), built = [floor, things, tops, sides].join('|');
+    if (sig === boardSig) { if (built !== builtSig) { builtSig = built; drawBuilt(); } return; }
+    builtSig = built;
     const sized = !boardSig || drawnSize !== next.w + 'x' + next.h; drawnSize = next.w + 'x' + next.h;
     boardSig = sig; needPhoto(next.ground === 'picture' ? next.picture : '');
     if (sized) { view.dist = Math.max(board.w, board.h * 1.4) * .9; view.x = view.z = 0; keepInside(); }
@@ -259,16 +269,13 @@ const tableView = (() => {
     const { w, h } = board, px = Math.min(board.ground === 'picture' ? 128 : 64, Math.floor(2048 / Math.max(w, h)));
     if (boardGroup) { scene.remove(boardGroup); dispose(boardGroup); }
     boardGroup = new T.Group(); scene.add(boardGroup);
-    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w * px; c.height = h * px;
+    const c = baseCanvas = document.createElement('canvas'), g = c.getContext('2d'); c.width = w * px; c.height = h * px;
     if (board.ground === 'picture') {
       g.fillStyle = '#1b231f'; g.fillRect(0, 0, c.width, c.height);
       if (photo.img) { g.imageSmoothingQuality = 'high'; const tall = photo.img.h / photo.img.w, wide = tall > 10 ? c.height / tall : c.width; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, wide, wide * tall); }
-    } else paintGround(g, c.width, c.height, px);
-    g.strokeStyle = 'rgba(12,20,12,.34)'; g.lineWidth = Math.max(1, px / 42); g.beginPath();
-    for (let x = 0; x <= w; x++) { g.moveTo(x * px, 0); g.lineTo(x * px, h * px); }
-    for (let z = 0; z <= h; z++) { g.moveTo(0, z * px); g.lineTo(w * px, z * px); }
-    g.stroke();
-    groundTex = new T.CanvasTexture(c); groundTex.colorSpace = T.SRGBColorSpace; groundTex.anisotropy = 8;
+    } else paintGround(g, c.width, c.height, px, board);
+    const top = document.createElement('canvas'); top.width = c.width; top.height = c.height;
+    groundTex = new T.CanvasTexture(top); groundTex.colorSpace = T.SRGBColorSpace; groundTex.anisotropy = 8; drawBuilt();
     const add = (geo, mat, x, y, z) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.receiveShadow = true; boardGroup.add(m); return m; };
     add(new T.PlaneGeometry(w, h).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: groundTex, roughness: .95 }), 0, 0, 0);
     add(new T.BoxGeometry(w + 1, .7, h + 1), woodMat, 0, -.37, 0);
@@ -280,6 +287,19 @@ const tableView = (() => {
     sun.position.set(-r * .8, r * 1.35, r * .6);
     Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: r * 4 }); sun.shadow.camera.updateProjectionMatrix();
     figs.forEach(f => put(f));
+  }
+  // The floor and everything standing on it. The plain ground underneath is kept, so a brush stroke doesn't paint it again.
+  function drawBuilt() {
+    const { w, h } = board, c = groundTex.image, px = c.width / w, g = c.getContext('2d');
+    g.drawImage(baseCanvas, 0, 0); paintFloor(g, board, px);
+    g.strokeStyle = 'rgba(12,20,12,.34)'; g.lineWidth = Math.max(1, px / 42); g.beginPath();
+    for (let x = 0; x <= w; x++) { g.moveTo(x * px, 0); g.lineTo(x * px, h * px); }
+    for (let z = 0; z <= h; z++) { g.moveTo(0, z * px); g.lineTo(w * px, z * px); }
+    g.stroke();
+    groundTex.needsUpdate = true;
+    if (builtGroup) { scene.remove(builtGroup); scenery.drop(builtGroup); }
+    builtGroup = scenery.meshes(board); scene.add(builtGroup); blocked = mapBlocked(board);
+    figs.forEach(f => { if (!f.walking) put(f); });
   }
   function dispose(group) {
     const shared = [woodMat, brassMat, baseMat];
@@ -349,7 +369,8 @@ const tableView = (() => {
     scene.add(g); figs.set(id, f); return f;
   }
   function dropFig(f) { scene.remove(f.g); dispose(f.g); figs.delete(f.id); }
-  function put(f) { const o = (f.size - 1) / 2; f.g.position.set(wx(f.x) + o, 0, wz(f.z) + o); }
+  const lift = (size, x, z) => size === 1 ? SCENERY_TOP[thingAt(board, x, z)] || 0 : 0;   // standing on a table, or up on a wall
+  function put(f) { const o = (f.size - 1) / 2; f.walking = false; f.g.position.set(wx(f.x) + o, lift(f.size, f.x, f.z), wz(f.z) + o); }
   // A cut-out stands by its own outline; anything else becomes a card in the picture's own shape
   function dress(f, got) {
     dispose(f.card); f.card.clear(); f.art = got; if (!got) return;
@@ -396,7 +417,7 @@ const tableView = (() => {
     if (status !== 'ready' || !shown || !artReady()) return;
     const css = getComputedStyle(document.documentElement);
     scene.background = new T.Color(css.getPropertyValue('--bg').trim() || '#0e1a16').multiplyScalar(.8);
-    setBoard();
+    setBoard(); if (beside !== (building() && host.clientWidth > 1000)) resize();
     const at = places(), list = people(), now = rows()[(init()?.currentIndex || 0) % (rows().length || 1)], sel = selected(), here = new Set();
     halo.visible = mark.visible = false;
     for (const cb of list) {
@@ -416,7 +437,7 @@ const tableView = (() => {
     light();
     draw();
   }
-  function ringUnder(ring, f) { ring.visible = true; ring.under = f; ring.scale.setScalar(f.size * .46); ring.position.x = f.g.position.x; ring.position.z = f.g.position.z; }
+  function ringUnder(ring, f) { ring.visible = true; ring.under = f; ring.scale.setScalar(f.size * .46); ring.position.x = f.g.position.x; ring.position.z = f.g.position.z; ring.position.y = f.g.position.y + .05; }
 
   // ── Moving ──
   const turnKey = () => { const i = init(), c = i?.combatants?.[(i.currentIndex || 0) % (i.combatants.length || 1)]; return c ? `${i.round || 1}:${c.id}` : ''; };
@@ -429,7 +450,7 @@ const tableView = (() => {
   // Lights the squares the selected piece can still reach. With free movement every square is allowed, so none is lit.
   function light() {
     const cb = selected(), id = cb && _pieceId(cb), p = id && places()[id], show = new Map();
-    lit = p && !isFree() ? reachable(p, movement(cb).left, board, others(id), new Set()) : new Map();
+    lit = p && !isFree() && !building() ? reachable(p, movement(cb).left, board, others(id), blocked) : new Map();
     if (lit.size > 1) lit.forEach((_, k) => { const [x, z] = k.split(',').map(Number); pieceSquares({ x, z, size: p.size }).forEach(s => show.set(key(...s), s)); });
     lay(tiles, [...show.values()]);
   }
@@ -459,12 +480,12 @@ const tableView = (() => {
     const b = host.getBoundingClientRect(); tag.textContent = words; tag.style.left = e.clientX - b.left + 'px'; tag.style.top = e.clientY - b.top + 'px';
   }
   function walk(f, path) {
-    const o = (f.size - 1) / 2, run = f.run = (f.run || 0) + 1;
+    const o = (f.size - 1) / 2, run = f.run = (f.run || 0) + 1; f.walking = true;
     tween(Math.min(path.length * 150, 1200), k => {
       if (f.run !== run) return;
       const at = k * (path.length - 1), i = Math.min(at | 0, path.length - 2), q = at - i, a = path[i], b = path[i + 1];
-      f.g.position.set(wx(a[0] + (b[0] - a[0]) * q) + o, Math.sin(q * Math.PI) * .16, wz(a[1] + (b[1] - a[1]) * q) + o);
-      for (const r of [halo, mark]) if (r.under === f) { r.position.x = f.g.position.x; r.position.z = f.g.position.z; }
+      f.g.position.set(wx(a[0] + (b[0] - a[0]) * q) + o, Math.sin(q * Math.PI) * .16 + lift(f.size, ...a) * (1 - q) + lift(f.size, ...b) * q, wz(a[1] + (b[1] - a[1]) * q) + o);
+      for (const r of [halo, mark]) if (r.under === f) { r.position.y = f.g.position.y + .05; r.position.x = f.g.position.x; r.position.z = f.g.position.z; }
     }, () => { if (f.run === run) put(f); });
   }
   const oops = e => { console.warn('[Table] Not saved:', e); showToast('The map could not be saved.'); };
@@ -490,7 +511,8 @@ const tableView = (() => {
     const side = cb => cb.type === 'monster' ? .72 : .25;
     waiting().forEach(cb => {
       const id = _pieceId(cb), size = _rowSize(cb), stand = Object.values(places()).map(p => ({ ...p }));
-      const to = placeNear({ id, size }, Math.round(board.w * side(cb)), Math.round(board.h / 2 - size / 2), board, stand, new Set());
+      // Nowhere open, such as solid rock with nothing dug out yet: then anywhere
+      const spot = walls => placeNear({ id, size }, Math.round(board.w * side(cb)), Math.round(board.h / 2 - size / 2), board, stand, walls), to = spot(blocked) || spot(new Set());
       if (to) settle(id, { x: to[0], z: to[1], path: [], cost: 0 });
     });
     renderApp();
@@ -504,15 +526,17 @@ const tableView = (() => {
     ray.setFromCamera(new T.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), cam);
     // The see-through parts of a cut-out are not the figure
     const solid = h => { const a = h.object.material.map && h.object.userData.fig.art; if (!a?.cutOut || !h.uv) return true; const c = a.canvas, r = Math.ceil(c.width * .02), d = c.getContext('2d').getImageData(Math.floor(h.uv.x * c.width) - r, Math.floor((1 - h.uv.y) * c.height) - r, r * 2 + 1, r * 2 + 1).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) return true; return false; };
+    const wall = builtGroup && !building() ? ray.intersectObject(builtGroup, true)[0] : null, door = wall?.object.userData.doors?.[wall.instanceId] || null;
     const hit = ray.intersectObjects([...figs.values()].filter(f => f.id !== drag?.id).map(f => f.g), true).find(solid), p = new T.Vector3(), ok = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p);
     const sq = ok ? [Math.floor(p.x + board.w / 2), Math.floor(p.z + board.h / 2)] : null;
-    return { p: ok ? p : null, fig: hit?.object.userData.fig || null, sq: sq && sq[0] >= 0 && sq[1] >= 0 && sq[0] < board.w && sq[1] < board.h ? sq : null };
+    return { p: ok ? p : null, on: ok ? { x: p.x + board.w / 2, z: p.z + board.h / 2 } : null, door: door && (!hit || wall.distance < hit.distance) ? door : null, fig: hit?.object.userData.fig || null, sq: sq && sq[0] >= 0 && sq[1] >= 0 && sq[0] < board.w && sq[1] < board.h ? sq : null };
   }
   function onDown(e) {
     if (status !== 'ready') return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     down = { x: e.clientX, y: e.clientY, button: e.button, moved: pts.size > 1 };
-    if (pts.size > 1) return endDrag();
+    if (pts.size > 1) { dropStroke(); return endDrag(); }
+    if (building()) { if (!e.button && !e.shiftKey) paint(e, true); return; }
     const f = !e.button && at(e).fig; if (f) { down.fig = f.id; if (_pieceId(selected() || {}) !== f.id) select(f.cbId); }
   }
   // From the tray: the picture's own press has already started
@@ -529,8 +553,9 @@ const tableView = (() => {
   }
   function hover(e) {
     if (status !== 'ready' || !shown || e.pointerType === 'touch') return;
-    if (e.target !== canvas) { if (tag.style.display === 'block') point(null); return; }
-    const h = at(e), cb = selected();
+    if (e.target !== canvas) { if (tag.style.display === 'block') point(null); if (aimMark.visible) { aimMark.visible = false; draw(); } return; }
+    const h = at(e), cb = selected(); if (building()) { point(null); return aimAt(h); }
+    if (h.door) { const d = doorState(board, h.door); if (d) return point(null, e, d.open ? 'Close the door' : d.locked ? 'Locked. Open it anyway' : 'Open the door'); }
     if (h.fig) return point(null, e, people().find(c => _pieceId(c) === h.fig.id)?.name);
     const g = cb && h.sq ? goal(_pieceId(cb), h.sq) : null; if (g) g.size = movement(cb).size;
     point(g, e);
@@ -543,6 +568,7 @@ const tableView = (() => {
       const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinch) view.dist *= pinch / d; pinch = d; down.moved = true; keepInside(); return draw();
     }
+    if (stroke) return paint(e);
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) down.moved = true;
     if (!down.moved) return;
     if ((down.fig || down.tray) && !drag && !down.lost) { drag = { id: down.fig || down.tray, tray: !!down.tray }; down.dragging = true; }
@@ -559,15 +585,63 @@ const tableView = (() => {
     if (pts.size < 2) pinch = 0;
     const d = down; if (pts.size || !d) return;
     down = null;
+    if (stroke) return e.type === 'pointercancel' ? dropStroke() : finishStroke();
+    if (building()) return;
     if (drag) {
       const { id, to } = drag; if (e.type === 'pointercancel' || !to) return endDrag();
       settle(id, to); drag = null; point(null); return renderApp();
     }
     if (e.type === 'pointercancel' || d.moved || d.button || d.tray || d.fig) return;
-    const h = at(e), cb = selected(); if (h.fig || !cb) return;
+    const h = at(e), cb = selected(), door = h.door && pressDoor(board, h.door);
+    if (door && door !== board) { point(null); if (!loaded()) return notYet(); return api.putMap(mapId, door, false); }
+    if (h.fig || !cb) return;
     const to = goal(_pieceId(cb), h.sq), p = places()[_pieceId(cb)];
     if (to && !(p && p.x === to.x && p.z === to.z)) { settle(_pieceId(cb), to); point(null); renderApp(); }
   }
+
+  // ── Building: a drag is one stroke, saved and undone as a whole ──
+  const building = () => shown && _tblSide === 'build', layers = m => [m.w, m.h, m.ground, m.floor, m.things, m.tops, m.sides].join('|');
+  const stands = () => new Set(Object.values(places()).filter(o => figs.has(o.id)).flatMap(o => pieceSquares(o).map(s => key(...s))));
+  function paint(e, first) {
+    const p = at(e).on; if (!p) return;
+    if (first) {
+      if (p.x < 0 || p.z < 0 || p.x >= board.w || p.z >= board.h) return;   // beside the board: turns the camera
+      if (!loaded()) return notYet();
+      stroke = { id: mapId, map: board, was: board, last: p, by: startStroke(board, { ...tableBrush(), avoid: stands() }, p) };
+    }
+    if (stroke.id !== mapId) return dropStroke();
+    const next = brush(stroke.map, stroke.by, stroke.last, p); stroke.last = p;
+    if (next !== stroke.map) { stroke.map = next; stale = true; }
+    aimAt({ on: p });
+  }
+  function dropStroke() { if (stroke) { stroke = null; stale = true; draw(); } }
+  function finishStroke() {
+    const s = stroke, next = s.id === mapId ? endStroke(s.map, s.by) : s.was; stroke = null; if (s.id === mapId) board = s.was;
+    if (next === s.was) { stale = true; return draw(); }
+    api.putMap(s.id, next); renderApp();
+  }
+  // Shows what a press would change: a square, three by three, or a line
+  function aimAt({ on }) {
+    const b = tableBrush(), here = on && on.x >= 0 && on.z >= 0 && on.x < board.w && on.z < board.h, edge = here && nearestEdge(board, on);
+    aimMark.visible = !!here; if (!here) return draw();
+    if (BUILD_LINES[b.what] || b.what === 'rub' && edge.far < .22 && builtAt(board, edge.layer, edge.x, edge.z)) {
+      const up = edge.layer === 'sides'; aimMark.scale.set(up ? .16 : 1, 1, up ? 1 : .16); aimMark.position.set(edge.x - board.w / 2 + (up ? 0 : .5), .06, edge.z - board.h / 2 + (up ? .5 : 0));
+    } else { const n = b.wide && BUILD_FLOORS[b.what] ? 3 : 1; aimMark.scale.set(n, 1, n); aimMark.position.set(wx(Math.floor(on.x)), .06, wz(Math.floor(on.z))); }
+    draw();
+  }
+  const buildUndoable = () => { const u = buildUndo.at(-1); return !!u && u.id === mapId && u.after === layers(board); };
+  function undoBuild() {
+    const u = buildUndo.pop(), { nudgeX, nudgeZ } = board;
+    api.putMap(u.id, { ...u.was, name: board.name, ...(u.was.ground === board.ground ? { nudgeX, nudgeZ } : {}) }, false); renderApp();
+  }
+  // Pictures for the builder's buttons, taken once
+  function photos() {
+    if (pics || status !== 'ready') return pics || {};
+    const ground = m => { const c = document.createElement('canvas'), px = 32; c.width = m.w * px; c.height = m.h * px; const g = c.getContext('2d'); paintGround(g, c.width, c.height, px, m); paintFloor(g, m, px); return c; };
+    pics = scenery.photos(ren, Object.fromEntries(Object.keys(BUILD_READY).map(k => { const m = readyMap(k, 22, 16, 5); return ['map-' + k, { map: m, ground: ground(m) }]; })));
+    resize(); draw(); return pics;
+  }
+
   function makeHost() {
     host = document.createElement('div'); host.className = 'tbl-host';
     host.innerHTML = '<canvas aria-label="The map. Use the turn order to pick someone with the keyboard."></canvas><div class="tbl-status" role="status"></div><div class="tbl-tag"></div>'; tag = host.querySelector('.tbl-tag');
@@ -588,7 +662,8 @@ const tableView = (() => {
       if (camp !== mine) return;
       data[what] = d; if (!['state', 'maps', 'pieces'].every(k => data[k])) return;
       choose();
-      const n = JSON.stringify([waiting().map(c => c.id), data.state, data.maps]); if (n !== waitingWas) { waitingWas = n; renderApp(); } else sync();
+      // What is built is left out: the 3D picture shows it, and the page around it doesn't change
+      const n = JSON.stringify([waiting().map(c => c.id), data.state, Object.entries(data.maps).map(([id, m]) => [id, { ...m, floor: '', things: '', tops: '', sides: '' }])]); if (n !== waitingWas) { waitingWas = n; renderApp(); } else sync();
     }));
   }
   function unwatch() { stops.forEach(f => f()); stops = []; camp = null; data = {}; waitingWas = ''; }
@@ -605,7 +680,7 @@ const tableView = (() => {
   }
 
   let lastTurn = '', lastHome = '', named = false;
-  return {
+  const api = {
     open(slot) {
       if (!host) makeHost();
       const box = slot.closest('.tbl'), head = document.querySelector('#app > .tabs') || document.getElementById('app-header');
@@ -614,20 +689,23 @@ const tableView = (() => {
       box.querySelectorAll('[data-keep]').forEach(el => { const was = _tblScroll[el.dataset.keep]; if (was) [el.scrollLeft, el.scrollTop] = was; });
       const turn = `${init()?.round}:${init()?.currentIndex}`; if (turn !== lastTurn) { lastTurn = turn; undos = undos.filter(u => u.turn === turnKey()); if (rows().length) outside = ''; box.querySelector('.tbl-who.now')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
       const home = _FS_USER + '/' + currentCampaignId;
-      if (lastHome !== home) { lastHome = home; figs.forEach(dropFig); art.clear(); boardSig = ''; photo = { id: '', img: null }; undos = []; }
+      if (lastHome !== home) { lastHome = home; figs.forEach(dropFig); art.clear(); boardSig = ''; photo = { id: '', img: null }; undos = []; buildUndo = []; stroke = null; }
       watch(currentCampaignId); start();
       if (!named) { named = true; loadArtIndex().then(() => { faces(); sync(); }); }
       sync();
     },
-    close() { if (!shown) return; shown = false; host.remove(); pts.clear(); down = drag = null; figs.forEach(f => { f.set = false; }); point(null); jobs.clear(); queued = false; unwatch(); },
+    close() { if (!shown) return; shown = false; host.remove(); pts.clear(); down = drag = stroke = null; if (aimMark) aimMark.visible = false; figs.forEach(f => { f.set = false; }); point(null); jobs.clear(); queued = false; unwatch(); },
     retry() { start(); },
     // Maps. The first one exists only on the screen until something is done with it.
     map: () => ({ id: mapId, ...board, shown: photo.img ? { w: photo.img.w, h: photo.img.h } : null }),
     maps: () => { const all = Object.entries(data.maps || {}).map(([id, m]) => ({ id, ...m })); return all.length ? all.sort((a, b) => a.id < b.id ? -1 : 1) : [{ id: mapId, ...board }]; },
     loaded, notYet,
-    putMap(id, map) {
+    // Anything that changes what is built can be undone in Build. undoes: false for doors opened in play.
+    putMap(id, map, undoes = true) {
       if (!loaded()) return notYet();
       const gm = _FS_USER, clean = cleanMap(map);
+      const was = data.maps?.[id] || (id === mapId ? board : null);
+      if (undoes && was && layers(was) !== layers(clean)) { buildUndo.push({ id, was, after: layers(clean) }); if (buildUndo.length > 60) buildUndo.shift(); }
       // Making a second map: the first stops being only on the screen, or it would vanish from the list
       if (!Object.keys(data.maps || {}).length && id !== mapId) { data.maps = { [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
       data.maps = { ...data.maps, [id]: clean }; tableStore.save(gm, camp, 'maps', id, clean).catch(oops); sync();
@@ -649,13 +727,14 @@ const tableView = (() => {
     },
     refresh: sync, standing, select, face, movement, waiting, placeAll, tidy, free: isFree,
     outsider: () => (rows().length && !outside ? null : selected()),
-    canUndo: undoable,
-    undo() { if (!undoable()) return; const u = undos.pop(); store(u.id, u.was); renderApp(); },
+    photos, stands,
+    canUndo: () => building() ? buildUndoable() : undoable(),
+    undo() { if (building()) { if (buildUndoable()) undoBuild(); return; } if (!undoable()) return; const u = undos.pop(); store(u.id, u.was); renderApp(); },
     dash(id) { const t = turnKey(); dashed = dashed[id] === t ? { ...dashed, [id]: '' } : { ...dashed, [id]: t }; renderApp(); },
     toggleFree() { if (!loaded()) return notYet(); const now = { map: data.state?.now?.map || (data.maps[mapId] ? mapId : ''), free: !data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, currentCampaignId, 'state', 'now', now).catch(oops); renderApp(); },
     resize(id, size) {
       const p = places()[id]; if (!p) return;
-      const to = placeNear({ id, size }, p.x, p.z, board, others(id), new Set()); if (to) store(id, { ...p, size, x: to[0], z: to[1] }); else showToast('There is no room for that size.');
+      const spot = walls => placeNear({ id, size }, p.x, p.z, board, others(id), walls), to = spot(blocked) || spot(new Set()); if (to) store(id, { ...p, size, x: to[0], z: to[1] }); else showToast('There is no room for that size.');
       renderApp();
     },
     reach: () => new Set(lit.keys()),
@@ -667,7 +746,11 @@ const tableView = (() => {
     pieces: () => [...figs.values()].map(f => ({ id: f.id, x: f.x, z: f.z, size: f.size, hp: f.hp, down: !!f.down, art: !!f.art, cutOut: !!f.art?.cutOut })),
     squareToScreen(x, z) { const v = new T.Vector3(wx(x), 0, wz(z)).project(cam), b = canvas.getBoundingClientRect(); return { x: b.left + (v.x + 1) / 2 * b.width, y: b.top + (1 - v.y) / 2 * b.height }; },
     picture() { aim(); ren.render(scene, cam); return canvas.toDataURL(); },
+    pointToScreen(x, z, y = 0) { const v = new T.Vector3(x - board.w / 2, y, z - board.h / 2).project(cam), b = canvas.getBoundingClientRect(); return { x: b.left + (v.x + 1) / 2 * b.width, y: b.top + (1 - v.y) / 2 * b.height }; },
+    built: () => scenery.plan(board), heightOf: id => figs.get(id)?.g.position.y,
+    look(change) { Object.assign(view, change); keepInside(); aim(); cam.updateMatrixWorld(); draw(); },
     ground: () => groundTex.image.toDataURL('image/jpeg', .5),
     forget() { art.clear(); photo = { id: '', img: null }; boardSig = ''; },
   };
+  return api;
 })();

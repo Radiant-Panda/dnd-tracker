@@ -68,6 +68,10 @@ test('rubbing along a thin wall takes the thin wall and leaves the ground', () =
   let m = stroke(stroke(map(), 'wood', [mid(0, 1), mid(5, 1)]), 'line', [{ x: 0, z: 1 }, { x: 4, z: 1 }]);
   m = stroke(m, 'rub', [{ x: .5, z: 1.05 }, { x: 3.5, z: .95 }]); assert.strictEqual(m.tops, ''); assert.ok(m.floor.includes('oooooo'));
 });
+test('ready-made trees leave room for whoever stands there; walls stay', () => {
+  const m = stroke(stroke(map(), 'tree', [mid(0, 0), mid(3, 0)]), 'wall', [mid(0, 2), mid(3, 2)]), c = B.clearUnder(m, new Set(['1,0', '1,2', '5,4']));
+  assert.deepStrictEqual([B.thingAt(c, 1, 0), B.thingAt(c, 2, 0), B.thingAt(c, 1, 2)], ['', 'tree', 'wall']);
+});
 test('doors: pressing opens and closes, and a locked one stays lockable', () => {
   const at = { layer: 'things', x: 2, z: 2 }; let m = stroke(map(), 'door', [mid(2, 2)]);
   const seen = []; for (let i = 0; i < 2; i++) { m = B.pressDoor(m, at); seen.push(B.doorState(m, at).open); } assert.deepStrictEqual(seen, [true, false]);
