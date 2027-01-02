@@ -270,7 +270,7 @@ const tableView = (() => {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w * px; c.height = h * px;
     if (board.ground === 'picture') {
       g.fillStyle = '#1b231f'; g.fillRect(0, 0, c.width, c.height);
-      if (photo.img) { g.imageSmoothingQuality = 'high'; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, c.width, c.width * photo.img.h / photo.img.w); }
+      if (photo.img) { g.imageSmoothingQuality = 'high'; const tall = photo.img.h / photo.img.w, wide = tall > 10 ? c.height / tall : c.width; g.drawImage(photo.img.canvas, board.nudgeX * px, board.nudgeZ * px, wide, wide * tall); }
     } else paintGround(g, c.width, c.height, px);
     g.strokeStyle = 'rgba(12,20,12,.34)'; g.lineWidth = Math.max(1, px / 42); g.beginPath();
     for (let x = 0; x <= w; x++) { g.moveTo(x * px, 0); g.lineTo(x * px, h * px); }
@@ -309,21 +309,25 @@ const tableView = (() => {
     if (kept) return loadArt(kept.data);
     const url = artUrl(...name.split('|')); if (!url) return null;
     const got = await loadArt(url), pic = { name: name.split('|')[0], data: got.canvas.toDataURL('image/webp', .9), w: got.w, h: got.h, cutOut: got.cutOut };
+    // The GM may have chosen their own picture while this one was on its way
+    const own = await tableStore.get(gm, campId, 'art', id).catch(() => null); if (own) return loadArt(own.data);
     tableStore.save(gm, campId, 'art', id, pic).catch(e => console.warn('[Table] Picture not kept:', e));
     return got;
   }
   function artOf(cb) {
     const portrait = _combatPictureOwner(cb)?.portrait || '', monster = _rowMonster(cb), drawing = drawingOf(cb);
-    const k = [portrait, monster, portrait ? '' : getComputedStyle(document.documentElement).getPropertyValue('--bg'), _creatureKind(cb)].join('|');
+    const k = [_FS_USER, currentCampaignId, portrait, monster, portrait ? '' : getComputedStyle(document.documentElement).getPropertyValue('--bg'), _creatureKind(cb)].join('|');
     let entry = art.get(k); if (entry) return entry;
     entry = { art: null, face: '' }; art.set(k, entry);
     const gm = _FS_USER, campId = currentCampaignId;
     (async () => {
       let got = null;
+      // A slow site must not leave an empty base: the drawing stands in until the picture arrives
+      const wait = setTimeout(() => loadArt(drawingUrl(drawing)).then(d => { if (!entry.art && art.get(k) === entry) { entry.art = d; sync(); } }).catch(() => {}), 500);
       if (portrait) got = await loadArt(portrait).catch(() => null);
       if (!got && monster) got = await monsterArt(monster, gm, campId).catch(() => null);
       if (got) entry.face = got.canvas.toDataURL('image/webp', .85);
-      entry.art = got || await loadArt(drawingUrl(drawing));
+      clearTimeout(wait); entry.art = got || entry.art || await loadArt(drawingUrl(drawing));
       if (art.get(k) === entry) { faces(); sync(); }
     })().catch(e => console.warn('[Table] No picture:', e));
     return entry;
@@ -444,7 +448,7 @@ const tableView = (() => {
   }
   // Where a piece would stand if it is pointed at square sq; null when it can't
   function goal(id, sq) {
-    const cb = people().find(c => _pieceId(c) === id); if (!cb || !sq) return null;
+    const cb = people().find(c => _pieceId(c) === id); if (!cb || !sq || !loaded()) return null;
     const p = places()[id], m = movement(cb), size = m.size, tries = [];
     for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) tries.push([sq[0] - i, sq[1] - j]);
     tries.sort((a, b) => Math.hypot(a[0] - sq[0] + (size - 1) / 2, a[1] - sq[1] + (size - 1) / 2) - Math.hypot(b[0] - sq[0] + (size - 1) / 2, b[1] - sq[1] + (size - 1) / 2));
@@ -472,7 +476,11 @@ const tableView = (() => {
     }, () => { if (f.run === run) put(f); });
   }
   const oops = e => { console.warn('[Table] Not saved:', e); showToast('The map could not be saved.'); };
+  // Until the saved maps have arrived, the board on screen is only a stand-in. Saving anything then could replace a real map.
+  const loaded = () => !!camp && ['state', 'maps', 'pieces'].every(k => data[k]);
+  const notYet = () => showToast('Your maps are still loading. Try again in a moment.');
   function store(id, rec) {
+    if (!loaded()) return notYet();
     const gm = _FS_USER, k = mapId + '_' + id; data.pieces = { ...data.pieces };
     if (rec) data.pieces[k] = { ...rec, map: mapId }; else delete data.pieces[k];
     if (rec && !data.maps?.[mapId]) { data.maps = { ...data.maps, [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
@@ -486,6 +494,7 @@ const tableView = (() => {
   }
   const undoable = () => { const u = undos.at(-1), p = u && places()[u.id]; return !!u && u.turn === turnKey() && u.map === mapId && !!p && p.x === u.to[0] && p.z === u.to[1]; };
   function placeAll() {
+    if (!loaded()) return notYet();
     const side = cb => cb.type === 'monster' ? .72 : .25;
     waiting().forEach(cb => {
       const id = _pieceId(cb), size = _rowSize(cb), stand = Object.values(places()).map(p => ({ ...p }));
@@ -601,7 +610,7 @@ const tableView = (() => {
     await Promise.all(Object.entries(all).filter(([, p]) => lost.includes(p.id)).map(([k]) => tableStore.remove(gm, campId, 'pieces', k)));
   }
 
-  let lastTurn = '', named = false;
+  let lastTurn = '', lastHome = '', named = false;
   return {
     open(slot) {
       if (!host) makeHost();
@@ -610,7 +619,8 @@ const tableView = (() => {
       slot.append(host); shown = true;
       box.querySelectorAll('[data-keep]').forEach(el => { const was = _tblScroll[el.dataset.keep]; if (was) [el.scrollLeft, el.scrollTop] = was; });
       const turn = `${init()?.round}:${init()?.currentIndex}`; if (turn !== lastTurn) { lastTurn = turn; undos = undos.filter(u => u.turn === turnKey()); if (rows().length) outside = ''; box.querySelector('.tbl-who.now')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }
-      if (camp && camp !== currentCampaignId) { figs.forEach(dropFig); art.clear(); boardSig = ''; photo = { id: '', img: null }; undos = []; }
+      const home = _FS_USER + '/' + currentCampaignId;
+      if (lastHome !== home) { lastHome = home; figs.forEach(dropFig); art.clear(); boardSig = ''; photo = { id: '', img: null }; undos = []; }
       watch(currentCampaignId); start();
       if (!named) { named = true; loadArtIndex().then(() => { faces(); sync(); }); }
       sync();
@@ -620,23 +630,26 @@ const tableView = (() => {
     // Maps. The first one exists only on the screen until something is done with it.
     map: () => ({ id: mapId, ...board, shown: photo.img ? { w: photo.img.w, h: photo.img.h } : null }),
     maps: () => { const all = Object.entries(data.maps || {}).map(([id, m]) => ({ id, ...m })); return all.length ? all.sort((a, b) => a.id < b.id ? -1 : 1) : [{ id: mapId, ...board }]; },
+    loaded, notYet,
     putMap(id, map) {
+      if (!loaded()) return notYet();
       const gm = _FS_USER, clean = cleanMap(map);
       // Making a second map: the first stops being only on the screen, or it would vanish from the list
       if (!Object.keys(data.maps || {}).length && id !== mapId) { data.maps = { [mapId]: board }; tableStore.save(gm, camp, 'maps', mapId, board).catch(oops); }
       data.maps = { ...data.maps, [id]: clean }; tableStore.save(gm, camp, 'maps', id, clean).catch(oops); sync();
     },
-    tryMap(change) { const was = data.maps; data.maps = { ...was, [mapId]: cleanMap({ ...board, ...change }) }; sync(); },
-    useMap(id) { const now = { map: id, free: !!data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); undos = []; sync(); },
+    tryMap(change) { if (!loaded()) return; const was = data.maps; data.maps = { ...was, [mapId]: cleanMap({ ...board, ...change }) }; sync(); },
+    useMap(id) { if (!loaded()) return notYet(); const now = { map: id, free: !!data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, camp, 'state', 'now', now).catch(oops); undos = []; sync(); },
     async dropMap(id) {
+      if (!loaded()) return notYet();
       const gm = _FS_USER, campId = camp, maps = { ...data.maps }, gone = maps[id]; delete maps[id]; data.maps = maps;
       const pieces = Object.entries(data.pieces || {}).filter(([, p]) => p.map === id).map(([k]) => k); data.pieces = Object.fromEntries(Object.entries(data.pieces || {}).filter(([k]) => !pieces.includes(k)));
       sync();
       const scenes = gone?.picture ? Object.values(await tableStore.list(gm, campId, 'scenes')) : [], free = gone?.picture && ![...Object.values(maps), ...scenes].some(x => x.picture === gone.picture);
       await Promise.all([tableStore.remove(gm, campId, 'maps', id), ...pieces.map(k => tableStore.remove(gm, campId, 'pieces', k)), ...(free ? [tableStore.remove(gm, campId, 'pictures', gone.picture)] : [])]);
     },
-    async keepArt(cb, file) {
-      const name = _rowMonster(cb), gm = _FS_USER, campId = camp, got = await loadArt(file, { problem: ART_NOT_A_PICTURE });
+    async keepArt(cb, file, campId = currentCampaignId) {
+      const name = _rowMonster(cb), gm = _FS_USER, got = await loadArt(file, { problem: ART_NOT_A_PICTURE });
       await tableStore.save(gm, campId, 'art', artId(name), { name: name.split('|')[0], data: got.canvas.toDataURL('image/webp', .9), w: got.w, h: got.h, cutOut: got.cutOut });
       art.clear(); faces(); sync();
     },
@@ -645,7 +658,7 @@ const tableView = (() => {
     canUndo: undoable,
     undo() { if (!undoable()) return; const u = undos.pop(); store(u.id, u.was); renderApp(); },
     dash(id) { const t = turnKey(); dashed = dashed[id] === t ? { ...dashed, [id]: '' } : { ...dashed, [id]: t }; renderApp(); },
-    toggleFree() { const now = { map: data.state?.now?.map || '', free: !data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, currentCampaignId, 'state', 'now', now).catch(oops); renderApp(); },
+    toggleFree() { if (!loaded()) return notYet(); const now = { map: data.state?.now?.map || (data.maps[mapId] ? mapId : ''), free: !data.state?.now?.free }; data.state = { now }; tableStore.save(_FS_USER, currentCampaignId, 'state', 'now', now).catch(oops); renderApp(); },
     resize(id, size) {
       const p = places()[id]; if (!p) return;
       const to = placeNear({ id, size }, p.x, p.z, board, others(id), new Set()); if (to) store(id, { ...p, size, x: to[0], z: to[1] }); else showToast('There is no room for that size.');

@@ -24,22 +24,27 @@ function _tableMapsHtml() {
 const _tblFail = e => { console.warn('[Table]', e); showToast(esc(e.message || 'That did not work.')); };
 function _newMapName(base) { const names = tableView.maps().map(m => m.name); let n = 1, name = base; while (names.includes(name)) name = `${base} ${++n}`; return name; }
 
-function useTableMap(id) { stageView.stop(); tableView.useMap(id); renderApp(); }
-function renameTableMap(id, name) { const m = tableView.maps().find(x => x.id === id); if (m) tableView.putMap(id, { ...m, name }); renderApp(); }
+function useTableMap(id) {
+  if (!tableView.loaded()) return tableView.notYet(); stageView.stop(); tableView.useMap(id); renderApp(); }
+function renameTableMap(id, name) { if (!tableView.loaded()) return tableView.notYet(); const m = tableView.maps().find(x => x.id === id); if (m) tableView.putMap(id, { ...m, name }); renderApp(); }
 function newTableMap(ground) {
+  if (!tableView.loaded()) return tableView.notYet();
   const id = uid(); tableView.putMap(id, { ...cleanMap({ ground }), name: _newMapName(TABLE_GROUND_NAMES[ground]) });
   useTableMap(id);
 }
 function copyTableMap(id) {
+  if (!tableView.loaded()) return tableView.notYet();
   const m = tableView.maps().find(x => x.id === id); if (!m) return;
   tableView.putMap(uid(), { ...m, name: _newMapName(m.name + ' copy') }); renderApp();
 }
 // The picture goes too, unless a copy of the map or a prepared scene still uses it
 function deleteTableMap(id) {
+  if (!tableView.loaded()) return tableView.notYet();
   const m = tableView.maps().find(x => x.id === id); if (!m) return;
-  showConfirm(`Delete the map "${esc(m.name)}"? Your characters and the fight stay as they are.`, () => { tableView.dropMap(id).catch(_tblFail); renderApp(); });
+  showConfirm(`Delete the map "${m.name}"? Your characters and the fight stay as they are.`, () => { if (!tableView.loaded()) return tableView.notYet(); tableView.dropMap(id).catch(_tblFail); renderApp(); });
 }
 function editTableMap(change) {
+  if (!tableView.loaded()) return tableView.notYet();
   const now = tableView.map(), next = { ...now, ...change };
   if (now.ground === 'picture' && 'w' in change && now.shown) Object.assign(next, pictureBoard(change.w, now.shown.w, now.shown.h));
   tableView.putMap(now.id, next); renderApp();
@@ -51,15 +56,16 @@ async function newPictureMap(file) {
     showToast('Getting your picture ready', 2500);
     const pic = await shrinkPicture(file), id = uid(), picture = uid(), name = _newMapName(file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 70) || 'My map');
     await Promise.race([tableStore.save(gm, camp, 'pictures', picture, { ...pic, name }), new Promise(r => setTimeout(r, 4000))]);   // offline, the save waits by itself
-    if (camp !== currentCampaignId) return;
-    tableView.putMap(id, { name, ground: 'picture', picture, ...pictureBoard(22, pic.w, pic.h), nudgeX: 0, nudgeZ: 0 });
-    useTableMap(id);
+    const map = cleanMap({ name, ground: 'picture', picture, ...pictureBoard(22, pic.w, pic.h), nudgeX: 0, nudgeZ: 0 });
+    if (gm === _FS_USER && camp === currentCampaignId && tableView.loaded()) { tableView.putMap(id, map); return useTableMap(id); }
+    // The GM has gone elsewhere: the map waits in the list
+    tableStore.save(gm, camp, 'maps', id, map).catch(_tblFail); showToast(`"${esc(name)}" is ready in your Maps list.`);
   } catch (e) { _tblFail(e); }
 }
 
 // ── A picture for every monster of one kind ──
 function pickMonsterPicture(cbId) {
-  const box = document.createElement('input'); box.type = 'file'; box.accept = 'image/*';
-  box.onchange = () => { const cb = getInitiative().combatants.find(c => c.id === cbId); if (box.files[0] && cb) tableView.keepArt(cb, box.files[0]).catch(_tblFail); };
+  const cb = getInitiative().combatants.find(c => c.id === cbId), camp = currentCampaignId, box = document.createElement('input'); box.type = 'file'; box.accept = 'image/*';
+  box.onchange = () => { if (box.files[0] && cb) tableView.keepArt(cb, box.files[0], camp).catch(_tblFail); };
   box.click();
 }

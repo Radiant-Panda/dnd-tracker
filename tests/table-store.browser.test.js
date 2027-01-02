@@ -21,7 +21,7 @@ function fakeDb() {
   const snap = p => ({ id: p.split('/').pop(), ref: doc(p), exists: p in docs, data: () => docs[p] && copy(docs[p]) });
   const live = (read, cb) => { const s = () => cb(read()); subs.add(s); setTimeout(() => subs.has(s) && s(), 1); return () => subs.delete(s); };
   const doc = p => ({ path: p, get: async () => snap(p), set: async d => { plain(d); docs[p] = copy(d); tell(); }, delete: async () => { delete docs[p]; tell(); }, onSnapshot: cb => live(() => snap(p), cb) });
-  const col = (c, test = () => true) => { const read = () => ({ docs: Object.keys(docs).filter(p => p.startsWith(c + '/') && !p.slice(c.length + 1).includes('/') && test(docs[p])).map(snap) }); return { doc: id => doc(`${c}/${id}`), where: (f, op, v) => col(c, d => test(d) && d[f] === v), get: async () => read(), onSnapshot: cb => live(read, cb) }; };
+  const col = (c, test = () => true) => { const read = () => ({ docs: Object.keys(docs).filter(p => p.startsWith(c + '/') && !p.slice(c.length + 1).includes('/') && test(docs[p])).map(snap) }); return { doc: id => doc(`${c}/${id}`), where: (f, op, v) => col(c, d => test(d) && d[f] === v), get: async () => read(), onSnapshot: (o, cb) => live(read, cb) }; };
   return { doc, collection: c => col(c) };
 }
 

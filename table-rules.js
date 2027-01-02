@@ -86,7 +86,8 @@ function placeNear(piece, x, z, board, others, blocked) {
   return best;
 }
 
-// How many squares a picture covers when it is `across` squares wide. Tall pictures get fewer, so all of it fits.
+// How many squares a picture covers when it is `across` squares wide. Tall pictures get fewer, so all of it fits;
+// one more than ten times as tall as wide is drawn smaller on the narrowest board.
 function pictureBoard(across, width, height) {
   const ratio = width > 0 && height > 0 ? height / width : 1;
   let w = _trWhole(across, 4, 40, 22);

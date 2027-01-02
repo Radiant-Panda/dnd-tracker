@@ -39,8 +39,14 @@ const _tableCloud = {
   _doc(gm, camp, what, id) { return _fireDb.doc(what === 'live' ? `${this._camp(gm, camp)}/table/${id}` : `${this._camp(gm, camp)}/tableGm/${what}~${id}`); },
   _shelf(gm, camp) { return _fireDb.collection(`${this._camp(gm, camp)}/tableGm`); },
   watch(gm, camp, what, onRows) {
-    const failed = err => { console.warn(`[Table] Listener error (${what}):`, err); onRows([]); };
-    if (what !== 'live') return this._shelf(gm, camp).where('what', '==', what).onSnapshot(s => onRows(s.docs.map(d => d.data())), failed);
+    // An error is not an empty answer: whoever listens keeps what they had
+    const failed = err => console.warn(`[Table] Listener error (${what}):`, err);
+    // Offline, the first answer is an empty guess. Nothing counts until the database itself has answered once.
+    let heard = false;
+    if (what !== 'live') return this._shelf(gm, camp).where('what', '==', what).onSnapshot({ includeMetadataChanges: true }, s => {
+      if (!heard && s.metadata?.fromCache) return;
+      heard = true; onRows(s.docs.map(d => d.data()));
+    }, failed);
     // Players may open these records but not list them, so each has its own listener
     const now = {}, stops = TABLE_LIVE.map(id => this._doc(gm, camp, 'live', id).onSnapshot(d => {
       now[id] = d.exists ? { id, data: d.data() } : null;
@@ -51,9 +57,10 @@ const _tableCloud = {
   async get(gm, camp, what, id) { const d = await this._doc(gm, camp, what, id).get(); return !d.exists ? null : what === 'live' ? d.data() : d.data().data; },
   save(gm, camp, what, id, data) { return this._doc(gm, camp, what, id).set(what === 'live' ? data : { what, id, data }); },
   remove(gm, camp, what, id) { return this._doc(gm, camp, what, id).delete(); },
-  async rows(gm, camp, what) { const all = this._shelf(gm, camp); return (await (what ? all.where('what', '==', what) : all).get()).docs.map(d => d.data()); },
+  // sure: fail when offline, instead of answering with what happens to be in memory
+  async rows(gm, camp, what, sure) { const all = this._shelf(gm, camp); return (await (what ? all.where('what', '==', what) : all).get(sure ? { source: 'server' } : undefined)).docs.map(d => d.data()); },
   async removeAll(gm, camp) {
-    const found = await this._shelf(gm, camp).get();
+    const found = await this._shelf(gm, camp).get({ source: 'server' });
     await Promise.all([...found.docs.map(d => d.ref.delete()), ...TABLE_LIVE.map(id => this.remove(gm, camp, 'live', id))]);
   },
 };
@@ -86,8 +93,8 @@ const _tableLocal = {
   watch(gm, camp, what, onRows) {
     this._listen();
     const w = { camp, what, read: () => this._run('readonly', s => s.getAll(this._range(camp, what)))
-      .catch(err => { console.warn('[Table] This browser could not open its map storage:', err); return []; })
-      .then(rows => { if (this._watchers.has(w)) onRows(rows); }) };
+      .catch(err => { console.warn('[Table] This browser could not open its map storage:', err); return null; })
+      .then(rows => { if (rows && this._watchers.has(w)) onRows(rows); }) };
     this._watchers.add(w); w.read();
     return () => this._watchers.delete(w);
   },
@@ -116,7 +123,7 @@ var tableStore = {
   async removeAll(gm, camp) { await this._place(gm).removeAll(gm, camp); },
   // Everything the GM has prepared, by kind. What is showing right now is left out.
   async all(gm, camp) {
-    const rows = await this._place(gm).rows(gm, camp);
+    const rows = await this._place(gm).rows(gm, camp, undefined, true);
     return Object.fromEntries(TABLE_KINDS.map(k => [k, _tableGather(k, rows.filter(r => r.what === k))]));
   },
   // For imports. New records are written before old ones go, so a failure never leaves less than there was.

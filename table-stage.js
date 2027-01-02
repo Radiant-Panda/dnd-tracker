@@ -14,6 +14,7 @@ const stageView = (() => {
   const nothing = () => ({ scene: null, stage: { people: [] }, words: { speaker: '', words: '' } });
   const clean = { scene: cleanShown, stage: cleanStage, words: cleanWords };
   let now = nothing(), gm = '', camp = '', key = '', stops = [], small = false, casting = false, heard = false;
+  let asked = 0;   // raised by every show and stop, so a picture that loads late can tell it is no longer wanted
   let busy = {}, timers = {}, prepared = null, uploads = [], coming = new Set(), root = null, el = {}, drawn = {};
   const isGm = () => !IS_PLAYER_VIEW, any = () => !!now.scene || now.stage.people.length > 0;
 
@@ -73,18 +74,18 @@ const stageView = (() => {
   }
   async function dropScene(id) {
     const g = gm, c = camp, s = prepared?.[id]; if (!s) return;
-    if (now.scene?.id === id) stop();
+    if (now.scene?.id === id) stop(); else asked++;
     prepared = { ...prepared }; delete prepared[id];
     const used = [...Object.values(prepared), ...Object.values(await tableStore.list(g, c, 'maps'))].some(x => x.picture === s.picture);
     await Promise.all([tableStore.remove(g, c, 'scenes', id), ...(used ? [] : [tableStore.remove(g, c, 'pictures', s.picture)])]);
   }
   async function show(id) {
-    const k = key, s = prepared?.[id]; if (!s) return;
-    const p = await tableStore.get(gm, camp, 'pictures', s.picture); if (k !== key) return;
+    const k = key, mine = ++asked, s = prepared?.[id]; if (!s) return;
+    const p = await tableStore.get(gm, camp, 'pictures', s.picture); if (k !== key || mine !== asked) return;
     if (!p) throw new Error('That picture could not be opened.');
     now.scene = cleanShown({ on: true, id, title: s.title, fill: s.fill, data: p.data, w: p.w, h: p.h }); small = false; keep('scene'); draw();
   }
-  function stop() { if (!now.scene) return; now.scene = null; if (!any()) small = false; keep('scene'); draw(); }
+  function stop() { asked++; if (!now.scene) return; now.scene = null; if (!any()) small = false; keep('scene'); draw(); }
 
   // ── Who can be brought on ──
   // Kept in the GM's browser: each person's random id, and the name players were last shown
