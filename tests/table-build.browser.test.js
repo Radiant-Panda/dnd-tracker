@@ -42,6 +42,10 @@ const { check, end } = checker(), SHOTS = process.env.SHOTS;
     check('Undo takes back one stroke at a time, all the way', undo.n === 7 && undo.empty && undo.kept === '' && undo.name === 'Grass', undo);
 
     // ── strokes that go wrong ──
+    await pg.evaluate(() => { press($('.bld-seg'), 'Place'); tableView.look({ flat: true, dist: 26, x: 0, z: 0 }); }); await pick('Door'); await drag([[4.5, 12.5]]);
+    check('a door opened in play does not use up Undo in Build', await pg.evaluate(async () => { rail('Build').click(); const m = tableView.map(); tableView.putMap(m.id, pressDoor(m, { layer: 'things', x: 4, z: 12 }), false); renderApp(); rail('Build').click(); const ok = T(4, 12) === 'doorOpen' && !rail('Undo').disabled; rail('Undo').click(); await still(); return ok && T(4, 12) === ''; }));
+    await pick('Wall'); { const a = await pt(12.5, 13.5), d = await pg.evaluate(() => { const r = $('.tbl-drawer').getBoundingClientRect(); return { x: r.left + 60, y: r.bottom - 40 }; }); await pg.evaluate(() => tableView.look({ x: -9 })); await still(); const s = await pt(12.5, 13.5); await pg.mouse.move(s.x, s.y); await pg.mouse.down(); await pg.mouse.move(d.x, d.y, { steps: 2 }); await pg.mouse.up(); await still(); }
+    check('a stroke stops at the drawer', await pg.evaluate(() => { const n = tableView.map().things.replace(/[./]/g, '').length; rail('Undo').click(); return n >= 1 && n < 9; }), await pg.evaluate(() => tableView.map().things));
     await pg.evaluate(() => { tableView.look({ flat: true, dist: 26, x: 0 }); press($('.bld-seg'), 'Place'); }); await pick('Wall'); await still();
     await drag([[2.5, 8.5], [6.5, 8.5], [9.5, 8.5]], { before: () => pg.evaluate(async () => { const m = tableView.map(); await tableStore.save('local', 'c1', 'maps', m.id, { ...(await keptMap()), name: 'Renamed' }); renderApp(); }) });
     check('a redraw and news from elsewhere in the middle of a stroke lose nothing', await pg.evaluate(() => [2, 5, 9].every(x => T(x, 8) === 'wall')));

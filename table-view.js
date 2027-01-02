@@ -600,10 +600,12 @@ const tableView = (() => {
   }
 
   // ── Building: a drag is one stroke, saved and undone as a whole ──
-  const building = () => shown && _tblSide === 'build', layers = m => [m.w, m.h, m.ground, m.floor, m.things, m.tops, m.sides].join('|');
+  const building = () => shown && _tblSide === 'build', 
+    shut = s => s.replace(/o/g, 'd').replace(/u/g, 'l'),     // a door opened or closed in play doesn't count as building
+    layers = m => [m.w, m.h, m.ground, m.floor, shut(m.things), shut(m.tops), shut(m.sides)].join('|');
   const stands = () => new Set(Object.values(places()).filter(o => figs.has(o.id)).flatMap(o => pieceSquares(o).map(s => key(...s))));
   function paint(e, first) {
-    const p = at(e).on; if (!p) return;
+    const p = (first || e.target === canvas) && at(e).on; if (!p) return;     // not underneath the drawer
     if (first) {
       if (p.x < 0 || p.z < 0 || p.x >= board.w || p.z >= board.h) return;   // beside the board: turns the camera
       if (!loaded()) return notYet();

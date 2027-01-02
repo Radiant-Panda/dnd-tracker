@@ -92,7 +92,7 @@ async function installSample(page) {
     ['characters', 'npcs', 'journal'].forEach(t => S.push(['campaign', t, tab(t)]));
     // The 3D map and its drawers, without asking the picture site for anything
     const map = (side, camp = 'c1') => () => { gm(); artUrl = () => null; _tblSide = side; showCampaign(camp, 'table'); };
-    ['', 'panel', 'fight', 'maps', 'scenes'].forEach(side => S.push(['campaign', 'map ' + side, map(side)])); S.push(['campaign', 'map without a fight', map('', 'c2')]);
+    ['', 'panel', 'fight', 'maps', 'build', 'scenes'].forEach(side => S.push(['campaign', 'map ' + side, map(side)])); S.push(['campaign', 'map without a fight', map('', 'c2')]);
     S.push(['campaign', 'empty fight', () => { gm(); showCampaign('c2', 'initiative'); }]);
     ['pc1', 'pc2', 'pc3', 'pc4', 'pc5'].forEach(id => S.push(['sheet', id, sheet(id)]));
     const spells = (id, view) => () => { _spv = { ..._SP_START, f: { ..._SP_FILTERS }, char: id, ...view }; sheet(id)(); };

@@ -247,7 +247,7 @@ This is several projects. Each step gets its own plan, is tried by Kiana before 
 0. **Keep monsters' stats away from players.** Small, no new screens, fixes the live site.
 1. **The map, pieces and scene pictures, for the GM.** Switch, own map pictures, 5etools and uploaded art, moving, sizes, scene
    pictures, characters speaking. Usable in practice mode. Pictures and speakers reach players' screens from this step.
-2. **The map builder.** Ground, walls, doors, furniture, ready-made maps, random dungeons.
+2. **The map builder.** Ground, walls, doors, furniture, ready-made maps, random dungeons. Built 2027-01-02 (branch `table-build`).
 3. **Players live.** Moving your own piece. Practice mode has no database, so this needs a short try with a second browser or a friend.
 4. **Sight, fog, day and night, and hidden creatures.** Until this is live, the GM should not put secret monsters on a map.
 5. **Spell areas, measuring and pings**, feeding the damage step.
