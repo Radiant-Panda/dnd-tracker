@@ -1,7 +1,7 @@
 # The 3D tabletop: design
 
 Status: waiting for Kiana's approval. Nothing is built yet.
-Third version, after Kiana's feedback the same day. Mockup to picture it by: `tabletop-mockups/tabletop-v3.html` (throwaway; none of its code has to survive).
+Fourth version, after Kiana's feedback the same day ("looks a lot better! Wow"). Mockup to picture it by: `tabletop-mockups/tabletop-v4.html` (throwaway; none of its code has to survive).
 
 "Kiana" marks what they said or picked. "My call" marks a choice made for them, which they can overrule.
 
@@ -20,10 +20,12 @@ opens another tabletop site.
 - **Players can never get a monster's full stats** (Kiana). Fixed first, because it is a problem on the live site today.
 - A Map view of the current fight.
 - **Show pictures to set a scene** (Kiana): a full-screen picture with a title on every player's laptop.
+- **Show characters while they speak** (Kiana), over the map or a scene picture.
 - **Build maps in the app** (Kiana), as well as using their own map pictures.
 - **Real art on the pieces** (Kiana): from the 5etools database for monsters that have it, or uploaded.
 - Players move their own pieces, live, and see only what their characters can see.
 - Spell areas that pick the targets for the damage step that already exists.
+- **A lighting system**, eventually (Kiana).
 - **An advanced tool that can replace Roll20** (Kiana). See the comparison below.
 
 ### Against Roll20
@@ -35,7 +37,7 @@ opens another tabletop site.
 | Dynamic lighting (paid) | Sight, walls, doors, darkness, firelight (step 4) |
 | Turn tracker, sheets, rules lookup | Already in Tiny Tome, and the map is joined to them |
 | Measuring, spell shapes, pings | Step 5, and the shape fills in the damage targets |
-| Handouts, music, dice, rollable tables | Scenes in step 1, the rest in step 6 |
+| Handouts, music, dice, rollable tables | Scenes in step 1, the rest in step 7 |
 | Text, voice and video chat | Not planned. Assumes the group already talks some other way |
 | Shop, public game finder | Not planned |
 
@@ -107,6 +109,15 @@ character's attacks and the existing "Send to GM" step. "See what players see" w
 - Pictures are uploaded and kept in a list for the campaign, so they can be prepared beforehand. The GM can switch between them while showing.
 - Players who join late see whatever is showing now. A player can shrink the picture to get back to their sheet (my call).
 
+### Characters speaking
+
+- **Speak** brings up to four people on stage, large, over the map or a scene picture. The speaker is bright, the others dimmed.
+  Press someone to make them the speaker; press the speaker to send them off.
+- The GM can use anyone: the party, NPCs, monsters in the fight, or an uploaded picture.
+- What they say is optional. Without words only the name shows, for when the GM is talking out loud.
+- **Name shown** can differ from the real one ("A hooded stranger"). Only the shown name and the picture reach players.
+- A player can bring on only their own character and companions, with their own words (my call). The GM can clear the stage.
+
 ### Pieces
 
 - Everyone in the fight gets a standing picture on a base: a cut-out if the picture has a see-through background, otherwise a card
@@ -140,11 +151,20 @@ The GM picks one of two ways for each map:
 
 Also:
 
+- **Fog looks like rolling cloud** (Kiana asked for better fog). It melts away as a place comes into view and is still otherwise, so the
+  "draws only when something changes" rule holds. Creatures players can see are always drawn clear of it.
 - **Day or night.** At night a character sees as far as its darkvision, which Tiny Tome already works out, plus anything lit by a fire or torch.
 - Opening a door changes the view straight away. Players can open unlocked doors next to them; the GM can lock one (my call).
 - Any creature can be marked **Hidden**. Players then see no piece, no row in the turn order and no log line about it. A creature
   nobody can see is hidden automatically.
 - On a hidden creature's turn, players see "Waiting for the GM" (my call).
+
+### Lighting
+
+- Time of day for each map: dawn, day, dusk, night. It changes the colour and angle of the light, the shadows and the fog.
+- Lights that are placed (fires, torches) or carried (torch, magic light), each with its own colour and reach. At night they decide what can be seen.
+- Later, in the lighting step: bright and dim light as the rules use them, light from spells, and shadows cast by torches if the
+  Firefox check shows they are cheap enough.
 
 ### Spell areas and pointing
 
@@ -178,6 +198,7 @@ the GM's fight, because the campaign record is always saved whole.
 |---|---|---|
 | `shared/campaign` | the players' copy described above | read |
 | `table/board` | size, whose turn (piece id), free movement, the scene picture showing, and the ground, walls and things **players have seen** | read |
+| `table/stage` | who is on stage: shown name, picture, words, who is speaking | read; own character through a request |
 | `table/picture` | the map picture **with unseen areas painted over** | read |
 | `tokens/{pieceId}` | square, size, name, small picture, mood, who may move it, distance used | read; move own |
 | `seats/{uid}` | this player's character and share token | write own, read own |
@@ -224,12 +245,13 @@ This is several projects. Each step gets its own plan, is tried by Kiana before 
 
 0. **Keep monsters' stats away from players.** Small, no new screens, fixes the live site.
 1. **The map, pieces and scene pictures, for the GM.** Switch, own map pictures, 5etools and uploaded art, moving, sizes, scene
-   pictures. Usable in practice mode. Scene pictures reach players' screens from this step.
+   pictures, characters speaking. Usable in practice mode. Pictures and speakers reach players' screens from this step.
 2. **The map builder.** Ground, walls, doors, furniture, ready-made maps, random dungeons.
 3. **Players live.** Moving your own piece. Practice mode has no database, so this needs a short try with a second browser or a friend.
-4. **Sight, mist, night and hidden creatures.** Until this is live, the GM should not put secret monsters on a map.
+4. **Sight, fog, day and night, and hidden creatures.** Until this is live, the GM should not put secret monsters on a map.
 5. **Spell areas, measuring and pings**, feeding the damage step.
-6. **Session extras**, each its own yes or no: moments, handouts players keep, music, rollable tables, optional 3D dice, 3D figures.
+6. **The full lighting system.** Coloured and carried lights, bright and dim, light from spells.
+7. **Session extras**, each its own yes or no: moments, handouts players keep, music, rollable tables, optional 3D dice, 3D figures.
 
 Rules go live before the app in steps 1, 3 and 4. Step 0 is the other way round, as explained above. Every release needs Kiana's yes.
 
