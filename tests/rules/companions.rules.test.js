@@ -98,7 +98,11 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, runTrans
   await test('only someone with the setup token can open its record, and nobody can list them', async () => { await assertSucceeds(getDoc(as('p1', '/setup/tok')));
     if ((await getDoc(as('p1', '/setup/guess'))).exists()) throw new Error('found'); await assertFails(getDocs(collection(env.authenticatedContext('p1').firestore(), 'users/gm/campaigns/camp/setup'))); await assertFails(setDoc(as('p1', '/setup/mine'), { name: 'X' })); });
   await test('the setup link can still add a character', () => assertSucceeds(updateDoc(as('p1', ''), { characters: ['a', 'b'] })));
+  await test('with a copy, a player cannot read the campaign record; the GM can', async () => { await assertFails(getDoc(as('p1', ''))); await assertSucceeds(getDoc(as('gm', ''))); });
   await test('the GM can write and remove both records', async () => { await assertSucceeds(setDoc(as('gm', '/shared/campaign'), { id: 'camp' })); await assertSucceeds(deleteDoc(as('gm', '/setup/tok'))); });
+
+  await campaign(false);
+  await test('before there is a copy, players can still open the campaign', () => assertSucceeds(getDoc(as('p1', ''))));
 
   // Not shared
   await seed({ shareToken: null });
