@@ -1,6 +1,6 @@
 # The 3D tabletop: design
 
-Status: waiting for Kiana's approval. Nothing is built yet.
+Status: approved by Kiana on 2027-01-01. Step 0 is being built in another session (branch `player-safe-copy`). Step 1 plan: `../plans/2027-01-01-tabletop-step1.md`.
 Fourth version, after Kiana's feedback the same day ("looks a lot better! Wow"). Mockup to picture it by: `tabletop-mockups/tabletop-v4.html` (throwaway; none of its code has to survive).
 
 "Kiana" marks what they said or picked. "My call" marks a choice made for them, which they can overrule.
@@ -116,7 +116,8 @@ character's attacks and the existing "Send to GM" step. "See what players see" w
 - The GM can use anyone: the party, NPCs, monsters in the fight, or an uploaded picture.
 - What they say is optional. Without words only the name shows, for when the GM is talking out loud.
 - **Name shown** can differ from the real one ("A hooded stranger"). Only the shown name and the picture reach players.
-- A player can bring on only their own character and companions, with their own words (my call). The GM can clear the stage.
+- A player can bring on only their own character and companions, with their own words (my call). This comes with
+  the other player actions in step 3. The GM can clear the stage.
 
 ### Pieces
 
@@ -124,10 +125,9 @@ character's attacks and the existing "Send to GM" step. "See what players see" w
   in the picture's own shape. Pictures on pieces are never cropped. Anyone not placed yet waits in a tray beside the map.
 - **Art, in this order:** the picture the character, companion or NPC already has; a picture the GM uploaded for that kind
   of monster (kept for next time, so every Dire Wolf gets it); the 5etools picture; the app's existing creature drawing.
-- **5etools art:** the database names a token picture for all 4,454 of its monsters and a full illustration for 2,687. The files are not in
+- **5etools art:** the database names a token picture for all 4,454 of its monsters and a full illustration for 2,687. All 1,067 monsters in Tiny Tome match one, and 795 of them have a full illustration. The files are not in
   Kiana's local copy, so the GM's browser fetches one from the 5etools picture collection the first time it is needed, shrinks it, and
-  keeps it with the campaign. After that the game no longer depends on that site. Illustration first, then token. Not everything in
-  Tiny Tome's list of 1,067 monsters is certain to match; step 1 counts the misses.
+  keeps it with the campaign. After that the game no longer depends on that site. Illustration first, then token.
 - The art belongs to its publishers. It is fetched per monster for Kiana's own table and never bundled into the public site.
 - The ring shows HP for the party. For monsters, players see only Healthy, Bloodied or Defeated, as in the list today.
 - Size comes from the stat block: Large covers 2 by 2 squares, Huge 3 by 3, Gargantuan 4 by 4. The GM can change it.
