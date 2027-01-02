@@ -2,7 +2,7 @@
 // Pure logic (no DOM) for the 3D map: how big a piece is, how far it can walk, where it fits,
 // and cleaning map records before anything uses them. Squares are 5 ft; x runs across, z down.
 
-const TABLE_GROUNDS = ['grass', 'stone', 'sand', 'snow', 'forest', 'picture'];
+const TABLE_GROUNDS = ['grass', 'stone', 'sand', 'snow', 'forest', 'rock', 'picture'];
 const TABLE_SIZES = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
 // Straight steps first, so a path only turns when it has to
 const _TR_STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -34,6 +34,13 @@ function pieceSquares({ x, z, size }) {
   return out;
 }
 
+// What stops people is one set of keys: 'x,z' for a whole square, 'x,z|t' for a thin wall along the top of a square
+// and 'x,z|s' for one along its left side (mapBlocked in table-build-rules.js). True when a thin wall runs through this block of squares.
+function _trSplit(blocked, x, z, w, h) {
+  for (let b = z; b < z + h; b++) for (let a = x; a < x + w; a++)
+    if (a > x && blocked.has(squareKey(a, b) + '|s') || b > z && blocked.has(squareKey(a, b) + '|t')) return true;
+  return false;
+}
 // Squares a piece can't stand on: walls, and everyone else who is still up
 function _trTaken(piece, others, blocked) {
   const taken = new Set(blocked);
@@ -42,7 +49,7 @@ function _trTaken(piece, others, blocked) {
 }
 function _trFree(size, x, z, board, taken) {
   if (x < 0 || z < 0 || x + size > board.w || z + size > board.h) return false;
-  return pieceSquares({ x, z, size }).every(([a, b]) => !taken.has(squareKey(a, b)));
+  return pieceSquares({ x, z, size }).every(([a, b]) => !taken.has(squareKey(a, b))) && !_trSplit(taken, x, z, size, size);
 }
 
 function fitsAt(piece, x, z, board, others, blocked) {
@@ -61,6 +68,7 @@ function reachable(piece, feet, board, others, blocked) {
     for (const [dx, dz] of _TR_STEPS) {
       const nx = x + dx, nz = z + dz, key = squareKey(nx, nz);
       if (found.has(key) || !_trFree(size, nx, nz, board, taken)) continue;
+      if (_trSplit(blocked, Math.min(x, nx), Math.min(z, nz), size + Math.abs(dx), size + Math.abs(dz))) continue;
       if (dx && dz && !(_trFree(size, nx, z, board, blocked) && _trFree(size, x, nz, board, blocked))) continue;
       found.set(key, { feet: cost, from });
       queue.push([nx, nz]);
@@ -118,17 +126,28 @@ function _trWhole(value, min, max, fallback) { return Math.round(_trNumber(value
 // Ids end up in onclick handlers and record names, so only plain characters pass
 function _trId(value) { return typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value) ? value : ''; }
 
+// What is built on a map, one letter a square, rows joined by '/', '' when there is nothing. Because the rows are
+// kept apart, a board can get bigger or smaller and everything stays where it was. The letters are in table-build-rules.js.
+const TABLE_LAYERS = { floor: 'gpwsto', things: 'wdoultrpbcksehaf', tops: 'wdoul', sides: 'wdoul' };
+function layerSize(map, layer) { return [map.w + (layer === 'sides' ? 1 : 0), map.h + (layer === 'tops' ? 1 : 0)]; }
+function _trLayer(text, layer, board) {
+  if (typeof text !== 'string' || !text) return '';
+  const [w, h] = layerSize(board, layer), from = text.slice(0, 4000).split('/'), rows = [];
+  for (let z = 0; z < h; z++) { let row = ''; for (let x = 0; x < w; x++) { const c = (from[z] || '')[x]; row += c && TABLE_LAYERS[layer].includes(c) ? c : '.'; } rows.push(row); }
+  const clean = rows.join('/'); return /[^./]/.test(clean) ? clean : '';
+}
+
 // Nudges line a picture up with the grid, in fractions of a square
 function cleanMap(raw) {
-  const r = raw && typeof raw === 'object' ? raw : {};
+  const r = raw && typeof raw === 'object' ? raw : {}, size = { w: _trWhole(r.w, 4, 40, 22), h: _trWhole(r.h, 4, 40, 16) };
   return {
     name: (typeof r.name === 'string' && r.name.trim().slice(0, 80)) || 'New map',
-    w: _trWhole(r.w, 4, 40, 22),
-    h: _trWhole(r.h, 4, 40, 16),
+    ...size,
     ground: TABLE_GROUNDS.includes(r.ground) ? r.ground : 'grass',
     picture: _trId(r.picture),
     nudgeX: _trNumber(r.nudgeX, -0.5, 0.5, 0),
     nudgeZ: _trNumber(r.nudgeZ, -0.5, 0.5, 0),
+    ...Object.fromEntries(Object.keys(TABLE_LAYERS).map(k => [k, _trLayer(r[k], k, size)])),
   };
 }
 
@@ -180,5 +199,5 @@ function cleanStage(raw) {
 function cleanWords(raw) { return { speaker: _trId(raw && raw.speaker), words: _trText(raw && raw.words, 240) }; }
 
 if (typeof module !== 'undefined') {
-  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
+  module.exports = { TABLE_GROUNDS, TABLE_LAYERS, layerSize, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, pictureBoard, fitPicture, stagePress, cleanMap, cleanPiece, cleanPicture, cleanScene, cleanShown, cleanStage, cleanWords };
 }
