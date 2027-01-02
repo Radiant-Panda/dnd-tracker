@@ -20,15 +20,16 @@ const { check, end } = checker(), SHOTS = process.env.SHOTS;
 
     await pg.evaluate(async () => { fight(); showCampaign('c1', 'table'); await until(() => $('.tbl-tray')); $$('.tbl-rail button').find(x => x.textContent.includes('Maps')).click(); press($('.tbl-maps'), 'Grass'); await until(() => tableView.map().ground === 'grass'); rail('Build').click(); await until(() => $('.tbl-build img')); tableView.look({ flat: true, dist: 26, x: 0 }); await still(); });
     const open = await pg.evaluate(() => ({ tiles: $$('.bld-tile').length, pics: $$('.bld-tile img').length, tray: !!$('.tbl-tray'), card: !!$('.tbl-card, .tbl-top, .tbl-notes'), on: rail('Build').getAttribute('aria-pressed'), undo: rail('Undo').disabled, canvases: document.querySelectorAll('.tbl-host canvas').length }));
-    check('Build opens with a picture on every button, and the pieces out of the way', open.tiles === 18 && open.pics === 17 && !open.tray && !open.card && open.on === 'true' && open.undo && open.canvases === 1, open);
+    check('Build opens with a picture on every button, and the pieces out of the way', open.tiles === 12 && open.pics === 11 && !open.tray && !open.card && open.on === 'true' && open.undo && open.canvases === 1, open);
 
     // ── painting ──
     const cam0 = await pg.evaluate(() => JSON.stringify(tableView.camera()));
     await drag([[2.5, 2.5], [8.5, 2.5]]);
     const wall = await pg.evaluate(async () => ({ row: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(x => T(x, 2)).join(), cam: JSON.stringify(tableView.camera()), kept: (await keptMap()).things === tableView.map().things, drawn: tableView.built().wall?.length, undo: rail('Undo').disabled }));
     check('dragging puts down a run of walls, saves it, and leaves the camera alone', wall.row === ',' + Array(7).fill('wall').join() + ',' && wall.cam === cam0 && wall.kept && wall.drawn === 7 && !wall.undo, wall);
+    { const was = await pg.evaluate(() => tableView.ground()); let mid; await drag([[12.5, 2.5], [15.5, 2.5]], { before: async () => { await still(); mid = await pg.evaluate(() => [tableView.ground(), tableView.built().wall.length]); } }); check('the ground waits for the end of a stroke of walls, then gets their shadow', mid[0] === was && mid[1] === 11 && was !== await pg.evaluate(() => tableView.ground()), mid[1]); await pg.evaluate(() => rail('Undo').click()); }
     await pick('Door'); await drag([[5.5, 2.5]]); await pick('Locked door'); await drag([[7.5, 2.5]]);
-    await pick('Thin wall'); await drag([[3, 5], [8, 5], [8, 9]]); await pick('Thin door'); await drag([[5.5, 5.02]]);
+    await pg.evaluate(() => press($$('.bld-seg')[1], 'Thin, on the lines')); await pick('Stone'); await drag([[3.3, 5.1], [8, 5], [8, 9]]); await pick('Door'); await drag([[5.5, 5.02]]);
     const lines = await pg.evaluate(() => { const m = tableView.map(), p = tableView.built(); return { top: m.tops.split('/')[5], side: m.sides.split('/').map(r => r[8]).join(''), door: T(5, 2), locked: T(7, 2), frames: p.frame.length, leaves: [p.leaf.length, p.lockedLeaf.length] }; });
     check('doors go into walls, and thin walls and doors along the lines', lines.top.startsWith('...wwdww.') && lines.side.startsWith('.....wwww.') && lines.door === 'door' && lines.locked === 'locked' && lines.frames === 3 && lines.leaves.join() === '2,1', lines);
     await pg.evaluate(() => press($('.bld-seg'), 'Ground')); await pick('Water'); await pg.evaluate(() => press($$('.bld-seg')[1], 'Three by three')); const g0 = await pg.evaluate(() => tableView.ground()); await drag([[11.5, 11.5], [14.5, 11.5]]);
@@ -42,17 +43,31 @@ const { check, end } = checker(), SHOTS = process.env.SHOTS;
     check('Undo takes back one stroke at a time, all the way', undo.n === 7 && undo.empty && undo.kept === '' && undo.name === 'Grass', undo);
 
     // ── strokes that go wrong ──
-    await pg.evaluate(() => { press($('.bld-seg'), 'Place'); tableView.look({ flat: true, dist: 26, x: 0, z: 0 }); }); await pick('Door'); await drag([[4.5, 12.5]]);
+    await pg.evaluate(() => { press($('.bld-seg'), 'Walls'); press($$('.bld-seg')[1], 'Thick blocks'); tableView.look({ flat: true, dist: 26, x: 0, z: 0 }); }); await pick('Door'); await drag([[4.5, 12.5]]);
     check('a door opened in play does not use up Undo in Build', await pg.evaluate(async () => { rail('Build').click(); const m = tableView.map(); tableView.putMap(m.id, pressDoor(m, { layer: 'things', x: 4, z: 12 }), false); renderApp(); rail('Build').click(); const ok = T(4, 12) === 'doorOpen' && !rail('Undo').disabled; rail('Undo').click(); await still(); return ok && T(4, 12) === ''; }));
-    await pick('Wall'); { const a = await pt(12.5, 13.5), d = await pg.evaluate(() => { const r = $('.tbl-drawer').getBoundingClientRect(); return { x: r.left + 60, y: r.bottom - 40 }; }); await pg.evaluate(() => tableView.look({ x: -9 })); await still(); const s = await pt(12.5, 13.5); await pg.mouse.move(s.x, s.y); await pg.mouse.down(); await pg.mouse.move(d.x, d.y, { steps: 2 }); await pg.mouse.up(); await still(); }
+    await pick('Stone'); { const a = await pt(12.5, 13.5), d = await pg.evaluate(() => { const r = $('.tbl-drawer').getBoundingClientRect(); return { x: r.left + 60, y: r.bottom - 40 }; }); await pg.evaluate(() => tableView.look({ x: -9 })); await still(); const s = await pt(12.5, 13.5); await pg.mouse.move(s.x, s.y); await pg.mouse.down(); await pg.mouse.move(d.x, d.y, { steps: 2 }); await pg.mouse.up(); await still(); }
     check('a stroke stops at the drawer', await pg.evaluate(() => { const n = tableView.map().things.replace(/[./]/g, '').length; rail('Undo').click(); return n >= 1 && n < 9; }), await pg.evaluate(() => tableView.map().things));
-    await pg.evaluate(() => { tableView.look({ flat: true, dist: 26, x: 0 }); press($('.bld-seg'), 'Place'); }); await pick('Wall'); await still();
+    await pg.evaluate(() => { tableView.look({ flat: true, dist: 26, x: 0 }); press($('.bld-seg'), 'Walls'); press($$('.bld-seg')[1], 'Thick blocks'); }); await pick('Stone'); await still();
     await drag([[2.5, 8.5], [6.5, 8.5], [9.5, 8.5]], { before: () => pg.evaluate(async () => { const m = tableView.map(); await tableStore.save('local', 'c1', 'maps', m.id, { ...(await keptMap()), name: 'Renamed' }); renderApp(); }) });
     check('a redraw and news from elsewhere in the middle of a stroke lose nothing', await pg.evaluate(() => [2, 5, 9].every(x => T(x, 8) === 'wall')));
     await drag([[2.5, 12.5], [6.5, 12.5]], { before: () => pg.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 }))) });
     check('a stroke the browser breaks off leaves nothing behind', await pg.evaluate(async () => T(3, 12) === '' && !(await keptMap()).things.split('/')[12].includes('w')));
     await drag([[5.5, 5.5], [8.5, 7.5]], { button: 'right' }); const slid = await pg.evaluate(() => ({ cam: tableView.camera(), t: T(5, 5) })); check('right-drag slides the map and paints nothing', slid.t === '' && (slid.cam.x !== 0 || slid.cam.z !== 0), slid);
     const other = await pg.evaluate(async () => { const id = tableView.map().id; showCampaign('c1', 'initiative'); showCampaign('c1', 'table'); await until(() => tableView.map().id === id); return !rail('Undo').disabled; }); check('undo is still there after a look at another tab', other);
+
+    // ── thin walls, seen from an angle ──
+    await pg.evaluate(async () => { tile; fillTableMap('empty'); press($('.bld-seg'), 'Walls'); press($$('.bld-seg')[1], 'Thin, on the lines'); tableView.look({ flat: false, yaw: 0, pitch: .6, dist: 22, x: 0, z: 0 }); await still(); });
+    await pick('Brick'); await drag([[5.5, 8.5], [7, 8.58], [8.5, 8.41], [10, 8.6], [11.5, 8.45]]);
+    const straight = await pg.evaluate(() => { const m = tableView.map(); return { tops: m.tops.split('/').map((r, z) => r.includes('B') ? z + ':' + r.match(/B+/)[0].length : '').filter(Boolean), sides: m.sides }; });
+    check('a hand that wobbles still draws one straight wall', straight.tops.length === 1 && +straight.tops[0].split(':')[1] >= 6 && straight.sides === '', straight);
+    const z0 = +straight.tops[0].split(':')[0]; await pick('Door'); await drag([[8.5, z0, .8]]);
+    const face = await pg.evaluate(z => { const rows = tableView.map().tops.split('/'); return { row: rows[z], other: rows.filter((r, i) => i !== z && /[^.]/.test(r)).length, sides: tableView.map().sides }; }, z0);
+    check('pressing the face of a thin wall puts the door in that wall, not behind it', face.row[8] === 'd' && !face.other && face.sides === '', face);
+    await pick('Rub out'); await drag([[6.5, z0, .8]]); check('so does rubbing out', await pg.evaluate(z => tableView.map().tops.split('/')[z][6] === '.', z0)); await shot('thin');
+    await pg.evaluate(() => press($('.bld-seg'), 'Furniture')); await pick('Bookshelf'); await drag([[4.5, 4.5]]); await drag([[4.5, 4.5, .6]]);
+    check('pressing furniture again turns it', await pg.evaluate(() => facing(tableView.map(), 4, 4) === 1 && tableView.map().things.replace(/[./]/g, '') === 's'));
+    const all = await pg.evaluate(async () => { const ids = Object.values(BUILD_THINGS), lines = Object.values(BUILD_LINES), m = tableView.map(), rows = Array.from({ length: 16 }, (_, z) => (z < 8 ? ids.slice(z * 11, z * 11 + 11).join('.') : '').padEnd(22, '.').slice(0, 22)); tableView.putMap(m.id, { ...m, things: rows.join('/'), tops: Array(12).fill('').concat([lines.join('')]).join('/') }); tableView.look({ pitch: 1, dist: 24 }); await still(); const drawn = tableView.built(), fitted = /^(door|locked|gate)/; return [...Object.keys(BUILD_THINGS).filter(k => !fitted.test(k)), 'frame', 'leaf', 'lockedLeaf', 'gateFrame', 'gateBars', 'gateUp', ...['wall', 'brickWall', 'timberWall', 'plankWall', 'hedge', 'fence', 'bars'].map(k => 'thin-' + k)].filter(k => !drawn[k]); });
+    check('every kind of wall, door and thing can be drawn', !all.length, all); await shot('everything');
 
     // ── walls stop people; doors ──
     await pg.evaluate(async () => { _tblSide = ''; tableView.putMap(tableView.map().id, { ...tableView.map(), floor: '', things: '', tops: '', sides: Array(16).fill('...........w').join('/') }); tableView.placeAll(); await until(() => tableView.pieces().length === 6); const c = getInitiative(); c.currentIndex = at(db.characters.pc1.name); tableView.select(c.combatants[c.currentIndex].id); tableView.look({ flat: false, yaw: 0, pitch: .9, dist: 26, x: 0, z: 0 }); await still(); });

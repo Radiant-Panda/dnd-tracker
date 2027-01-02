@@ -10,7 +10,7 @@ const map = (more = {}) => T.cleanMap({ w: 6, h: 5, ...more });
 const mid = (x, z) => ({ x: x + .5, z: z + .5 });
 const stroke = (m, what, pts, more = {}) => { const s = B.startStroke(m, { what, ...more }, pts[0]); return B.endStroke(pts.slice(1).reduce((now, p, i) => B.brush(now, s, pts[i], p), B.brush(m, s, pts[0], pts[0])), s); };
 const all = (m, f) => { for (let z = 0; z < m.h; z++) for (let x = 0; x < m.w; x++) f(x, z); };
-const openDoors = m => T.cleanMap({ ...m, things: m.things.replace(/[dl]/g, 'o'), tops: m.tops.replace(/[dl]/g, 'o'), sides: m.sides.replace(/[dl]/g, 'o') });
+const openDoors = m => T.cleanMap({ ...m, things: m.things.replace(/[dl]/g, 'o').replace(/8/g, '9'), tops: m.tops.replace(/[dl]/g, 'o'), sides: m.sides.replace(/[dl]/g, 'o') });
 const walk = (m, x, z, size = 1) => T.reachable({ id: 'a', x, z, size }, 9999, m, [], B.mapBlocked(m));
 
 // ── stored maps ──
@@ -51,9 +51,18 @@ test('solid things are not put on top of someone; a rug of ground is', () => {
   assert.strictEqual(B.floorAt(stroke(map(), 'wood', [mid(2, 2)], { avoid }), 2, 2), 'wood');
 });
 test('thin walls follow the lines from corner to corner', () => {
-  const m = stroke(map(), 'line', [{ x: 1.1, z: .9 }, { x: 3.9, z: 1.1 }, { x: 4.05, z: 2.9 }]);
+  const m = stroke(map(), 'line', [{ x: 1.3, z: .95 }, { x: 3.9, z: 1.1 }, { x: 4.05, z: 2.9 }]);
   assert.strictEqual(m.tops.split('/')[1], '.www..'); assert.deepStrictEqual(m.sides.split('/').map(r => r[4]), ['.', 'w', 'w', '.', '.']);
   assert.strictEqual((m.tops + m.sides).match(/w/g).length, 5);
+});
+test('a thin wall dragged through the middle of squares stays on one line', () => {
+  const wobble = [0, .1, -.08, .12, -.1, .06, -.12, .1].map((d, i) => ({ x: .5 + i * .65, z: 2.5 + d })), m = stroke(map(), 'line', wobble);
+  assert.strictEqual(m.sides, ''); assert.strictEqual(m.tops.split('/').filter(r => r.includes('w')).length, 1); assert.ok(m.tops.includes('wwwww'));
+});
+test('a thin wall starts with the line that was lit up, whichever way it is dragged', () => {
+  assert.strictEqual(stroke(map(), 'line', [{ x: 1.6, z: 2.05 }, { x: 2.5, z: 2 }, { x: 3.6, z: 2 }]).tops.split('/')[2], '.www..');
+  assert.strictEqual(stroke(map(), 'line', [{ x: 3.4, z: 2.05 }, { x: 2.5, z: 2 }, { x: 1.4, z: 2 }]).tops.split('/')[2], '.www..');
+  const down = stroke(map(), 'line', [{ x: 2.9, z: 1.05 }, { x: 3, z: 2 }, { x: 3, z: 3 }]); assert.strictEqual(down.tops, ''); assert.deepStrictEqual(down.sides.split('/').map(r => r[3]).join(''), '.ww..');
 });
 test('a press with the thin brush makes the nearest line, at the outer edge too', () => {
   assert.strictEqual(stroke(map(), 'line', [{ x: 2.5, z: 2.1 }]).tops.split('/')[2], '..w...');
@@ -71,6 +80,23 @@ test('rubbing along a thin wall takes the thin wall and leaves the ground', () =
 test('ready-made trees leave room for whoever stands there; walls stay', () => {
   const m = stroke(stroke(map(), 'tree', [mid(0, 0), mid(3, 0)]), 'wall', [mid(0, 2), mid(3, 2)]), c = B.clearUnder(m, new Set(['1,0', '1,2', '5,4']));
   assert.deepStrictEqual([B.thingAt(c, 1, 0), B.thingAt(c, 2, 0), B.thingAt(c, 1, 2)], ['', 'tree', 'wall']);
+});
+test('every thing has its own letter that can be stored', () => {
+  for (const [list, layer] of [[B.BUILD_THINGS, 'things'], [B.BUILD_LINES, 'tops'], [B.BUILD_LINES, 'sides'], [B.BUILD_FLOORS, 'floor']]) { const l = Object.values(list); assert.strictEqual(new Set(l).size, l.length, layer); l.forEach(c => assert.ok(T.TABLE_LAYERS[layer].includes(c), layer + ' ' + c)); }
+});
+test('furniture turns when it is pressed again, backs onto walls by itself, and forgets its turn when it goes', () => {
+  let m = stroke(stroke(map(), 'wall', [mid(1, 0)]), 'shelf', [mid(1, 1)]); assert.strictEqual(B.facing(m, 1, 1), 0);
+  m = stroke(m, 'shelf', [mid(1, 1)]); assert.strictEqual(B.facing(m, 1, 1), 1); m = T.cleanMap(m); assert.strictEqual(B.facing(m, 1, 1), 1);
+  for (let i = 0; i < 3; i++) m = stroke(m, 'shelf', [mid(1, 1)]); assert.strictEqual(B.facing(m, 1, 1), 0);
+  m = stroke(stroke(stroke(m, 'shelf', [mid(1, 1)]), 'rub', [mid(1, 1)]), 'shelf', [mid(1, 1)]); assert.strictEqual(B.facing(m, 1, 1), 0);
+  const left = stroke(stroke(map(), 'line', [{ x: 2, z: 2.5 }]), 'bed', [mid(2, 2)]); assert.strictEqual(B.facing(left, 2, 2), 1);
+});
+test('chairs look at the table beside them', () => {
+  const m = stroke(stroke(map(), 'longTable', [mid(2, 2), mid(3, 2)]), 'chair', [mid(2, 1)]); assert.strictEqual(B.facing(m, 2, 1), 0); assert.strictEqual(B.facing(stroke(m, 'chair', [mid(3, 3)]), 3, 3), 2); assert.strictEqual(B.facing(stroke(m, 'chair', [mid(4, 2)]), 4, 2), 3);
+});
+test('windows, bars and fences stop people; an archway and a raised gate do not', () => {
+  for (const what of ['lineWindow', 'lineBars', 'lineFence', 'lineGate', 'lineBrick']) assert.strictEqual(B.mapBlocked(stroke(map(), what, [{ x: 2, z: 2.5 }])).size, 1, what);
+  const g = stroke(map(), 'lineGate', [{ x: 2, z: 2.5 }]), up = { layer: 'sides', x: 2, z: 2 }; assert.deepStrictEqual([B.doorState(g, up).open, B.doorState(B.pressDoor(g, up), up).open], [false, true]); assert.strictEqual(B.mapBlocked(B.pressDoor(g, { layer: 'sides', x: 2, z: 2 })).size, 0); assert.strictEqual(B.mapBlocked(stroke(map(), 'lineArch', [{ x: 2, z: 2.5 }])).size, 0);
 });
 test('doors: pressing opens and closes, and a locked one stays lockable', () => {
   const at = { layer: 'things', x: 2, z: 2 }; let m = stroke(map(), 'door', [mid(2, 2)]);

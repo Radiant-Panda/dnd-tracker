@@ -6,11 +6,17 @@
 
 if (typeof module !== 'undefined') Object.assign(globalThis, require('./table-rules.js'));
 
-const BUILD_FLOORS = { grass: 'g', path: 'p', water: 'w', sand: 's', stone: 't', wood: 'o' };
+const BUILD_FLOORS = { grass: 'g', path: 'p', water: 'w', sand: 's', stone: 't', wood: 'o', cobbles: 'c', marble: 'm', rug: 'r', snow: 'n', mud: 'u', lava: 'l' };
 // doorOpen and lockedOpen are the same two doors standing open
-const BUILD_THINGS = { wall: 'w', door: 'd', locked: 'l', doorOpen: 'o', lockedOpen: 'u', tree: 't', rock: 'r', pillar: 'p', table: 'b', chest: 'c', barrel: 'k', shelf: 's', bed: 'e', stairs: 'a', torch: 'h', fire: 'f' };
-const BUILD_LINES = { line: 'w', lineDoor: 'd', lineLocked: 'l' };
-const _TB_SOLID = 'wdltrps', _TB_PRESSED = { d: 'o', o: 'd', l: 'u', u: 'l' };
+const BUILD_THINGS = {
+  wall: 'w', brickWall: 'B', timberWall: 'P', plankWall: 'W', caveWall: 'C', hedge: 'H', window: 'Q', arch: '7', gate: '8', gateOpen: '9', door: 'd', locked: 'l', doorOpen: 'o', lockedOpen: 'u',
+  table: 'b', longTable: 'T', chair: 'i', stool: 'j', bench: 'n', desk: 'y', counter: 'N', bed: 'e', wardrobe: 'A', shelf: 's', chest: 'c', barrel: 'k', crate: 'x', sacks: 'z', hearth: 'E', cauldron: 'K', candles: 'm', torch: 'h', fire: 'f',
+  throne: 'R', altar: 'L', statue: 'S', coffin: 'D', weapons: 'M', anvil: 'V', lectern: 'Y', gold: 'g', pillar: 'p', stairs: 'a', well: 'O',
+  tree: 't', oak: 'q', deadTree: 'X', bush: 'v', flowers: 'G', stump: 'J', log: 'U', mushrooms: 'Z', rock: 'r', crystals: '5', tent: '1', cart: '2', sign: '3', grave: '4', bones: '6',
+};
+const BUILD_LINES = { line: 'w', lineBrick: 'B', lineTimber: 'P', linePlank: 'W', lineHedge: 'H', lineFence: 'F', lineBars: 'I', lineWindow: 'Q', lineArch: '7', lineGate: '8', lineDoor: 'd', lineLocked: 'l' };
+// Walls are drawn in runs; doors, windows and arches one at a time
+const _TB_WALLS = 'wBPWCHFI', _TB_SOLID = _TB_WALLS + 'Qdl8trpsqXSAEO1', _TB_PRESSED = { d: 'o', o: 'd', l: 'u', u: 'l', 8: '9', 9: '8' };
 const _tbName = list => Object.fromEntries(Object.entries(list).map(([name, letter]) => [letter, name]));
 const _TB_FLOOR_OF = _tbName(BUILD_FLOORS), _TB_THING_OF = _tbName(BUILD_THINGS);
 
@@ -43,7 +49,7 @@ const _tbCorner = (map, p) => [Math.max(0, Math.min(map.w, Math.round(p.x))), Ma
 
 // brush: { what, wide, avoid }. what is a floor, a thing, a thin line or 'rub'; avoid holds the squares where someone stands.
 function startStroke(map, { what, wide = false, avoid = new Set() }, p) {
-  const s = { what, wide, avoid, at: p, corner: _tbCorner(map, p), drew: false };
+  const s = { what, wide, avoid, at: p, start: p, base: map, corner: null };
   // Rubbing out takes whatever was pressed first, all along the drag: a thin wall, things, or else the floor
   if (what === 'rub') { const e = nearestEdge(map, p); s.rub = e.far < .22 && builtAt(map, e.layer, e.x, e.z) ? 'lines' : thingAt(map, Math.floor(p.x), Math.floor(p.z)) ? 'things' : 'floor'; }
   return s;
@@ -51,10 +57,25 @@ function startStroke(map, { what, wide = false, avoid = new Set() }, p) {
 function _tbEdge(map, e, letter) { return _tbWrite(map, e.layer, [[e.x, e.z, letter]]); }
 function brush(map, s, from, to) {
   const first = s.at === to; s.at = to;
-  if (s.what === 'line') {
-    let [x, z] = s.corner; const [a, b] = s.corner = _tbCorner(map, to);
-    while (x !== a) { const n = x + Math.sign(a - x); map = _tbWrite(map, 'tops', [[Math.min(x, n), z, 'w']]); x = n; s.drew = true; }
-    while (z !== b) { const n = z + Math.sign(b - z); map = _tbWrite(map, 'sides', [[x, Math.min(z, n), 'w']]); z = n; s.drew = true; }
+  const run = BUILD_LINES[s.what];
+  if (run && _TB_WALLS.includes(run)) {
+    // The line that was lit up comes first. Once the drag has a direction, the wall grows from one corner of the grid to the
+    // next, and only turns when the pointer has clearly left the line: a hand that wobbles must not draw a staircase.
+    if (first) return _tbEdge(map, nearestEdge(map, to), run);
+    if (!s.corner) {
+      const dx = to.x - s.start.x, dz = to.z - s.start.z; if (Math.max(Math.abs(dx), Math.abs(dz)) < .5) return map;
+      s.flat = Math.abs(dx) > Math.abs(dz);
+      const e = nearestEdge(s.base, s.start), flat = e.layer === 'tops', along = Math.abs(dx) > Math.abs(dz) === flat;
+      if (along) s.corner = flat ? [e.x + (dx > 0 ? 1 : 0), e.z] : [e.x, e.z + (dz > 0 ? 1 : 0)];
+      else { map = s.base; s.corner = _tbCorner(map, s.start); }
+    }
+    for (let n = 0; n < 90; n++) {
+      const [x, z] = s.corner, dx = Math.max(0, Math.min(map.w, to.x)) - x, dz = Math.max(0, Math.min(map.h, to.z)) - z, ready = Math.abs(dx) / (s.flat ? .55 : .7), down = Math.abs(dz) / (s.flat ? .7 : .55), across = ready >= down;
+      if (Math.max(ready, down) < 1) break;
+      s.flat = across;
+      if (across) { const a = x + Math.sign(dx); map = _tbWrite(map, 'tops', [[Math.min(x, a), z, run]]); s.corner = [a, z]; }
+      else { const b = z + Math.sign(dz); map = _tbWrite(map, 'sides', [[x, Math.min(z, b), run]]); s.corner = [x, b]; }
+    }
     return map;
   }
   if (BUILD_LINES[s.what]) return first ? _tbEdge(map, nearestEdge(map, to), BUILD_LINES[s.what]) : map;
@@ -67,22 +88,36 @@ function brush(map, s, from, to) {
   let squares = lineSquares(from, to);
   if (s.wide && floor) squares = squares.flatMap(([x, z]) => [-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => [x + a, z + b])));
   if (!floor && letter && _TB_SOLID.includes(letter)) squares = squares.filter(([x, z]) => !s.avoid.has(squareKey(x, z)));
-  return _tbWrite(map, floor ? 'floor' : 'things', squares.map(([x, z]) => [x, z, letter]));
+  if (floor) return _tbWrite(map, 'floor', squares.map(([x, z]) => [x, z, letter]));
+  // Pressing furniture with the same brush turns it
+  const [a, b] = squares[0] || []; if (first && letter && !_TB_WALLS.includes(letter) && !_TB_PRESSED[letter] && builtAt(map, 'things', a, b) === letter) return _tbWrite(map, 'turns', [[a, b, _TB_TURNS[(facing(map, a, b) + 1) % 4]]]);
+  const fresh = squares.filter(([x, z]) => x < map.w && builtAt(map, 'things', x, z) !== letter);
+  return _tbWrite(_tbWrite(map, 'things', fresh.map(([x, z]) => [x, z, letter])), 'turns', fresh.map(([x, z]) => [x, z, '']));
 }
-// A press without a drag makes the nearest thin wall
-function endStroke(map, s) { return s.what === 'line' && !s.drew ? _tbEdge(map, nearestEdge(map, s.at), 'w') : map; }
+function endStroke(map) { return map; }
+
+// ── Which way things face: 0 is towards the bottom of the map (its back to the top), then 1 right, 2 up, 3 left ──
+const _TB_TURNS = 'nesw', _TB_TABLES = 'bTyN';
+function facing(map, x, z) {
+  const own = _TB_TURNS.indexOf(builtAt(map, 'turns', x, z) || '-'); if (own >= 0) return own;
+  const c = builtAt(map, 'things', x, z), at = (a, b) => x + a < map.w ? builtAt(map, 'things', x + a, z + b) || '-' : '-';
+  // Seats look at a table, everything else has its back to a wall
+  if ('ijn'.includes(c || '-')) { const to = [[0, 1], [1, 0], [0, -1], [-1, 0]].findIndex(([a, b]) => _TB_TABLES.includes(at(a, b))); if (to >= 0) return to; }
+  const wall = (a, b) => (_TB_WALLS + 'Qdoul').includes(at(a, b)), line = (layer, a, b) => !!builtAt(map, layer, a, b);
+  return wall(0, -1) || line('tops', x, z) ? 0 : wall(-1, 0) || line('sides', x, z) ? 1 : wall(0, 1) || line('tops', x, z + 1) ? 2 : wall(1, 0) || line('sides', x + 1, z) ? 3 : 0;
+}
 
 // No tree, rock, pillar or shelf lands on someone's head. Walls stay, or a room would have a hole in it.
-function clearUnder(map, squares) { return _tbWrite(map, 'things', [...squares].map(k => k.split(',').map(Number)).filter(([x, z]) => 'trps'.includes(builtAt(map, 'things', x, z) || '-')).map(([x, z]) => [x, z, ''])); }
+function clearUnder(map, squares) { return _tbWrite(map, 'things', [...squares].map(k => k.split(',').map(Number)).filter(([x, z]) => 'trpsqXSAEO1'.includes(builtAt(map, 'things', x, z) || '-')).map(([x, z]) => [x, z, ''])); }
 
 // ── Doors. at: { layer: 'things', 'tops' or 'sides', x, z } ──
-function doorState(map, at) { const c = builtAt(map, at.layer, at.x, at.z); return _TB_PRESSED[c] ? { open: c === 'o' || c === 'u', locked: c === 'l' || c === 'u' } : null; }
+function doorState(map, at) { const c = builtAt(map, at.layer, at.x, at.z); return _TB_PRESSED[c] ? { open: 'ou9'.includes(c), locked: c === 'l' || c === 'u' } : null; }
 function pressDoor(map, at) { const to = _TB_PRESSED[builtAt(map, at.layer, at.x, at.z)]; return to ? _tbWrite(map, at.layer, [[at.x, at.z, to]]) : map; }
 
 // ── What stops people: the set that reachable, fitsAt and placeNear take ──
 // Tables, chests, barrels, beds, stairs, torches and fires don't: people climb over them, and the GM decides what that costs.
 function mapBlocked(map) {
-  const out = new Set(), lines = (layer, mark) => { if (map[layer]) map[layer].split('/').forEach((row, z) => { for (let x = 0; x < row.length; x++) if ('wdl'.includes(row[x])) out.add(squareKey(x, z) + mark); }); };
+  const out = new Set(), lines = (layer, mark) => { if (map[layer]) map[layer].split('/').forEach((row, z) => { for (let x = 0; x < row.length; x++) if (_TB_SOLID.includes(row[x])) out.add(squareKey(x, z) + mark); }); };
   for (let z = 0; z < map.h; z++) for (let x = 0; x < map.w; x++) {
     const c = builtAt(map, 'things', x, z);
     if (c && _TB_SOLID.includes(c) || map.ground === 'rock' && !builtAt(map, 'floor', x, z)) out.add(squareKey(x, z));
@@ -98,10 +133,10 @@ function forestStream(x, h) { return h * .72 + Math.sin(x * .45) * 1.3; }
 function _tbRandom(seed) { let s = (Math.abs(Math.floor(seed)) * 7919 + 1) % 2147483647 || 1; const R = () => (s = s * 16807 % 2147483647) / 2147483647; R(); R(); return R; }
 
 function readyMap(kind, w, h, seed = 1) {
-  const board = { w, h, floor: '', things: '', tops: '', sides: '' }, R = _tbRandom(seed);
+  const board = { w, h, floor: '', things: '', tops: '', sides: '', turns: '' }, R = _tbRandom(seed);
   const m = kind === 'forest' ? _tbForest(board, R) : kind === 'tavern' ? _tbTavern(board, R) : kind === 'dungeon' ? _tbDungeon(board, R) : board;
   const { ground, floor, things, tops, sides } = m;
-  return { w, h, ...(ground ? { ground } : {}), floor, things, tops, sides };
+  return { w, h, ...(ground ? { ground } : {}), floor, things, tops, sides, turns: '' };
 }
 function _tbForest(m, R) {
   const puts = [];
@@ -109,27 +144,28 @@ function _tbForest(m, R) {
     const a = x + .5, b = z + .5, clear = Math.abs(b - forestPath(a, m.h)) < 1.5 || Math.abs(b - forestStream(a, m.h)) < 1.6;
     const edge = Math.min(x, z, m.w - 1 - x, m.h - 1 - z), n = R();
     if (clear) continue;
-    if (n < (edge < 1 ? .5 : edge < 2 ? .3 : .06)) puts.push([x, z, 't']); else if (n > .98) puts.push([x, z, 'r']);
+    if (n < (edge < 1 ? .5 : edge < 2 ? .3 : .06)) puts.push([x, z, R() < .3 ? 'q' : 't']); else if (n > .84) puts.push([x, z, 'rvvGGJUZ'[Math.floor((n - .84) / .02)]]);
   }
   m = _tbWrite({ ...m, ground: 'forest' }, 'things', puts);
-  const x = Math.floor(m.w * .25), z = Math.max(0, Math.floor(forestPath(x + .5, m.h) - 1.4)); return _tbWrite(m, 'things', [[x, z, 'f']]);
+  const x = Math.floor(m.w * .25), z = Math.max(0, Math.floor(forestPath(x + .5, m.h) - 1.4)); return _tbWrite(m, 'things', [[x, z, 'f'], [x + 2, z, 'U'], [x - 2, z, '1']]);
 }
 function _tbTavern(m, R) {
   const bw = Math.min(16, m.w - 2), bh = Math.min(12, m.h - 2), x0 = (m.w - bw) >> 1, z0 = (m.h - bh) >> 1, x1 = x0 + bw - 1, z1 = z0 + bh - 1, floor = [], things = new Map();
   const put = (x, z, c) => things.set(squareKey(x, z), [x, z, c]), inside = (x, z) => x > x0 && x < x1 && z > z0 && z < z1;
-  for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { floor.push([x, z, 'o']); if (!inside(x, z)) put(x, z, 'w'); }
+  for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { floor.push([x, z, 'o']); if (!inside(x, z)) put(x, z, 'P'); }
   const rooms = bw >= 12 && bh >= 8, wall = rooms ? x1 - 6 : x1, door = x0 + Math.max(1, (wall - x0) >> 1), half = z0 + (bh >> 1) - 1;
   if (rooms) {
-    for (let z = z0; z <= z1; z++) put(wall, z, 'w');
-    for (let x = wall; x <= x1; x++) put(x, half, 'w');
+    for (let z = z0; z <= z1; z++) put(wall, z, 'P');
+    for (let x = wall; x <= x1; x++) put(x, half, 'P');
     put(wall, half - 2, 'd'); put(wall, half + 2, 'd');
-    put(x1 - 1, z0 + 1, 'e'); put(x1 - 1, half - 1, 'c'); put(x1 - 1, z1 - 1, 'k'); put(x1 - 2, z1 - 1, 'k'); put(x1 - 1, half + 1, 'h');
+    put(x1 - 1, z0 + 1, 'e'); put(x1 - 3, z0 + 1, 'A'); put(x1 - 3, z1 - 1, 'x'); put(x1 - 4, z1 - 1, 'z'); for (const z of [half - 2, half - 1]) floor.push([x1 - 3, z, 'r'], [x1 - 2, z, 'r']); put(x1 - 1, half - 1, 'c'); put(x1 - 1, z1 - 1, 'k'); put(x1 - 2, z1 - 1, 'k'); put(x1 - 1, half + 1, 'h');
   }
   put(door, z1, 'd');
-  if (wall - x0 >= 6 && bh >= 7) for (const x of [x0 + 2, wall - 2]) for (const z of [z0 + 3, z1 - 3]) put(x, z, 'b');
-  if (bh >= 7) { put(x0 + 1, z0 + (bh >> 1), 'f'); put(x0 + 1, z0 + 1, 'k'); }
+  if (wall - x0 >= 6 && bh >= 7) for (const x of [x0 + 2, wall - 2]) for (const z of [z0 + 3, z1 - 3]) { put(x, z, 'b'); if (bh >= 10) { put(x, z - 1, 'i'); put(x, z + 1, 'i'); } }
+  if (wall - x0 >= 8 && bh >= 10) { for (let z = z0 + 4; z <= z1 - 4; z++) { put(x0 + 4, z, 'T'); put(x0 + 3, z, 'n'); put(x0 + 5, z, 'n'); } for (let x = x0 + 3; x < wall - 3; x++) put(x, z0 + 2, 'N'); put(x0 + 3, z0 + 1, 's'); put(x0 + 4, z0 + 1, 'k'); for (const x of [x0, x1]) put(x, z0 + 3, 'Q'); }
+  if (bh >= 7 && wall - x0 >= 6) { put(x0 + 1, z0 + (bh >> 1), 'E'); put(x0 + 1, z0 + 1, 'k'); }
   for (let z = z1 + 1; z < m.h; z++) floor.push([door, z, 'p'], [door + 1, z, 'p']);
-  for (let z = 0; z < m.h; z++) for (let x = 0; x < m.w; x++) if ((x < x0 || x > x1 || z < z0 || z > z1) && Math.abs(x - door - .5) > 1.5 && R() < .14) put(x, z, 't');
+  for (let z = 0; z < m.h; z++) for (let x = 0; x < m.w; x++) if ((x < x0 || x > x1 || z < z0 || z > z1) && Math.abs(x - door - .5) > 1.5 && R() < .14) put(x, z, R() < .5 ? 'q' : 't');
   return _tbWrite(_tbWrite({ ...m, ground: 'grass' }, 'floor', floor), 'things', [...things.values()]);
 }
 
@@ -183,15 +219,29 @@ function _tbDungeon(m, R) {
     if (r.w < 3 || r.h < 3) continue;
     if (r === rooms[0]) drop('a');
     if (r === far && r !== rooms[0]) drop('c');
-    drop('h');
-    if (r.w > 4 && r.h > 4 && R() < .5) for (const [x, z] of [[r.x + 1, r.z + 1], [x1 - 1, r.z + 1], [r.x + 1, z1 - 1], [x1 - 1, z1 - 1]]) put(x, z, 'p');
-    else if (R() < .45) put(...middle(r), 'b');
-    if (R() < .5) drop('kkrs'[whole(0, 3)]);
+    drop(R() < .5 ? 'h' : 'm');
+    const cells = []; for (let z = r.z; z <= z1; z++) for (let x = r.x; x <= x1; x++) cells.push([x, z]);
+    // Nothing that stops people may cut off a part of the room
+    const whole_ = () => { const free = cells.filter(c => !'prsSAEO'.includes(things.get(at(...c))?.[2] || '-')), seen = new Set([String(free[0])]), go = [free[0]]; for (const [x, z] of go) for (const c of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]) if (!seen.has(String(c)) && free.some(f => String(f) === String(c))) { seen.add(String(c)); go.push(c); } return seen.size === free.length; };
+    const set = (c, letter) => { if (things.has(at(...c)) || byDoor(...c)) return; put(...c, letter); if (!whole_()) things.delete(at(...c)); };
+    const sides = cells.filter(([x, z]) => x === r.x || x === x1 || z === r.z || z === z1), mid = middle(r), some = (list, n) => { for (let i = 0; i < n; i++) set(sides[whole(0, sides.length - 1)], list[whole(0, list.length - 1)]); };
+    const n = Math.round((r.w + r.h) / 3);
+    switch (whole(0, 7)) {
+      case 0: if (r.w > 4 && r.h > 4) for (const c of [[r.x + 1, r.z + 1], [x1 - 1, r.z + 1], [r.x + 1, z1 - 1], [x1 - 1, z1 - 1]]) set(c, 'p'); set(mid, 'L'); some('mS', 2); break;   // shrine
+      case 1: some('sssY', n + 2); set(mid, 'y'); set([mid[0], mid[1] + 1], 'i'); break;            // library
+      case 2: some('kxxzk', n + 2); break;                                                          // storeroom
+      case 3: for (let x = r.x + 1; x < x1; x++) set([x, mid[1]], 'T'); for (let x = r.x + 1; x < x1; x++) { set([x, mid[1] - 1], 'i'); set([x, mid[1] + 1], 'i'); } some('Ek', 1); break;   // dining hall
+      case 4: some('ee', 2); some('Acj', 2); break;                                                 // bedroom
+      case 5: some('DDD', n); some('6m', 2); break;                                                 // crypt
+      case 6: some('MMMx', n); set(mid, 'V'); break;                                                // armoury
+      default: some('66rZ5', n);                                                                    // left to itself
+    }
+    if (r === far && r !== rooms[0]) set(mid, 'g');
   }
   const puts = []; floor.forEach((f, k) => { if (f) puts.push([k % w, Math.floor(k / w), 't']); });
   return _tbWrite(_tbWrite({ ...m, ground: 'rock' }, 'floor', puts), 'things', [...things.values()]);
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { BUILD_FLOORS, BUILD_THINGS, BUILD_LINES, BUILD_READY, builtAt, floorAt, thingAt, lineSquares, nearestEdge, startStroke, brush, endStroke, clearUnder, doorState, pressDoor, mapBlocked, readyMap, forestPath, forestStream };
+  module.exports = { BUILD_FLOORS, BUILD_THINGS, BUILD_LINES, BUILD_READY, builtAt, floorAt, thingAt, lineSquares, nearestEdge, startStroke, brush, endStroke, clearUnder, facing, doorState, pressDoor, mapBlocked, readyMap, forestPath, forestStream };
 }

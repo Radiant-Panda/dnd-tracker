@@ -3,33 +3,46 @@
 // dragging itself in table-view.js. The brush is kept in memory only.
 
 const BUILD_PAGES = {
-  things: { name: 'Place', tiles: { wall: 'Wall', door: 'Door', locked: 'Locked door', line: 'Thin wall', lineDoor: 'Thin door', lineLocked: 'Thin locked door', tree: 'Tree', rock: 'Rock', pillar: 'Pillar', table: 'Table', chest: 'Chest', barrel: 'Barrel', shelf: 'Shelf', bed: 'Bed', stairs: 'Stairs', torch: 'Torch', fire: 'Campfire' } },
-  floor: { name: 'Ground', tiles: { grass: 'Grass', path: 'Path', water: 'Water', sand: 'Sand', stone: 'Stone', wood: 'Wood' } },
+  walls: { name: 'Walls' },
+  furniture: { name: 'Furniture', tiles: { table: 'Round table', longTable: 'Long table', chair: 'Chair', stool: 'Stool', bench: 'Bench', counter: 'Bar counter', desk: 'Desk', bed: 'Bed', wardrobe: 'Wardrobe', shelf: 'Bookshelf', hearth: 'Fireplace', cauldron: 'Cauldron', barrel: 'Barrel', crate: 'Crates', sacks: 'Sacks', chest: 'Chest' } },
+  dungeon: { name: 'Dungeon', tiles: { stairs: 'Stairs', pillar: 'Pillar', torch: 'Torch', candles: 'Candles', altar: 'Altar', statue: 'Statue', throne: 'Throne', coffin: 'Coffin', weapons: 'Weapon rack', anvil: 'Anvil', lectern: 'Lectern', gold: 'Treasure', bones: 'Bones', crystals: 'Crystals' } },
+  outdoors: { name: 'Outdoors', tiles: { tree: 'Pine', oak: 'Oak', deadTree: 'Dead tree', bush: 'Bush', flowers: 'Flowers', mushrooms: 'Mushrooms', stump: 'Stump', log: 'Fallen log', rock: 'Rock', fire: 'Campfire', tent: 'Tent', cart: 'Cart', well: 'Well', sign: 'Signpost', grave: 'Grave' } },
+  floor: { name: 'Ground', tiles: { grass: 'Grass', path: 'Path', mud: 'Mud', sand: 'Sand', snow: 'Snow', water: 'Water', lava: 'Lava', stone: 'Stone', cobbles: 'Cobbles', wood: 'Wood', marble: 'Marble', rug: 'Rug' } },
   ready: { name: 'Ready-made' },
 };
-const BUILD_HINTS = {
-  wall: 'Drag to draw a run of walls.', line: 'Drag along the lines of the grid. Good for walls on your own map picture.', lineDoor: 'Press a line of the grid, or a thin wall, to put a door there.', lineLocked: 'Press a line of the grid, or a thin wall, to put a locked door there.',
-  door: 'Press a wall to put a door in it. Outside Build, press a door to open or close it.', locked: 'You can open it, and it stays locked when you close it again.',
-  rub: 'Takes away what you press first: a thin wall, things, or the ground you painted.',
-};
-let _bld = { page: 'things', what: 'wall', wide: false };
+// name: [as a block, as a thin line]
+const BUILD_WALLS = { Stone: ['wall', 'line'], Brick: ['brickWall', 'lineBrick'], Timber: ['timberWall', 'lineTimber'], Planks: ['plankWall', 'linePlank'], Cave: ['caveWall', ''], Hedge: ['hedge', 'lineHedge'], Fence: ['', 'lineFence'], 'Iron bars': ['', 'lineBars'],
+  Door: ['door', 'lineDoor'], 'Locked door': ['locked', 'lineLocked'], Gate: ['gate', 'lineGate'], Window: ['window', 'lineWindow'], Archway: ['arch', 'lineArch'] };
+let _bld = { page: 'walls', what: 'wall', thin: false, wide: false };
 function tableBrush() { return { what: _bld.what, wide: _bld.wide }; }
+function _buildTiles() { return _bld.page === 'walls' ? Object.fromEntries(Object.entries(BUILD_WALLS).filter(([, w]) => w[+_bld.thin]).map(([name, w]) => [w[+_bld.thin], name])) : BUILD_PAGES[_bld.page].tiles; }
 function setBuildPage(page) {
-  _bld.page = page; const tiles = BUILD_PAGES[page].tiles;
+  _bld.page = page; const tiles = _buildTiles();
   if (tiles && _bld.what !== 'rub' && !tiles[_bld.what]) _bld.what = Object.keys(tiles)[0];
   renderApp();
 }
 function setBuildBrush(what) { _bld.what = what; renderApp(); }
 function setBuildWide(wide) { _bld.wide = wide; renderApp(); }
+// The same style, as the other sort of wall
+function setBuildThin(thin) { const twin = Object.values(BUILD_WALLS).find(w => w.includes(_bld.what)); _bld.thin = thin; if (_bld.what !== 'rub') _bld.what = (twin && twin[+thin]) || (thin ? 'line' : 'wall'); renderApp(); }
 
+function _buildHint() {
+  const w = _bld.what;
+  if (w === 'rub') return 'Takes away what you press first: a thin wall, things, or the ground you painted.';
+  if (_bld.page === 'floor') return 'Drag to paint.';
+  if (_bld.page !== 'walls') return ['longTable', 'counter', 'bench'].includes(w) ? 'Drag to make it longer.' : 'Press to put it down. Press it again to turn it.';
+  if (/locked/i.test(w)) return 'Press a wall to put it there. You can open it, and it stays locked when you close it again.';
+  if (/door|gate|window|arch/i.test(w)) return 'Press a wall to put it there. Outside Build, press a door or gate to open and close it.';
+  return _bld.thin ? 'Drag from the lit line. The wall follows the grid and turns when you do. Good for walls on your own map picture.' : 'Drag to draw a run of walls.';
+}
 function _tableBuildHtml() {
-  const pics = tableView.photos(), { tiles } = BUILD_PAGES[_bld.page];
-  const seg = (label, list, now, call) => `<div class="stg-seg bld-seg" role="group" aria-label="${label}">${list.map(([v, n]) => `<button data-k="bld-${call}-${v}" aria-pressed="${v === now}" onclick="${call}(${typeof v === 'boolean' ? v : `'${v}'`})">${n}</button>`).join('')}</div>`;
+  const tiles = _buildTiles(), pics = tableView.photos(tiles ? Object.keys(tiles) : Object.keys(BUILD_READY).map(k => 'map-' + k));
+  const seg = (label, list, now, call, more = '') => `<div class="stg-seg bld-seg${more}" role="group" aria-label="${label}">${list.map(([v, n]) => `<button data-k="bld-${call}-${v}" aria-pressed="${v === now}" onclick="${call}(${typeof v === 'boolean' ? v : `'${v}'`})">${n}</button>`).join('')}</div>`;
   const tile = (key, name, call, on, mark = '') => `<button class="bld-tile" data-k="bld-${key}"${on === undefined ? '' : ` aria-pressed="${on}"`} onclick="${call}"><i>${pics[key] ? `<img src="${pics[key]}" alt="">` : mark}</i>${name}</button>`;
   return `<section class="tbl-maps tbl-build"><h2>Build the map</h2>
-    ${seg('What to build', Object.entries(BUILD_PAGES).map(([k, p]) => [k, p.name]), _bld.page, 'setBuildPage')}
-    ${tiles ? `<p>${_bld.what !== 'rub' && _bld.page === 'floor' ? 'Drag to paint.' : BUILD_HINTS[_bld.what] || 'Press or drag to put some down.'}</p>
-      ${_bld.page === 'floor' ? seg('Size of the brush', [[false, 'One square'], [true, 'Three by three']], _bld.wide, 'setBuildWide') : ''}
+    ${seg('What to build', Object.entries(BUILD_PAGES).map(([k, p]) => [k, p.name]), _bld.page, 'setBuildPage', ' bld-pages')}
+    ${tiles ? `${_bld.page === 'walls' ? seg('Sort of wall', [[false, 'Thick blocks'], [true, 'Thin, on the lines']], _bld.thin, 'setBuildThin') : _bld.page === 'floor' ? seg('Size of the brush', [[false, 'One square'], [true, 'Three by three']], _bld.wide, 'setBuildWide') : ''}
+      <p>${_buildHint()}</p>
       <div class="bld-tiles">${Object.entries(tiles).map(([k, n]) => tile(k, n, `setBuildBrush('${k}')`, _bld.what === k)).join('')}${tile('rub', 'Rub out', "setBuildBrush('rub')", _bld.what === 'rub', '×')}</div>
       <p>Right-drag slides the map. Hold Shift and drag to turn it.</p>`
     : `<p>This replaces what is on the map now. Undo brings it back.</p>

@@ -128,7 +128,10 @@ function _trId(value) { return typeof value === 'string' && /^[A-Za-z0-9_-]{1,80
 
 // What is built on a map, one letter a square, rows joined by '/', '' when there is nothing. Because the rows are
 // kept apart, a board can get bigger or smaller and everything stays where it was. The letters are in table-build-rules.js.
-const TABLE_LAYERS = { floor: 'gpwsto', things: 'wdoultrpbcksehaf', tops: 'wdoul', sides: 'wdoul' };
+const TABLE_LAYERS = {
+  floor: 'gpwstocmrnul', things: 'wdoultrpbcksehafBPWCHQ789TijnyNxzAEKRLSDMVmOYgqXvGJUZ123456',
+  tops: 'wdoulBPWHFIQ789', sides: 'wdoulBPWHFIQ789', turns: 'nesw',
+};
 function layerSize(map, layer) { return [map.w + (layer === 'sides' ? 1 : 0), map.h + (layer === 'tops' ? 1 : 0)]; }
 function _trLayer(text, layer, board) {
   if (typeof text !== 'string' || !text) return '';
