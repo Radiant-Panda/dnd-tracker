@@ -148,6 +148,7 @@ async function _initDataForUser(hasLocalData) {
     return;
   }
   const base = `users/${_FS_USER}`;
+  clearTimeout(_shareTimer); _shareTimer = null; _shareReady = false; _shareSent = {};
   try {
     const [campSnap, charSnap, npcSnap, compSnap, blockSnap] = await Promise.all([
       _fireDb.collection(`${base}/campaigns`).get(),
@@ -157,6 +158,7 @@ async function _initDataForUser(hasLocalData) {
       _fireDb.collection(`${base}/statBlocks`).get(),
     ]);
 
+    const oldCards = [];   // cards that still carry their owners' ids: written again below without them
     const hasRemoteData = !campSnap.empty || !charSnap.empty || !npcSnap.empty;
 
     if (hasRemoteData) {
@@ -181,7 +183,8 @@ async function _initDataForUser(hasLocalData) {
       db.characters = remoteChars;
       db.npcs       = remoteNpcs;
       db.companions = {};
-      compSnap.forEach(doc => { const c = doc.data(); db.companions[c.id || doc.id] = c; });
+      compSnap.forEach(doc => { const c = doc.data(); db.companions[c.id || doc.id] = c; if ('ownerCharId' in c) oldCards.push(c.id || doc.id); });
+      _fillCompanionOwners();
       db.statBlocks = {};
       blockSnap.forEach(doc => { db.statBlocks[doc.id] = doc.data(); });
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (_) {}
@@ -211,8 +214,10 @@ async function _initDataForUser(hasLocalData) {
     }
 
     _takeSnapshot(db);
+    if (oldCards.length) _clearCardOwners(oldCards).catch(e => console.warn('[Firestore] Companion cards could not be updated:', e.message));
     _setupFirestoreListeners();
     _afterRemoteChange();
+    _shareReady = true; _shareSoon();
   } catch (e) {
     console.warn('[Firestore] Initial load failed — using localStorage:', e.message);
     _takeSnapshot(db);
@@ -324,6 +329,28 @@ function _queuePortraitMigration(charId) {
   }, 2000);
 }
 
+// Cards come from the database without their owners (see the NPCs part of _writeChangesToFirestore): put them back
+function _fillCompanionOwners() {
+  Object.values(db.companions || {}).forEach(c => {
+    const npc = db.npcs?.[c.npcId];
+    if (npc?.companionId === c.id && Array.isArray(npc.ownerCharIds)) c.ownerCharIds = npc.ownerCharIds.slice();
+    else if (!Array.isArray(c.ownerCharIds)) c.ownerCharIds = c.ownerCharId ? [c.ownerCharId] : Object.values(db.characters || {}).filter(ch => (ch.companionIds || []).includes(c.id)).map(ch => ch.id);
+    c.ownerCharId = c.ownerCharIds[0] || null; delete c.ownerCount;
+  });
+}
+
+// Once, for cards saved by an earlier version: the owners move to the NPC. Only these fields are touched, because a
+// player may be changing the card right now.
+async function _clearCardOwners(ids) {
+  const base = `users/${_FS_USER}`, batch = _fireDb.batch(), gone = firebase.firestore.FieldValue.delete();
+  ids.forEach(id => {
+    const c = db.companions[id], npc = db.npcs[c?.npcId]; if (!c) return;
+    if (npc?.companionId === id) { npc.ownerCharIds = c.ownerCharIds.slice(); batch.update(_fireDb.doc(`${base}/npcs/${npc.id}`), { ownerCharIds: npc.ownerCharIds }); }
+    batch.update(_fireDb.doc(`${base}/companions/${id}`), { ownerCharId: gone, ownerCharIds: gone, ownerCount: c.ownerCharIds.length });
+  });
+  await batch.commit();
+}
+
 // Take a snapshot of the current db state for change detection
 function _takeSnapshot(data) {
   _dbSnap = { campaigns: {}, characters: {}, npcs: {}, companions: {}, statBlocks: {} };
@@ -342,6 +369,37 @@ function _debouncedFirestoreWrite(data) {
   _fsWriteTimer = setTimeout(() => _writeChangesToFirestore(data), _FS_DEBOUNCE);
 }
 
+
+// ── The players' copy ──
+// What players may know about each campaign (player-copy-rules.js), written next to the campaign whenever it changes.
+// The setup link checks its token by opening setup/{token}, so the token itself is never in anything players read.
+let _shareTimer = null, _shareReady = false, _shareSent = {};   // _shareSent: what this page last wrote, by campaign
+function _shareSoon() {
+  if (!_firestoreReady || !_shareReady || IS_PLAYER_VIEW || IS_SETUP_VIEW) return;
+  // Not started over by later changes: in a busy fight that would keep players waiting
+  if (!_shareTimer) _shareTimer = setTimeout(_writePlayersCopies, _FS_DEBOUNCE);
+}
+function _playersCopyOf(camp) {
+  const c = JSON.parse(JSON.stringify({ id: camp.id, name: camp.name, description: camp.description, initiative: camp.initiative || null }));
+  if (c.initiative?.combatants) _syncLinkedCombatants(c.initiative);
+  return playersCopy(c);
+}
+async function _writePlayersCopies() {
+  _shareTimer = null;
+  if (!_firestoreReady || !_shareReady) return;
+  const batch = _fireDb.batch(), sent = {}, path = id => `users/${_FS_USER}/campaigns/${id}`, was = _shareSent; let n = 0;
+  (db.campaigns || []).forEach(c => {
+    const copy = _playersCopyOf(c), json = JSON.stringify(copy), token = c.setupToken || null, old = was[c.id], name = c.name || '';
+    sent[c.id] = { json, token, name };
+    if (old?.json !== json) { batch.set(_fireDb.doc(`${path(c.id)}/shared/campaign`), copy); n++; }
+    if (old?.token && old.token !== token) { batch.delete(_fireDb.doc(`${path(c.id)}/setup/${old.token}`)); n++; }
+    if (token && (old?.token !== token || old.name !== name)) { batch.set(_fireDb.doc(`${path(c.id)}/setup/${token}`), { name }); n++; }
+  });
+  Object.keys(was).filter(id => !sent[id]).forEach(id => { batch.delete(_fireDb.doc(`${path(id)}/shared/campaign`)); n++; if (was[id].token) { batch.delete(_fireDb.doc(`${path(id)}/setup/${was[id].token}`)); n++; } });
+  if (!n) return;
+  _shareSent = sent;
+  try { await batch.commit(); } catch (e) { if (_shareSent === sent) _shareSent = was; console.warn("[Firestore] The players' copy could not be saved:", e.message); }
+}
 
 async function _writeChangesToFirestore(data) {
   if (!_firestoreReady) return;
@@ -379,6 +437,9 @@ async function _writeChangesToFirestore(data) {
   });
 
   // ── NPCs ──
+  // Who runs a companion is kept on the NPC, which only the GM can read. Players can read the card, and a
+  // character's id opens their whole sheet.
+  Object.values(data.companions || {}).forEach(c => { const npc = data.npcs?.[c.npcId]; if (npc?.companionId === c.id) npc.ownerCharIds = companionOwnerIds(c); });
   const curNpcs = {};
   Object.entries(data.npcs || {}).forEach(([id, npc]) => {
     const json = JSON.stringify(npc);
@@ -398,7 +459,8 @@ async function _writeChangesToFirestore(data) {
     const json = JSON.stringify(comp);
     curComps[id] = json;
     if (_dbSnap.companions[id] !== json) {
-      batch.set(_fireDb.doc(`${base}/companions/${id}`), JSON.parse(json));
+      const { ownerCharId, ownerCharIds, ...card } = JSON.parse(json);
+      batch.set(_fireDb.doc(`${base}/companions/${id}`), { ...card, ownerCount: companionOwnerIds(comp).length });
       changeCount++;
     }
   });
@@ -421,6 +483,7 @@ async function _writeChangesToFirestore(data) {
   try {
     await batch.commit();
     _takeSnapshot(data);
+    _shareReady = true; _shareSoon();
     _syncPlayerLinkedChars();
 
   } catch (e) {
@@ -466,6 +529,7 @@ function _syncPlayerLinkedChars() {
           window._dbSnap.characters = window._dbSnap.characters || {};
           window._dbSnap.characters[id] = JSON.stringify(merged);
         }
+        _shareSoon();
         renderApp();
       });
   });
@@ -536,6 +600,7 @@ function _setupFirestoreListeners() {
           db.npcs[npc.id || change.doc.id] = npc;
         }
       });
+      _fillCompanionOwners();
       _takeSnapshot(db);
       saveData(db);
       _fromFirestore = false;
@@ -556,6 +621,7 @@ function _setupFirestoreListeners() {
           _onCompanionSnapshot(change.doc.data(), change.doc.id);
         }
       });
+      _fillCompanionOwners();
       _takeSnapshot(db);
       saveData(db);
       _fromFirestore = false;
@@ -598,7 +664,39 @@ function initData() {
 }
 
 // ── Player View Bootstrap ────────────────────────────────────────────────────
+let _pvCopy = null;   // the players' copy of the campaign, as last received
+// Puts the copy on screen. Run again when the character changes, because a new companion may already be in the fight.
+function _pvApplyCopy() {
+  if (!_pvCopy) return;
+  const ch = db.characters[_PV_PLAYER] || {}, tab = db.campaigns[0]?.campaignTab;
+  const camp = migrateCampaign(campaignFromCopy(_pvCopy, { charId: ch.id || _PV_PLAYER, companionIds: ch.companionIds, ownIds: (ch.ownCompanions || []).map(o => o.id) }));
+  if (tab) camp.campaignTab = tab;
+  db.campaigns = [camp];
+}
+// Until the GM has opened this version once there is no copy, and the campaign record is read as before. Once every
+// GM's campaigns have copies and the rules are locked, that second read is refused and only the copy is left.
+async function _pvGetCopy(base) {
+  const ref = _fireDb.doc(`${base}/campaigns/${_PV_CAMPAIGN}/shared/campaign`);
+  const snap = await ref.get().catch(() => null); if (snap?.exists) return snap.data();
+  const full = await _fireDb.doc(`${base}/campaigns/${_PV_CAMPAIGN}`).get().catch(() => null);
+  return full?.exists ? playersCopy(full.data()) : null;
+}
+function _pvListenCopy(base) {
+  const show = copy => { _pvCopy = copy; _pvApplyCopy(); if (currentView === 'campaign') renderApp(); };
+  let old = null;
+  const stopOld = () => { if (old) old(); old = null; };
+  _pvListeners.push(stopOld, _fireDb.doc(`${base}/campaigns/${_PV_CAMPAIGN}/shared/campaign`).onSnapshot(snap => {
+    if (snap.exists) { stopOld(); show(snap.data()); return; }
+    if (!old) old = _fireDb.doc(`${base}/campaigns/${_PV_CAMPAIGN}`).onSnapshot(s => { if (s.exists) show(playersCopy(s.data())); }, err => console.warn('[PlayerView] Campaign listener error:', err));
+  }, err => console.warn('[PlayerView] Campaign listener error:', err)));
+}
+function _pvClearLeftovers() {
+  [STORAGE_KEY, STORAGE_KEY_BACKUP].forEach(k => { try { if (isPlayerLeftover(JSON.parse(localStorage.getItem(k)), _PV_CAMPAIGN, _PV_PLAYER)) localStorage.removeItem(k); } catch (e) {} });
+}
+// The data files load after the page itself; drawing a sheet before they are in would fail
+function _dataLoaded() { return document.readyState === 'complete' ? Promise.resolve() : new Promise(r => window.addEventListener('load', r, { once: true })); }
 async function _initPlayerView() {
+  _pvClearLeftovers();
   _initFirebase();
   if (!_firestoreReady) {
     _pvShowError('Player view requires an active connection. Please try again later.');
@@ -626,12 +724,13 @@ async function _initPlayerView() {
     const base = `users/${_pvGmUid}`;
 
     // Load campaign and character docs
-    const [campDoc, charDoc] = await Promise.all([
-      _fireDb.doc(`${base}/campaigns/${_PV_CAMPAIGN}`).get(),
+    const [copy, charDoc] = await Promise.all([
+      _pvGetCopy(base),
       _fireDb.doc(`${base}/characters/${_PV_PLAYER}`).get(),
+      _dataLoaded(),
     ]);
 
-    if (!campDoc.exists || !charDoc.exists) {
+    if (!copy || !charDoc.exists) {
       _pvShowError('Campaign or character not found.');
       return;
     }
@@ -643,16 +742,13 @@ async function _initPlayerView() {
     }
 
     // Set up app state
-    const camp = campDoc.data();
-    migrateCampaign(camp);
     migrateCharacter(ch);
 
-    db.campaigns = [camp];
+    db = _blankDb();
     db.characters = { [ch.id]: ch };
-    db.npcs = {};
-    db.companions = {};
+    _pvCopy = copy; _pvApplyCopy();
 
-    currentCampaignId = camp.id || _PV_CAMPAIGN;
+    currentCampaignId = copy.id || _PV_CAMPAIGN;
     currentCharId = ch.id || _PV_PLAYER;
     _pvCharId = currentCharId;
     currentView = 'character';
@@ -665,15 +761,7 @@ async function _initPlayerView() {
     _pvSyncCompanionListeners(ch);
 
     // Set up real-time listeners
-    _pvListeners.push(
-      _fireDb.doc(`${base}/campaigns/${_PV_CAMPAIGN}`).onSnapshot(snap => {
-        if (!snap.exists) return;
-        const updated = migrateCampaign(snap.data());
-        db.campaigns = [updated];
-        // Re-render if viewing the campaign/initiative
-        if (currentView === 'campaign') renderApp();
-      }, err => console.warn('[PlayerView] Campaign listener error:', err))
-    );
+    _pvListenCopy(base);
 
     _pvListeners.push(
       _fireDb.doc(`${base}/characters/${_PV_PLAYER}`).onSnapshot(snap => {
@@ -681,6 +769,7 @@ async function _initPlayerView() {
         const updated = snap.data();
         migrateCharacter(updated);
         db.characters[updated.id || _PV_PLAYER] = updated;
+        _pvApplyCopy();
         _pvSyncCompanionListeners(updated);
         if (currentView === 'character') renderApp();
       }, err => console.warn('[PlayerView] Character listener error:', err))
@@ -976,6 +1065,8 @@ function loadData() {
 }
 
 function saveData(data) {
+  // A player's page only writes their own character; nothing about the campaign stays in their browser
+  if (IS_PLAYER_VIEW) { _pvSaveCharacter(); return; }
   // Companions follow the characters they use and the party they travel with
   if (data === db && !_fromFirestore) refreshCompanionKinds();
   // ① Synchronous localStorage write — always immediate
@@ -989,13 +1080,9 @@ function saveData(data) {
       showToast('<span style="color:#ef4444;font-weight:700">⚠ Storage nearly full</span> — remove a portrait or export your data to free space.', 7000);
     }
   }
-  // ② Player view: write character back to GM's Firestore immediately
-  if (IS_PLAYER_VIEW) {
-    _pvSaveCharacter();
-    return; // don't run GM's debounced Firestore write
-  }
-  // ③ Debounced Firestore write — async layer on top (GM only)
+  // ② Debounced Firestore writes — async layer on top
   _debouncedFirestoreWrite(data);
+  _shareSoon();   // also after news from the database: a player may have changed their HP
 }
 
 function uid() {
@@ -1524,8 +1611,10 @@ function _newCompanionId() { return 'comp_' + uid(); }
 // "Aria", "Aria and Bram", "the whole party"; a player only knows their own name, so theirs says "Aria and 2 others"
 function _companionOwnerName(comp) {
   if (comp?.wholeParty && !comp._own) return 'the whole party';
-  const ids = companionOwnerIds(comp), names = ids.map(id => db.characters[id]?.name).filter(Boolean), more = IS_PLAYER_VIEW ? ids.length - names.length : 0;
-  if (!ids.length) return 'nobody yet';
+  // A player's card says how many run it, not who
+  const ids = IS_PLAYER_VIEW && !comp?._own ? Object.values(db.characters).filter(ch => (ch.companionIds || []).includes(comp?.id)).map(ch => ch.id) : companionOwnerIds(comp);
+  const names = ids.map(id => db.characters[id]?.name).filter(Boolean), more = IS_PLAYER_VIEW && !comp?._own ? Math.max(0, (comp?.ownerCount ?? companionOwnerIds(comp).length) - names.length) : 0;
+  if (!ids.length && !more) return 'nobody yet';
   if (!names.length && !more) return 'Unknown';
   return _namesList([...names, ...(more ? [`${more} other${more > 1 ? 's' : ''}`] : [])]);
 }
@@ -1591,7 +1680,7 @@ function endCompanionship(npcId) {
   companionOwnerIds(comp).forEach(id => { const ch = db.characters[id]; if (ch) ch.companionIds = (ch.companionIds || []).filter(x => x !== comp.id); });
   db.campaigns.forEach(c => c.initiative?.combatants?.forEach(cb => { if (cb.companionId === comp.id) { delete cb.companionId; cb.npcId = npc.id; if (cb.type === 'companion') cb.type = 'npc'; } }));
   delete db.companions[comp.id];
-  delete npc.companionId;
+  delete npc.companionId; delete npc.ownerCharIds;
   _confirmEndCompanion = null;
   saveData(db); renderApp();
 }
@@ -2710,7 +2799,9 @@ function _checkConcentration(i, dmg) {
 
 function dismissConcCheck(i) {
   const cb = getInitiative().combatants[i];
-  if (cb) { delete cb._concCheck; saveData(db); renderApp(); }
+  if (!cb) return;
+  const told = IS_PLAYER_VIEW && _pvCopy?.initiative?.combatants.find(c => c.id === cb.id); if (told) delete told._concCheck;   // stays dismissed on this player's screen
+  delete cb._concCheck; saveData(db); renderApp();
 }
 
 function setCombatantNotes(i, text) {
@@ -10749,14 +10840,15 @@ async function _setupBootstrap() {
 
   // Validate the setup link by reading the campaign doc
   try {
-    const campSnap = await firebase.firestore()
-      .doc(`users/${SETUP_GM_UID}/campaigns/${SETUP_CAMPAIGN_ID}`).get();
-    if (!campSnap.exists) throw new Error('Campaign not found');
-    const camp = campSnap.data();
-    if (!camp.setupToken || camp.setupToken !== SETUP_TOKEN) {
-      throw new Error('Invalid or expired setup link');
+    const campRef = firebase.firestore().doc(`users/${SETUP_GM_UID}/campaigns/${SETUP_CAMPAIGN_ID}`);
+    // setup/{token} exists only while the link is good. Without it, this may be a GM who hasn't opened this version yet.
+    const invite = SETUP_TOKEN ? await campRef.collection('setup').doc(SETUP_TOKEN).get().catch(() => null) : null;
+    let camp = invite?.exists ? invite.data() : null;
+    if (!camp) {
+      const full = (await campRef.get().catch(() => null))?.data();
+      if (!full?.setupToken || full.setupToken !== SETUP_TOKEN) throw new Error('Invalid or expired setup link');
+      camp = { name: full.name };
     }
-    window._setupCampaign = camp;
     window._setupCampaignName = camp.name || 'Campaign';
   } catch (e) {
     appEl.innerHTML =

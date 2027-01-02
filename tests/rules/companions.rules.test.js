@@ -87,6 +87,19 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, runTrans
     await assertFails(getDoc(doc(env.authenticatedContext('anon').firestore(), 'users/gm/statBlocks/s1')));
   });
 
+  // The players' copy of a campaign, and setup links
+  const as = (uid, p) => doc((uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore(), 'users/gm/campaigns/camp' + p);
+  const campaign = async copy => { await env.clearFirestore(); await env.withSecurityRulesDisabled(async ctx => { const d = ctx.firestore();
+    await setDoc(doc(d, 'users/gm/campaigns/camp'), { id: 'camp', setupToken: 'tok', characters: ['a'], journal: ['secret'] }); await setDoc(doc(d, 'users/gm/campaigns/camp/setup/tok'), { name: 'Camp' });
+    if (copy) await setDoc(doc(d, 'users/gm/campaigns/camp/shared/campaign'), { id: 'camp', name: 'Camp' }); }); };
+  await campaign(true);
+  await test("a player can read the players' copy, signed-out visitors cannot", async () => { await assertSucceeds(getDoc(as('p1', '/shared/campaign'))); await assertFails(getDoc(as(null, '/shared/campaign'))); });
+  await test("a player cannot change or delete the players' copy, or write another", async () => { await assertFails(updateDoc(as('p1', '/shared/campaign'), { name: 'X' })); await assertFails(deleteDoc(as('p1', '/shared/campaign'))); await assertFails(setDoc(as('p1', '/shared/other'), { a: 1 })); });
+  await test('only someone with the setup token can open its record, and nobody can list them', async () => { await assertSucceeds(getDoc(as('p1', '/setup/tok')));
+    if ((await getDoc(as('p1', '/setup/guess'))).exists()) throw new Error('found'); await assertFails(getDocs(collection(env.authenticatedContext('p1').firestore(), 'users/gm/campaigns/camp/setup'))); await assertFails(setDoc(as('p1', '/setup/mine'), { name: 'X' })); });
+  await test('the setup link can still add a character', () => assertSucceeds(updateDoc(as('p1', ''), { characters: ['a', 'b'] })));
+  await test('the GM can write and remove both records', async () => { await assertSucceeds(setDoc(as('gm', '/shared/campaign'), { id: 'camp' })); await assertSucceeds(deleteDoc(as('gm', '/setup/tok'))); });
+
   // Not shared
   await seed({ shareToken: null });
   await test('an unshared companion cannot be read by players', () => assertFails(getDoc(player())));

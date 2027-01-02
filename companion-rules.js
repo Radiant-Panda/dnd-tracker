@@ -155,6 +155,7 @@ function sanitizeCompanion(data, conditionNames) {
     const spellcasting = _cpSpellcasting(c.statBlock.spellcasting, num); c.statBlock = { ...c.statBlock };
     if (spellcasting) c.statBlock.spellcasting = spellcasting; else delete c.statBlock.spellcasting;
   }
+  if (c.ownerCount !== undefined) c.ownerCount = num(c.ownerCount, 0, 0);
   if (c.ownerCharIds !== undefined) c.ownerCharIds = (Array.isArray(c.ownerCharIds) ? c.ownerCharIds : []).filter(x => typeof x === 'string').slice(0, 50);
   return c;
 }

@@ -23,6 +23,16 @@ service cloud.firestore {
                         || request.resource.data.characters.hasAll(resource.data.characters));
     }
 
+    // What players may know about a campaign, written by the GM's app. Players read this one record by its
+    // address and can't change it or list anything.
+    match /users/{gmId}/campaigns/{campaignId}/shared/campaign {
+      allow get: if request.auth != null;
+    }
+    // One record per working setup link, named after its secret token: opening it proves you have the link.
+    match /users/{gmId}/campaigns/{campaignId}/setup/{token} {
+      allow get: if request.auth != null;
+    }
+
     // Combat requests: a player sends damage or healing for the GM's tracker. Players may only create
     // requests (for a shared character in this campaign, proving the share link with its token) and
     // read, list or cancel their own. Nobody but the GM changes one; the GM's app re-checks every field.
