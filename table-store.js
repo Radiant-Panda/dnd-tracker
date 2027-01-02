@@ -1,0 +1,135 @@
+// ── Tabletop Storage ─────────────────────────────────────────────────────────
+// Maps, pieces and pictures are small records beside the campaign, never inside it: the campaign is always
+// saved whole, so a moved piece must not be able to overwrite the fight.
+//
+//   users/{gm}/campaigns/{id}/table/{scene|stage}     what is showing now; players may open these
+//   users/{gm}/campaigns/{id}/tableGm/{what}~{id}     { what, id, data }; GM only
+//
+// In practice mode, and when nobody is signed in, the same records are kept in this browser (IndexedDB).
+// Everything read is cleaned first, and records that can't be used are left out.
+
+const TABLE_KINDS = ['maps', 'pictures', 'pieces', 'art', 'scenes'];
+const TABLE_LIVE = ['scene', 'stage'];
+const TABLE_DB = practiceKey('tiny_tome_table');
+
+// Pieces are checked against the biggest board here; the map view puts them on their own
+function _tableClean(what, raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (what === 'maps') return cleanMap(raw);
+  if (what === 'pieces') { const p = cleanPiece(raw, { w: 40, h: 40 }); return p && { ...p, map: _trId(raw.map) }; }
+  if (what === 'scenes') return cleanScene(raw);
+  if (what === 'live') return raw; // cleaned where it is shown (table-stage.js)
+  return cleanPicture(raw);
+}
+function _tableCheck(what, id) {
+  const ok = what === 'live' ? TABLE_LIVE.includes(id) : TABLE_KINDS.includes(what) && /^[A-Za-z0-9_-]{1,170}$/.test(id);
+  if (!ok) throw new Error(`Not a table record: ${what}/${id}`);
+}
+function _tableGather(what, rows) {
+  const out = {};
+  for (const { id, data } of rows) { const clean = _tableClean(what, data); if (clean) out[id] = clean; }
+  return out;
+}
+
+// ── In the database ──
+const _tableCloud = {
+  _camp(gm, camp) { return `users/${gm}/campaigns/${camp}`; },
+  _doc(gm, camp, what, id) { return _fireDb.doc(what === 'live' ? `${this._camp(gm, camp)}/table/${id}` : `${this._camp(gm, camp)}/tableGm/${what}~${id}`); },
+  _shelf(gm, camp) { return _fireDb.collection(`${this._camp(gm, camp)}/tableGm`); },
+  watch(gm, camp, what, onRows) {
+    const failed = err => { console.warn(`[Table] Listener error (${what}):`, err); onRows([]); };
+    if (what !== 'live') return this._shelf(gm, camp).where('what', '==', what).onSnapshot(s => onRows(s.docs.map(d => d.data())), failed);
+    // Players may open these two records but not list them, so each has its own listener
+    const now = {}, stops = TABLE_LIVE.map(id => this._doc(gm, camp, 'live', id).onSnapshot(d => {
+      now[id] = d.exists ? { id, data: d.data() } : null;
+      if (TABLE_LIVE.every(k => k in now)) onRows(Object.values(now).filter(Boolean));
+    }, failed));
+    return () => stops.forEach(f => f());
+  },
+  async get(gm, camp, what, id) { const d = await this._doc(gm, camp, what, id).get(); return !d.exists ? null : what === 'live' ? d.data() : d.data().data; },
+  save(gm, camp, what, id, data) { return this._doc(gm, camp, what, id).set(what === 'live' ? data : { what, id, data }); },
+  remove(gm, camp, what, id) { return this._doc(gm, camp, what, id).delete(); },
+  async rows(gm, camp) { return (await this._shelf(gm, camp).get()).docs.map(d => d.data()); },
+  async removeAll(gm, camp) {
+    const found = await this._shelf(gm, camp).get();
+    await Promise.all([...found.docs.map(d => d.ref.delete()), ...TABLE_LIVE.map(id => this.remove(gm, camp, 'live', id))]);
+  },
+};
+
+// ── In this browser ──
+const _tableLocal = {
+  _open: null, _watchers: new Set(), _channel: null,
+  _db() {
+    return this._open = this._open || new Promise((resolve, reject) => {
+      const q = indexedDB.open(TABLE_DB, 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('records', { keyPath: 'key' });
+      q.onsuccess = () => { q.result.onversionchange = () => { q.result.close(); this._open = null; }; resolve(q.result); };
+      q.onerror = () => { this._open = null; reject(q.error); };
+    });
+  },
+  // Runs one transaction; resolves when it is safely stored
+  async _run(mode, act) {
+    const t = (await this._db()).transaction('records', mode), q = act(t.objectStore('records'));
+    return new Promise((resolve, reject) => { t.oncomplete = () => resolve(q && q.result); t.onerror = t.onabort = () => reject(t.error); });
+  },
+  _range(camp, what) { const start = what ? `${camp}/${what}~` : `${camp}/`; return IDBKeyRange.bound(start, start + '\uffff'); },
+  _tell(camp, what) { this._watchers.forEach(w => { if (w.camp === camp && (!what || w.what === what)) w.read(); }); },
+  // Other tabs of this browser hear about changes too
+  _listen() {
+    if (this._channel || typeof BroadcastChannel === 'undefined') return;
+    this._channel = new BroadcastChannel(TABLE_DB);
+    this._channel.onmessage = e => this._tell(e.data.camp, e.data.what);
+  },
+  _changed(camp, what) { this._listen(); this._tell(camp, what); if (this._channel) this._channel.postMessage({ camp, what }); },
+  watch(gm, camp, what, onRows) {
+    this._listen();
+    const w = { camp, what, read: () => this._run('readonly', s => s.getAll(this._range(camp, what)))
+      .catch(err => { console.warn('[Table] This browser could not open its map storage:', err); return []; })
+      .then(rows => { if (this._watchers.has(w)) onRows(rows); }) };
+    this._watchers.add(w); w.read();
+    return () => this._watchers.delete(w);
+  },
+  async get(gm, camp, what, id) { const r = await this._run('readonly', s => s.get(`${camp}/${what}~${id}`)); return r ? r.data : null; },
+  async save(gm, camp, what, id, data) { await this._run('readwrite', s => s.put({ key: `${camp}/${what}~${id}`, what, id, data })); this._changed(camp, what); },
+  async remove(gm, camp, what, id) { await this._run('readwrite', s => s.delete(`${camp}/${what}~${id}`)); this._changed(camp, what); },
+  rows(gm, camp) { return this._run('readonly', s => s.getAll(this._range(camp))); },
+  async removeAll(gm, camp) { await this._run('readwrite', s => s.delete(this._range(camp))); this._changed(camp); },
+};
+
+// what: maps | pictures | pieces | art | scenes | live. Watching pictures or art downloads all of them: use get for one.
+var tableStore = {
+  _place(gm) { return _fireDb && gm && gm !== 'local' ? _tableCloud : _tableLocal; },
+  // onData gets { id: record } now and after every change, here or elsewhere. Returns a function that stops it.
+  watch(gm, camp, what, onData) {
+    let on = true;
+    const stop = this._place(gm).watch(gm, camp, what, rows => { if (on) onData(_tableGather(what, rows)); });
+    return () => { on = false; stop(); };
+  },
+  async get(gm, camp, what, id) { _tableCheck(what, id); return _tableClean(what, await this._place(gm).get(gm, camp, what, id)); },
+  // The database refuses undefined values, so they are dropped here
+  async save(gm, camp, what, id, data) { _tableCheck(what, id); await this._place(gm).save(gm, camp, what, id, JSON.parse(JSON.stringify(data))); },
+  async remove(gm, camp, what, id) { _tableCheck(what, id); await this._place(gm).remove(gm, camp, what, id); },
+  async removeAll(gm, camp) { await this._place(gm).removeAll(gm, camp); },
+  // Everything the GM has prepared, by kind. What is showing right now is left out.
+  async all(gm, camp) {
+    const rows = await this._place(gm).rows(gm, camp);
+    return Object.fromEntries(TABLE_KINDS.map(k => [k, _tableGather(k, rows.filter(r => r.what === k))]));
+  },
+  // For imports. New records are written before old ones go, so a failure never leaves less than there was.
+  async replaceAll(gm, camp, kept) {
+    const had = await this.all(gm, camp), saves = [], old = [];
+    for (const what of TABLE_KINDS) {
+      const now = {};
+      for (const [id, raw] of Object.entries((kept && kept[what]) || {})) {
+        try { _tableCheck(what, id); } catch { continue; }
+        const clean = _tableClean(what, raw);
+        if (clean) now[id] = clean;
+      }
+      // All at once, so they are all queued even if the page is closed soon after
+      saves.push(...Object.entries(now).map(([id, data]) => this.save(gm, camp, what, id, data)));
+      old.push(...Object.keys(had[what]).filter(id => !now[id]).map(id => [what, id]));
+    }
+    await Promise.all(saves);
+    await Promise.all(old.map(([what, id]) => this.remove(gm, camp, what, id)));
+  },
+};

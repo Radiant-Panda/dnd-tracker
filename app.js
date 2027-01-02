@@ -1250,6 +1250,7 @@ function deleteCampaign(id) {
   });
 }
 function _deleteCampaignData(id) {
+  tableStore.removeAll(_FS_USER, id).catch(e => console.warn('[Table] Some map records could not be deleted:', e));
   const c = db.campaigns.find(c => c.id === id);
   if (c) { (c.characters||[]).forEach(cid => delete db.characters[cid]); (c.npcs||[]).forEach(nid => delete db.npcs[nid]); }
   Object.values(db.companions || {}).filter(comp => comp.campaignId === id).forEach(comp => delete db.companions[comp.id]);
@@ -10543,8 +10544,17 @@ function _modalAccept() { closeModal(); const fn=_modalConfirmFn; _modalConfirmF
 function _modalDismiss() { closeModal(); const fn=_modalCancelFn; _modalConfirmFn=null; _modalCancelFn=null; fn?.(); }
 
 // ── Import / Export ────────────────────────────────────────────────────────────
-function exportData() {
-  const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});
+// Maps and pictures live beside the campaigns (table-store.js), so they are collected into one extra key
+async function exportText() {
+  const table = {};
+  await Promise.all(db.campaigns.map(async c => { const kept = await tableStore.all(_FS_USER, c.id); if (Object.values(kept).some(d => Object.keys(d).length)) table[c.id] = kept; }));
+  return JSON.stringify(Object.keys(table).length ? { ...db, table } : db, null, 2);
+}
+async function exportData() {
+  let text;
+  try { text = await exportText(); }
+  catch (e) { console.warn('[Table] Export without maps:', e); text = JSON.stringify(db, null, 2); showAlert('Your campaigns were exported, but the maps and pictures could not be read, so they are not in this file.'); }
+  const blob=new Blob([text],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=url; a.download='tiny-tome-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); URL.revokeObjectURL(url);
 }
@@ -10561,12 +10571,16 @@ function importData(event) {
     try {
       const imported=JSON.parse(e.target.result);
       if(!imported.campaigns||!imported.characters) throw new Error('Invalid');
+      const table = imported.table; delete imported.table;
       showConfirm('This will replace all current data. Continue?', ()=>{
         db=_normalizeImportedDb(imported);
         Object.values(db.characters).forEach(ch=>migrateCharacter(ch));
         // Reset snapshot so Firestore sees everything as new/changed
         _takeSnapshot(_blankDb());
         saveData(db); showCampaigns(); showAlert('Import successful!', true);
+        // Files from before maps have no table key: the maps already here stay
+        if (table && typeof table === 'object') Promise.all(db.campaigns.filter(c => Object.hasOwn(table, c.id)).map(c => tableStore.replaceAll(_FS_USER, c.id, table[c.id])))
+          .catch(err => { console.warn('[Table] Import:', err); showAlert('Your campaigns were imported, but some maps or pictures could not be saved.'); });
       });
     } catch { showAlert('Invalid file.'); }
   };

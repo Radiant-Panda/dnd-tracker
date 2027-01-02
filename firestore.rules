@@ -34,6 +34,12 @@ service cloud.firestore {
       allow get: if request.auth != null;
     }
 
+    // The 3D map: the picture and the speaking characters the GM is showing right now. Players open them by their
+    // address. Everything being prepared (maps, pictures, art) is in tableGm, which only the GM's own rule covers.
+    match /users/{gmId}/campaigns/{campaignId}/table/{docId} {
+      allow get: if request.auth != null;
+    }
+
     // Combat requests: a player sends damage or healing for the GM's tracker. Players may only create
     // requests (for a shared character in this campaign, proving the share link with its token) and
     // read, list or cancel their own. Nobody but the GM changes one; the GM's app re-checks every field.

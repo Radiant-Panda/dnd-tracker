@@ -108,4 +108,16 @@ test('a piece without a safe id is refused', () => {
   for (const raw of [null, {}, { id: '' }, { id: "a');alert(1)" }, { id: {} }]) assert.strictEqual(T.cleanPiece(raw, board), null);
 });
 
+const PNG = 'data:image/png;base64,AAAA';
+test('a picture record holds an embedded picture and nothing else', () => {
+  assert.deepStrictEqual(T.cleanPicture({ name: 'Inn', data: PNG, w: 40, h: 30.4, cutOut: 1, evil: 'x' }), { name: 'Inn', data: PNG, w: 40, h: 30, cutOut: true });
+  for (const data of ['https://tracker.example/a.png', 'data:image/svg+xml;base64,AAAA', PNG + '"onload=x', '', undefined, 'data:image/png;base64,' + 'A'.repeat(950000)]) assert.strictEqual(T.cleanPicture({ data, w: 1, h: 1 }), null);
+  assert.strictEqual(T.cleanPicture(null), null);
+});
+test('a scene points at its picture and keeps a small preview', () => {
+  assert.deepStrictEqual(T.cleanScene({ title: ' The Inn ', picture: 'p1', thumb: PNG, fill: true, junk: 1 }), { title: 'The Inn', picture: 'p1', thumb: PNG, fill: true });
+  assert.deepStrictEqual(T.cleanScene({ picture: 'p1', thumb: 'javascript:x' }), { title: '', picture: 'p1', thumb: '', fill: false });
+  assert.strictEqual(T.cleanScene({ title: 'No picture' }), null);
+});
+
 console.log(`\n${passed} passed`);

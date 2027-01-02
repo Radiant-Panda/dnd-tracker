@@ -122,6 +122,24 @@ function cleanPiece(raw, board) {
   return piece;
 }
 
+// A picture kept with the campaign: embedded, never a web address, and small enough for a database record
+function _trPicture(data) {
+  return typeof data === 'string' && data.length <= 940000 && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(data) ? data : '';
+}
+function _trText(value, max) { return typeof value === 'string' ? value.trim().slice(0, max) : ''; }
+
+function cleanPicture(raw) {
+  const data = _trPicture(raw && raw.data);
+  if (!data) return null;
+  return { name: _trText(raw.name, 80), data, w: _trWhole(raw.w, 1, 4096, 1), h: _trWhole(raw.h, 1, 4096, 1), cutOut: !!raw.cutOut };
+}
+
+// A prepared scene: the big picture is its own record, so a list of scenes stays light
+function cleanScene(raw) {
+  const picture = _trId(raw && raw.picture);
+  return picture ? { title: _trText(raw.title, 120), picture, thumb: _trPicture(raw.thumb), fill: !!raw.fill } : null;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, cleanMap, cleanPiece };
+  module.exports = { TABLE_GROUNDS, pieceSize, walkSpeed, squareKey, pieceSquares, fitsAt, reachable, pathTo, placeNear, cleanMap, cleanPiece, cleanPicture, cleanScene };
 }
