@@ -1,7 +1,7 @@
 # The 3D tabletop: design
 
 Status: waiting for Kiana's approval. Nothing is built yet.
-Second version, after Kiana's feedback the same day. Mockup to picture it by: `tabletop-mockups/tabletop-v2.html` (throwaway; none of its code has to survive).
+Third version, after Kiana's feedback the same day. Mockup to picture it by: `tabletop-mockups/tabletop-v3.html` (throwaway; none of its code has to survive).
 
 "Kiana" marks what they said or picked. "My call" marks a choice made for them, which they can overrule.
 
@@ -65,15 +65,19 @@ already placed, and later music. One press puts it all on the table: the picture
 The Combat tab gets a **List / Map** switch. List is today's screen, unchanged. Each browser remembers its own choice.
 
     +--------------------------------------------------------------+
-    | Round 2  (Fern) (Dire Wolf) (Kit) (Bo)     [List | Map] Next |
-    +-------------------------------------------+------------------+
-    |                                           | Fern             |
-    |              the map                      | today's combat   |
-    |                                           | panel: HP,       |
-    |                                           | attacks, targets |
-    +-------------------------------------------+------------------+
-    |  Move  Spell area  Build map  Mist and sight  Show a picture |
+    | [List|Map]     (portraits in turn order)  Next turn          |
+    | Move                                          +------------+ |
+    | Area                                          | opens only | |
+    | Build              the map,                   | when a tool| |
+    | Sight            edge to edge                 | needs it   | |
+    | Picture                                       +------------+ |
+    | Undo ...        [ picture | Fern | HP - 31 + ]               |
     +--------------------------------------------------------------+
+
+Kiana found the first interface not modern enough, so (mockup 3): the map fills the screen; tools are a slim rail of icons with
+names; the turn order is a row of portraits, the current one larger; builder choices are pictures of the real things. Gold is
+kept for whose turn it is, the tool in use and the main button. Surfaces are plain dark green without outlines. The app's
+fonts stay, with Almendra only for names and titles. The selected creature's card opens the full combat panel for attacks.
 
 Players get the same screen without the building, sight and picture tools, monsters' numbers or the GM's buttons. Their panel shows their own
 character's attacks and the existing "Send to GM" step. "See what players see" works on the map too.
@@ -97,12 +101,16 @@ character's attacks and the existing "Send to GM" step. "See what players see" w
 ### Scene pictures (GM)
 
 - **Show a picture** fills every player's screen with a picture and an optional title, until the GM stops showing it or puts a map out.
-- Pictures are uploaded and kept in a list for the campaign, so they can be prepared beforehand.
+- **The whole picture always shows**, whatever its shape, as large as it can be (Kiana: the first version cut pictures off). The space
+  around it is a soft wash of the picture's own colours. The title sits below, or beside a tall picture, never on top of it.
+  The GM can choose Fill screen instead, which does crop.
+- Pictures are uploaded and kept in a list for the campaign, so they can be prepared beforehand. The GM can switch between them while showing.
 - Players who join late see whatever is showing now. A player can shrink the picture to get back to their sheet (my call).
 
 ### Pieces
 
-- Everyone in the fight gets a standing card on a base, as in the mockup. Anyone not placed yet waits in a tray beside the map.
+- Everyone in the fight gets a standing picture on a base: a cut-out if the picture has a see-through background, otherwise a card
+  in the picture's own shape. Pictures on pieces are never cropped. Anyone not placed yet waits in a tray beside the map.
 - **Art, in this order:** the picture the character, companion or NPC already has; a picture the GM uploaded for that kind
   of monster (kept for next time, so every Dire Wolf gets it); the 5etools picture; the app's existing creature drawing.
 - **5etools art:** the database names a token picture for all 4,454 of its monsters and a full illustration for 2,687. The files are not in
